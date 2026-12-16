@@ -33,7 +33,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
-CONTENT_MAX_CHARS = 190
+CONTENT_MAX_CHARS = 1000
+CONTENT_CACHE_CHARS = 3000
+CONTENT_CACHE_VERSION = 2
 CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
@@ -832,7 +834,7 @@ def _extract_article_content(html: str) -> str:
         combined = meta
     if not combined:
         return ""
-    return _trim_content(combined)
+    return _trim_content(combined, CONTENT_CACHE_CHARS)
 
 
 def resolve_article_content(article_url: str, cached: dict | None = None) -> dict:
@@ -841,6 +843,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
     content = str(entry.get("content") or "")
     if (
         content
+        and entry.get("version") == CONTENT_CACHE_VERSION
         and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
     ):
         entry["content"] = content
@@ -888,6 +891,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                     "publisher": final_url,
                     "content": text,
                     "error": "",
+                    "version": CONTENT_CACHE_VERSION,
                     "at": now,
                 }
             )
@@ -897,6 +901,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                     "publisher": final_url,
                     "content": "",
                     "error": "no content",
+                    "version": CONTENT_CACHE_VERSION,
                     "at": now,
                 }
             )
@@ -930,7 +935,11 @@ def enrich_contents(
     for url in {url for _, url in targets}:
         entry = cache.get(url) or {}
         content = str(entry.get("content") or "")
-        if content and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL:
+        if (
+            content
+            and entry.get("version") == CONTENT_CACHE_VERSION
+            and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
+        ):
             continue
         if (
             entry.get("error")
@@ -942,6 +951,7 @@ def enrich_contents(
             cache[url] = {
                 "content": "",
                 "error": "msn page skipped",
+                "version": CONTENT_CACHE_VERSION,
                 "at": now,
             }
             changed = True
@@ -976,13 +986,85 @@ def enrich_contents(
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
+    # 1차 본문이 짧거나 비어 있으면 같은 이슈의 관련 기사 원문으로 보완
+    fallback_map: dict[str, list[str]] = {}
+    fallback_urls: list[str] = []
+    seen_fb: set[str] = set()
+    for obj, url in targets:
+        primary = clean(str((cache.get(url) or {}).get("content") or ""))
+        summary = clean(str(obj.get("summary") or ""))
+        if max(len(primary), len(summary)) >= 420:
+            continue
+        rel_urls: list[str] = []
+        for rel in obj.get("related") or []:
+            if not isinstance(rel, dict):
+                continue
+            rurl = str(rel.get("originalUrl") or rel.get("url") or "").strip()
+            if not rurl.startswith(("http://", "https://")):
+                continue
+            if rurl == url or "msn.com" in rurl:
+                continue
+            rel_urls.append(rurl)
+            if len(rel_urls) >= 2:
+                break
+        fallback_map[url] = rel_urls
+        for rurl in rel_urls:
+            entry = cache.get(rurl) or {}
+            c = str(entry.get("content") or "")
+            if (
+                c
+                and entry.get("version") == CONTENT_CACHE_VERSION
+                and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
+            ):
+                continue
+            if (
+                entry.get("error")
+                and not c
+                and now - float(entry.get("at") or 0) < CONTENT_ERROR_TTL
+            ):
+                continue
+            if rurl not in seen_fb:
+                seen_fb.add(rurl)
+                fallback_urls.append(rurl)
+
+    if fallback_urls:
+        deadline = time.time() + max(1.0, float(budget) * 0.6)
+        executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
+        futures = {
+            executor.submit(
+                resolve_article_content, rurl, cache.get(rurl) or {}
+            ): rurl
+            for rurl in fallback_urls
+        }
+        try:
+            for future in as_completed(
+                futures, timeout=max(0.1, deadline - time.time())
+            ):
+                rurl = futures[future]
+                try:
+                    cache[rurl] = future.result()
+                except Exception as exc:
+                    cache[rurl] = {
+                        "content": "",
+                        "error": str(exc)[:160],
+                        "at": time.time(),
+                    }
+                changed = True
+        except FutureTimeoutError:
+            pass
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
     if changed:
         _save_content_cache(cache)
 
     count = 0
     for obj, url in targets:
-        entry = cache.get(url) or {}
-        content = _trim_content(str(entry.get("content") or ""))
+        candidates = [str((cache.get(url) or {}).get("content") or "")]
+        for rurl in fallback_map.get(url, []):
+            candidates.append(str((cache.get(rurl) or {}).get("content") or ""))
+        best = max((clean(c) for c in candidates), key=len, default="")
+        content = _trim_content(best)
         summary = clean(str(obj.get("summary") or ""))
         if content and summary and len(content) < 130 and summary[:25] not in content:
             content = _trim_content(f"{summary} {content}")
