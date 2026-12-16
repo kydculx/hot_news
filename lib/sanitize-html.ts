@@ -84,6 +84,22 @@ const UNSAFE_CSS_VALUE_RE =
 const SAFE_FONT_SIZE_RE =
   /^(?:0|\d+(?:\.\d+)?(?:px|em|rem|%|pt)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)$/i;
 
+function isSafeFontSize(value: string): boolean {
+  if (!SAFE_FONT_SIZE_RE.test(value)) return false;
+  const match = value.match(/^(\d+(?:\.\d+)?)\s*(px|em|rem|%|pt)$/i);
+  if (!match) return true;
+  const size = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const maxByUnit: Record<string, number> = {
+    px: 48,
+    em: 3.5,
+    rem: 3.5,
+    "%": 350,
+    pt: 36,
+  };
+  return size <= (maxByUnit[unit] ?? 0);
+}
+
 const SAFE_LINE_HEIGHT_RE =
   /^(?:normal|\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:px|em|rem|%))$/i;
 
@@ -102,7 +118,7 @@ function sanitizeInlineStyle(
     if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
     const value = probe.style.getPropertyValue(property).trim();
     if (!value || UNSAFE_CSS_VALUE_RE.test(value)) continue;
-    if (property === "font-size" && !SAFE_FONT_SIZE_RE.test(value)) continue;
+    if (property === "font-size" && !isSafeFontSize(value)) continue;
     if (property === "line-height" && !SAFE_LINE_HEIGHT_RE.test(value)) {
       continue;
     }
@@ -181,7 +197,7 @@ export function sanitizeArticleHtml(raw: string): string {
         child.parentNode?.removeChild(child);
         continue;
       }
-      const element = child as Element;
+      const element = child as HTMLElement;
       const tag = element.tagName.toLowerCase();
 
       if (DROP_CONTENT_TAGS.has(tag)) {
