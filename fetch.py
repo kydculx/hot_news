@@ -2639,13 +2639,22 @@ def _sync_inventory_mode(
         if not keyword:
             continue
         desired_keywords.add(keyword)
-        rank = item.get("rank")
         old = existing.get(keyword)
+        if old is not None:
+            # 같은 키워드는 같은 기사다. 이미 자리 잡은 기사는 내용을 갱신하지 않고
+            # 원래 저장된 기사 데이터(제목·본문·사진·링크)를 그대로 유지한다.
+            stored_data = (
+                old.get("data") if isinstance(old.get("data"), dict) else item
+            )
+            rank = old.get("rank", item.get("rank"))
+        else:
+            stored_data = item
+            rank = item.get("rank")
         changed = (
             old is None
             or old.get("position") != position
             or old.get("rank") != rank
-            or old.get("data") != item
+            or old.get("data") != stored_data
         )
         if changed:
             upserts.append(
@@ -2654,7 +2663,7 @@ def _sync_inventory_mode(
                     "keyword": keyword,
                     "position": position,
                     "rank": int(rank) if rank is not None else position + 1,
-                    "data": item,
+                    "data": stored_data,
                     "updated_at": now_iso,
                 }
             )

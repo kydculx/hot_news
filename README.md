@@ -68,10 +68,11 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 3. 서버를 재시작하면 다음 수집(또는 갱신 버튼)부터 Supabase 인벤토리에 저장되고, 이후 화면은 Supabase에서 읽는다.
 
 ### 테이블
-- `inventory_items` — `(mode, keyword)` PK. 핫뉴스/검색순위 최대 30개가 각각 1행씩 저장됨
+- `inventory_items` — `(mode, keyword)` PK. 핫뉴스/실시간 검색 최대 30개가 각각 1행씩 저장됨
   - `mode` (`news` | `search`), `keyword`, `position`, `rank`, `data`(항목 jsonb), `first_seen_at`, `updated_at`
-  - 수집 시 기존 행과 비교해 **새 항목/내용·순위가 바뀐 항목만 upsert**, 빠진 항목만 delete
-  - 변하지 않은 기존 행은 건드리지 않음
+  - **고정 슬롯 인벤토리**: 한 번 자리를 잡은 키워드는 목록에 남아 있는 한 기존 `position`과 저장된 기사 데이터(제목·본문·사진·링크)를 그대로 유지
+  - 키워드가 목록에서 빠지면 그 빈 슬롯은 새 키워드가 대신 채움 (기존 타일 재정렬 없음)
+  - 같은 키워드의 새 수집 데이터는 기존 기사에 덮어쓰지 않음 (키워드가 같으면 같은 기사로 취급)
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
 - `app_settings` — `id = 1` 단일 행. `news_limit`, `search_limit` (10~30, 기본 15), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100ms 이상, 기본 1440 → 화면/운영툴에서는 **초 단위 0.1초 이상, 상한 없음**으로 표시·입력)
   - 운영툴에서 이 값을 바꾸면 다음 수집/갱신부터 적용됨
