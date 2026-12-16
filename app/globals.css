@@ -47,10 +47,10 @@ body {
   transform-origin: center center;
   backface-visibility: hidden;
   animation: none;
-  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+  transition: left 0.7s cubic-bezier(0.4, 0, 0.2, 1),
+    top 0.7s cubic-bezier(0.4, 0, 0.2, 1),
+    width 0.7s cubic-bezier(0.4, 0, 0.2, 1),
+    height 0.7s cubic-bezier(0.4, 0, 0.2, 1),
     transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), filter 0.26s ease,
     box-shadow 0.26s ease, outline-color 0.15s;
 }
