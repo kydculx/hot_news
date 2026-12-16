@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import type { Item } from "@/lib/types";
@@ -33,6 +33,7 @@ export default function FocusedArticle({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const closingRef = useRef(false);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const title = item.title || item.keyword;
   const body = item.content || item.summary;
@@ -264,11 +265,12 @@ export default function FocusedArticle({
         >
           {/* 상단 이미지/키워드 영역 */}
           <div className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden">
-            {item.image ? (
+            {item.image && failedImage !== item.image ? (
               <img
                 src={item.image}
                 alt=""
                 referrerPolicy="no-referrer"
+                onError={() => setFailedImage(item.image ?? null)}
                 className="absolute inset-0 h-full w-full object-cover"
               />
             ) : (
