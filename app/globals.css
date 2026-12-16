@@ -7,7 +7,7 @@
   --text: #f3f4f6;
   --muted: #94a3b8;
   --accent: #7dd3fc;
-  --turn-duration: 0.72s;
+  --turn-duration: 1.44s;
 }
 
 * {
@@ -294,7 +294,7 @@ body.folding .tile:hover .tile-photo {
   z-index: 30;
   pointer-events: none;
   overflow: hidden;
-  --turn-duration: 0.72s;
+  --turn-duration: 1.44s;
   --back-bg: #1b2433;
 }
 

@@ -305,7 +305,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxGlow(glow);
     setFolding(true);
 
-    await sleep(720);
+    await sleep(1440);
     const freeEls =
       mapRef.current?.querySelectorAll<HTMLElement>(".page-turn .sheet-free");
     if (freeEls && freeEls.length) {
