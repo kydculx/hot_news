@@ -470,24 +470,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       closeFocused();
       return;
     }
-    const mapRect = mapRef.current?.getBoundingClientRect();
-    const rect = rects[item.keyword];
-    if (mapRect && rect) {
-      setFocusOrigin({
-        left: mapRect.left + rect.x,
-        top: mapRect.top + rect.y,
-        width: rect.w,
-        height: rect.h,
-      });
-    } else {
-      const box = element.getBoundingClientRect();
-      setFocusOrigin({
-        left: box.left,
-        top: box.top,
-        width: box.width,
-        height: box.height,
-      });
-    }
+    const box = element.getBoundingClientRect();
+    setFocusOrigin({
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+    });
     if (isSearch) {
       setSelectedSearchRank(item.rank);
     } else {

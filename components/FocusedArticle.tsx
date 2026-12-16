@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import type { Item } from "@/lib/types";
@@ -29,6 +29,7 @@ export default function FocusedArticle({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const badgeRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const closingRef = useRef(false);
@@ -50,28 +51,43 @@ export default function FocusedArticle({
     const backdrop = backdropRef.current;
     const content = contentRef.current;
     const heroText = heroTextRef.current;
+    const closeBtn = closeRef.current;
+    const badge = badgeRef.current;
     backdrop?.getAnimations().forEach((animation) => animation.cancel());
     card?.getAnimations().forEach((animation) => animation.cancel());
     content?.getAnimations().forEach((animation) => animation.cancel());
     heroText?.getAnimations().forEach((animation) => animation.cancel());
+    closeBtn?.getAnimations().forEach((animation) => animation.cancel());
+    badge?.getAnimations().forEach((animation) => animation.cancel());
 
-    // 본문/제목이 먼저 부드럽게 사라진 뒤 카드가 제자리로 접힘
+    // 본문/제목/버튼이 먼저 부드럽게 사라진 뒤 카드가 제자리로 접힘
     content?.animate(
       [
         { opacity: 1, transform: "translateY(0px)" },
         { opacity: 0, transform: "translateY(10px)" },
       ],
-      { duration: 190, easing: "ease-in", fill: "forwards" }
+      { duration: 200, easing: "ease-in", fill: "forwards" }
     );
     heroText?.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 150,
+      duration: 160,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    const fadeControlsOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
+    closeBtn?.animate(fadeControlsOut, {
+      duration: 130,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    badge?.animate(fadeControlsOut, {
+      duration: 130,
       easing: "ease-in",
       fill: "forwards",
     });
     if (backdrop) {
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 340,
-        delay: 70,
+        duration: 380,
+        delay: 90,
         easing: "ease-in",
         fill: "forwards",
       });
@@ -94,11 +110,14 @@ export default function FocusedArticle({
           transform: "translate(0px, 0px) scale(1, 1)",
           borderRadius: "16px",
           opacity: 1,
+          offset: 0,
         },
+        { opacity: 1, offset: 0.62 },
         {
           transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
           borderRadius: "0px",
-          opacity: 0.75,
+          opacity: 0,
+          offset: 1,
         },
       ];
     } else {
@@ -108,8 +127,8 @@ export default function FocusedArticle({
       ];
     }
     const animation = card.animate(keyframes, {
-      duration: 380,
-      delay: 80,
+      duration: 440,
+      delay: 90,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
       fill: "forwards",
     });
@@ -118,15 +137,18 @@ export default function FocusedArticle({
       .finally(() => onClose());
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const card = cardRef.current;
     const backdrop = backdropRef.current;
     const content = contentRef.current;
     const heroText = heroTextRef.current;
+    const closeBtn = closeRef.current;
+    const badge = badgeRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 240,
+        duration: 300,
         easing: "ease-out",
+        fill: "both",
       });
     }
     if (card) {
@@ -143,12 +165,15 @@ export default function FocusedArticle({
           {
             transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
             borderRadius: "0px",
-            opacity: 0.85,
+            opacity: 0,
+            offset: 0,
           },
+          { opacity: 1, offset: 0.2 },
           {
             transform: "translate(0px, 0px) scale(1, 1)",
             borderRadius: "16px",
             opacity: 1,
+            offset: 1,
           },
         ];
       } else {
@@ -158,19 +183,36 @@ export default function FocusedArticle({
         ];
       }
       card.animate(keyframes, {
-        duration: 420,
+        duration: 520,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
       });
     }
-    // 카드가 확대된 뒤 제목과 본문이 순차적으로 부드럽게 나타남
+    // 카드가 확대되는 동안 제목·버튼·본문이 순차적으로 부드럽게 나타남
+    const fadeControlsIn = [
+      { opacity: 0 },
+      { opacity: 1 },
+    ];
+    closeBtn?.animate(fadeControlsIn, {
+      duration: 280,
+      delay: 230,
+      easing: "ease-out",
+      fill: "both",
+    });
+    badge?.animate(fadeControlsIn, {
+      duration: 280,
+      delay: 230,
+      easing: "ease-out",
+      fill: "both",
+    });
     heroText?.animate(
       [
         { opacity: 0, transform: "translateY(8px)" },
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 320,
-        delay: 110,
+        duration: 340,
+        delay: 140,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "both",
       }
@@ -181,13 +223,13 @@ export default function FocusedArticle({
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 340,
-        delay: 190,
+        duration: 360,
+        delay: 230,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "both",
       }
     );
-    closeRef.current?.focus({ preventScroll: true });
+    closeBtn?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -234,7 +276,10 @@ export default function FocusedArticle({
             )}
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
 
-            <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
+            <div
+              ref={badgeRef}
+              className="absolute left-4 top-4 z-10 flex items-center gap-2"
+            >
               <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
                 {pillLabel}
               </span>
