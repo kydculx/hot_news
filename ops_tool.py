@@ -36,6 +36,9 @@ INVENTORY_MIN = 10
 INVENTORY_MAX = 30
 INTERVAL_MIN = 10
 INTERVAL_MAX = 3600
+FOLD_MIN = 200
+FOLD_MAX = 5000
+DEFAULT_FOLD_MS = 1440
 
 
 @dataclass
@@ -43,6 +46,7 @@ class Settings:
     news_limit: int = 15
     search_limit: int = 15
     refresh_interval: int = 60
+    fold_duration_ms: int = DEFAULT_FOLD_MS
 
     def validate(self) -> None:
         if not (INVENTORY_MIN <= self.news_limit <= INVENTORY_MAX):
@@ -56,6 +60,10 @@ class Settings:
         if not (INTERVAL_MIN <= self.refresh_interval <= INTERVAL_MAX):
             raise ValueError(
                 f"수집 주기는 {INTERVAL_MIN}~{INTERVAL_MAX}초 사이여야 합니다."
+            )
+        if not (FOLD_MIN <= self.fold_duration_ms <= FOLD_MAX):
+            raise ValueError(
+                f"접힘 시간은 {FOLD_MIN}~{FOLD_MAX}ms 사이여야 합니다."
             )
 
 
@@ -90,12 +98,25 @@ def _db_request(
 
 
 def load_settings() -> Settings:
-    rows = _db_request(
-        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval"
-    )
-    if not isinstance(rows, list) or not rows:
-        raise RuntimeError("app_settings(id=1) 행을 찾지 못했습니다.")
-    row = rows[0] if isinstance(rows[0], dict) else {}
+    row: dict = {}
+    try:
+        rows = _db_request(
+            "/rest/v1/app_settings?id=eq.1"
+            "&select=news_limit,search_limit,refresh_interval,fold_duration_ms"
+        )
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            row = rows[0]
+        else:
+            raise RuntimeError("app_settings(id=1) 행을 찾지 못했습니다.")
+    except Exception:
+        # fold_duration_ms 컬럼 추가 전 호환
+        rows = _db_request(
+            "/rest/v1/app_settings?id=eq.1"
+            "&select=news_limit,search_limit,refresh_interval"
+        )
+        if not isinstance(rows, list) or not rows:
+            raise RuntimeError("app_settings(id=1) 행을 찾지 못했습니다.")
+        row = rows[0] if isinstance(rows[0], dict) else {}
     return Settings(
         news_limit=_clamp_int(
             row.get("news_limit"), 15, INVENTORY_MIN, INVENTORY_MAX
@@ -105,6 +126,9 @@ def load_settings() -> Settings:
         ),
         refresh_interval=_clamp_int(
             row.get("refresh_interval"), 60, INTERVAL_MIN, INTERVAL_MAX
+        ),
+        fold_duration_ms=_clamp_int(
+            row.get("fold_duration_ms"), DEFAULT_FOLD_MS, FOLD_MIN, FOLD_MAX
         ),
     )
 
@@ -117,6 +141,7 @@ def save_settings(settings: Settings) -> None:
             "news_limit": settings.news_limit,
             "search_limit": settings.search_limit,
             "refresh_interval": settings.refresh_interval,
+            "fold_duration_ms": settings.fold_duration_ms,
             "updated_at": datetime.datetime.now(
                 datetime.timezone.utc
             ).isoformat(),
@@ -250,6 +275,7 @@ class OpsToolApp:
         self.var_news_limit = tk.StringVar(value="15")
         self.var_search_limit = tk.StringVar(value="15")
         self.var_interval = tk.StringVar(value="60")
+        self.var_fold_duration = tk.StringVar(value=str(DEFAULT_FOLD_MS))
         self.var_apply_now = tk.BooleanVar(value=True)
         self.var_conn = tk.StringVar(value="● Supabase 연결 확인 중…")
         self.var_auto_state = tk.StringVar(value="상태: 중지됨")
@@ -536,6 +562,13 @@ class OpsToolApp:
                 INTERVAL_MIN,
                 INTERVAL_MAX,
                 10,
+            ),
+            (
+                "접힘 시간(ms)",
+                self.var_fold_duration,
+                FOLD_MIN,
+                FOLD_MAX,
+                100,
             ),
         ]
         self.spinboxes: list[ttk.Spinbox] = []
@@ -917,12 +950,14 @@ class OpsToolApp:
         self.var_news_limit.set(str(settings.news_limit))
         self.var_search_limit.set(str(settings.search_limit))
         self.var_interval.set(str(settings.refresh_interval))
+        self.var_fold_duration.set(str(settings.fold_duration_ms))
         fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
         self._set_connection(True)
         self._log(
             "success",
             f"설정 로드: 핫뉴스 {settings.news_limit} / 검색순위 "
-            f"{settings.search_limit} / 주기 {settings.refresh_interval}초",
+            f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
+            f"접힘 {settings.fold_duration_ms}ms",
         )
 
     def _apply_inventory(
@@ -1084,14 +1119,15 @@ class OpsToolApp:
             news = int(self.var_news_limit.get().strip())
             search = int(self.var_search_limit.get().strip())
             interval = int(self.var_interval.get().strip())
+            fold_ms = int(self.var_fold_duration.get().strip())
         except ValueError:
             messagebox.showerror(
                 "입력 오류",
-                "갯수와 주기는 숫자로 입력해야 합니다.",
+                "갯수, 주기, 접힘 시간은 숫자로 입력해야 합니다.",
                 parent=self.root,
             )
             return None
-        settings = Settings(news, search, interval)
+        settings = Settings(news, search, interval, fold_ms)
         try:
             settings.validate()
         except ValueError as exc:
@@ -1139,7 +1175,8 @@ class OpsToolApp:
         self._log(
             "success",
             f"설정 적용: 핫뉴스 {settings.news_limit} / 검색순위 "
-            f"{settings.search_limit} / 주기 {settings.refresh_interval}초",
+            f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
+            f"접힘 {settings.fold_duration_ms}ms",
         )
         if self.auto_enabled and not self.crawling:
             self.next_run_at = time.time() + settings.refresh_interval

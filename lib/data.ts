@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 
+import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
 import type { AppData, Item } from "./types";
 
@@ -103,16 +104,19 @@ async function readLocalData(): Promise<AppData> {
  * 항목을 읽어 조합하고, 없거나 실패하면 로컬 keywords.json으로 폴백한다.
  */
 export async function readAppData(): Promise<AppData> {
+  let data: AppData;
   try {
     const remote = await readSupabaseData();
-    if (remote) return remote;
+    data = remote ?? (await readLocalData());
   } catch (error) {
     console.warn(
       "[supabase] read failed, falling back to keywords.json:",
       error instanceof Error ? error.message : String(error)
     );
+    data = await readLocalData();
   }
-  return readLocalData();
+  const settings = await readAppSettings();
+  return { ...data, foldDurationMs: settings.foldDurationMs };
 }
 
 export function hasSupabaseConfig(): boolean {

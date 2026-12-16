@@ -9,7 +9,6 @@ interface TileFaceProps {
   item: Item;
   width: number;
   height: number;
-  rank?: number;
   hidden?: boolean;
 }
 
@@ -17,11 +16,9 @@ export default function TileFace({
   item,
   width,
   height,
-  rank,
   hidden,
 }: TileFaceProps) {
   const { fontSize, lines } = tileTextMetrics(width, height);
-  const showRank = typeof rank === "number" && width > 34 && height > 26;
   const showText = width > 46 && height > 32;
   const dir = movementDir(item);
   const style = {
@@ -53,9 +50,6 @@ export default function TileFace({
             onError={handleImageError}
           />
         </div>
-      ) : null}
-      {showRank ? (
-        <span className="t-rank">{String(rank).padStart(2, "0")}</span>
       ) : null}
       {showText ? (
         <div className="tk" style={textStyle}>

@@ -201,23 +201,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.search-map .t-rank {
-  position: absolute;
-  top: 8px;
-  left: 9px;
-  z-index: 2;
-  color: rgba(245, 243, 239, 0.62);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.4px;
-  font-variant-numeric: tabular-nums;
-}
-
-.search-map .tile.m-same .t-rank {
-  color: rgba(148, 163, 184, 0.58);
-}
-
 /* hover: scale out to fill the 6px gutters */
 .tile:hover {
   z-index: 5;
@@ -294,7 +277,6 @@ body.folding .tile:hover .tile-photo {
   z-index: 30;
   pointer-events: none;
   overflow: hidden;
-  --turn-duration: 1.44s;
   --back-bg: #1b2433;
 }
 

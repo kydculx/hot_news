@@ -9,22 +9,36 @@ interface SettingsRow {
   news_limit: number;
   search_limit: number;
   refresh_interval: number;
+  fold_duration_ms?: number;
 }
 
 export async function readAppSettings(): Promise<AppSettings> {
   const config = getSupabaseConfig();
   if (!config) return { ...DEFAULT_SETTINGS };
   try {
-    const rows = await supabaseGet<SettingsRow[]>(
-      config,
-      "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval"
-    );
+    let rows: SettingsRow[];
+    try {
+      rows = await supabaseGet<SettingsRow[]>(
+        config,
+        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval,fold_duration_ms"
+      );
+    } catch {
+      // fold_duration_ms 컬럼 추가 전(마이그레이션 전) 호환
+      rows = await supabaseGet<SettingsRow[]>(
+        config,
+        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval"
+      );
+    }
     const row = rows[0];
     if (!row) return { ...DEFAULT_SETTINGS };
     const normalized = normalizeSettings({
       newsLimit: row.news_limit,
       searchLimit: row.search_limit,
       refreshInterval: row.refresh_interval,
+      foldDurationMs:
+        row.fold_duration_ms === undefined
+          ? DEFAULT_SETTINGS.foldDurationMs
+          : row.fold_duration_ms,
     });
     return normalized ?? { ...DEFAULT_SETTINGS };
   } catch (error) {
@@ -44,7 +58,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
   const settings = normalizeSettings(input);
   if (!settings) {
     throw new Error(
-      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초 사이의 정수여야 합니다."
+      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초, 접힘 시간은 200~5000ms 사이의 정수여야 합니다."
     );
   }
   await supabaseUpsert(config, "/rest/v1/app_settings?on_conflict=id", [
@@ -53,6 +67,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
       news_limit: settings.newsLimit,
       search_limit: settings.searchLimit,
       refresh_interval: settings.refreshInterval,
+      fold_duration_ms: settings.foldDurationMs,
       updated_at: new Date().toISOString(),
     },
   ]);

@@ -8,6 +8,11 @@ import type { AppData, Item, Mode } from "@/lib/types";
 import { layoutBentoRects } from "@/lib/layout";
 import type { Rect } from "@/lib/layout";
 import { heatValue, movementDir } from "@/lib/display";
+import {
+  DEFAULT_SETTINGS,
+  FOLD_DURATION_MAX,
+  FOLD_DURATION_MIN,
+} from "@/lib/inventory-limits";
 
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
@@ -305,7 +310,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxGlow(glow);
     setFolding(true);
 
-    await sleep(1440);
+    const foldDurationMs = Math.max(
+      FOLD_DURATION_MIN,
+      Math.min(
+        FOLD_DURATION_MAX,
+        Number(next.foldDurationMs) || DEFAULT_SETTINGS.foldDurationMs
+      )
+    );
+    await sleep(foldDurationMs);
     const freeEls =
       mapRef.current?.querySelectorAll<HTMLElement>(".page-turn .sheet-free");
     if (freeEls && freeEls.length) {
@@ -446,6 +458,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }
   };
 
+  const foldDurationMs = Math.max(
+    FOLD_DURATION_MIN,
+    Math.min(
+      FOLD_DURATION_MAX,
+      Number(data?.foldDurationMs) || DEFAULT_SETTINGS.foldDurationMs
+    )
+  );
+
   const pageTitle =
     mode === "search" ? "대한민국 실시간 검색순위" : "대한민국 실시간 핫뉴스";
 
@@ -503,6 +523,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
             mode === "search" ? "search-map" : ""
           }`}
+          style={
+            {
+              "--turn-duration": `${foldDurationMs}ms`,
+            } as CSSProperties
+          }
         >
           {!data ? (
             <div className="p-5 text-xs leading-relaxed text-[#94a3b8]">
@@ -578,12 +603,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                       }
                     }}
                   >
-                    <TileFace
-                      item={item}
-                      width={tw}
-                      height={th}
-                      rank={isSearch ? item.rank : undefined}
-                    />
+                    <TileFace item={item} width={tw} height={th} />
                     {selected &&
                     selectedItem &&
                     selectedItem.keyword === item.keyword ? (
@@ -605,7 +625,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 oldItem={cover.oldItem}
                 newItem={cover.newItem}
                 rect={cover.rect}
-                mode={cover.mode}
                 settling={cover.settling}
               />
             ))}

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 
 import { tileBackground } from "@/lib/display";
 import type { Rect } from "@/lib/layout";
-import type { Item, Mode } from "@/lib/types";
+import type { Item } from "@/lib/types";
 
 import TileFace from "./TileFace";
 
@@ -10,7 +10,6 @@ interface PageTurnProps {
   oldItem: Item;
   newItem?: Item;
   rect: Rect;
-  mode: Mode;
   settling?: boolean;
 }
 
@@ -18,11 +17,9 @@ export default function PageTurn({
   oldItem,
   newItem,
   rect,
-  mode,
   settling,
 }: PageTurnProps) {
   const hfold = rect.w >= rect.h;
-  const rankOf = (item: Item) => (mode === "search" ? item.rank : undefined);
   const backBg = newItem ? tileBackground(newItem) : tileBackground(oldItem);
 
   const fullFaceStyle: CSSProperties = {
@@ -60,7 +57,6 @@ export default function PageTurn({
                   item={oldItem}
                   width={rect.w}
                   height={rect.h}
-                  rank={rankOf(oldItem)}
                   hidden
                 />
               </div>
@@ -74,7 +70,6 @@ export default function PageTurn({
                   item={oldItem}
                   width={rect.w}
                   height={rect.h}
-                  rank={rankOf(oldItem)}
                   hidden
                 />
               </div>
@@ -87,7 +82,6 @@ export default function PageTurn({
                       item={newItem}
                       width={rect.w}
                       height={rect.h}
-                      rank={rankOf(newItem)}
                       hidden
                     />
                   </div>
