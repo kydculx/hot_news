@@ -282,6 +282,103 @@ body.folding .tile.touch-hover .tile-photo {
   }
 }
 
+/* 기사 본문 HTML 서식 */
+.article-content {
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.78;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.article-content > :first-child {
+  margin-top: 0;
+}
+
+.article-content > :last-child {
+  margin-bottom: 0;
+}
+
+.article-content p {
+  margin: 0 0 0.9em;
+}
+
+.article-content strong,
+.article-content b {
+  color: #f1f5f9;
+  font-weight: 800;
+}
+
+.article-content em,
+.article-content i {
+  font-style: italic;
+}
+
+.article-content u {
+  text-decoration: underline;
+}
+
+.article-content s,
+.article-content strike {
+  text-decoration: line-through;
+}
+
+.article-content h1,
+.article-content h2,
+.article-content h3,
+.article-content h4,
+.article-content h5,
+.article-content h6 {
+  margin: 1.1em 0 0.5em;
+  color: #f8fafc;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.article-content ul,
+.article-content ol {
+  margin: 0.6em 0 0.9em;
+  padding-left: 1.4em;
+}
+
+.article-content ul {
+  list-style: disc;
+}
+
+.article-content ol {
+  list-style: decimal;
+}
+
+.article-content li {
+  margin: 0.25em 0;
+}
+
+.article-content blockquote {
+  margin: 0.8em 0;
+  padding: 0.45em 0.9em;
+  border-left: 3px solid #334155;
+  color: #94a3b8;
+}
+
+.article-content a {
+  color: #7dd3fc;
+  text-decoration: underline;
+}
+
+.article-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.6em 0;
+  border-radius: 6px;
+}
+
+.article-content hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid #1e2938;
+}
+
 /* ---------- update fold animation ---------- */
 .page-turn {
   position: absolute;

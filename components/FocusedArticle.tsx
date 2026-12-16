@@ -1,9 +1,10 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
+import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import type { Item } from "@/lib/types";
 
 export interface FocusOrigin {
@@ -37,6 +38,11 @@ export default function FocusedArticle({
 
   const title = item.title || item.keyword;
   const body = item.content || item.summary;
+  const htmlBody = useMemo(() => {
+    if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
+    const sanitized = sanitizeArticleHtml(body);
+    return sanitized.trim() ? sanitized : null;
+  }, [body]);
   const related = (item.related ?? [])
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
@@ -324,9 +330,16 @@ export default function FocusedArticle({
             ) : null}
 
             {body ? (
-              <p className="m-0 whitespace-pre-line text-[13px] leading-[1.78] text-[#cbd5e1] [word-break:keep-all]">
-                {body}
-              </p>
+              htmlBody ? (
+                <div
+                  className="article-content"
+                  dangerouslySetInnerHTML={{ __html: htmlBody }}
+                />
+              ) : (
+                <p className="m-0 whitespace-pre-line text-[13px] leading-[1.78] text-[#cbd5e1] [word-break:keep-all]">
+                  {body}
+                </p>
+              )
             ) : (
               <p className="m-0 text-[13px] leading-[1.7] text-[#94a3b8]">
                 본문 요약이 없습니다. 원문 기사에서 확인하세요.
