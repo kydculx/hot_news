@@ -593,11 +593,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 ]
                   .filter(Boolean)
                   .join(" ");
-                const title = isSearch
-                  ? item.title || item.keyword
-                  : `${item.title ?? ""}${
-                      item.summary ? `\n${item.summary}` : ""
-                    }`;
 
                 return (
                   <div
@@ -609,7 +604,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     aria-pressed={selected}
                     className={classes}
                     style={style}
-                    title={title}
                     onClick={(event) =>
                       activateTile(item, event.currentTarget)
                     }
