@@ -15,11 +15,12 @@ interface PageTurnProps {
 
 export default function PageTurn({
   oldItem,
+  newItem,
   rect,
   settling,
 }: PageTurnProps) {
   const hfold = rect.w >= rect.h;
-  const backBg = tileBackground(oldItem);
+  const backBg = newItem ? tileBackground(newItem) : tileBackground(oldItem);
 
   const rootStyle = {
     left: rect.x,
@@ -36,16 +37,24 @@ export default function PageTurn({
       aria-hidden="true"
     >
       <div className="turn-scene">
-        <div className="turn-page-stack">
-          <div className="turn-page-edge turn-page-edge-2" />
-          <div className="turn-page-edge turn-page-edge-1" />
-          <div className="turn-page-face">
+        <div className="turn-card">
+          <div className="turn-face turn-front">
             <TileFace
               item={oldItem}
               width={rect.w}
               height={rect.h}
               hidden
             />
+          </div>
+          <div className="turn-face turn-back">
+            {newItem ? (
+              <TileFace
+                item={newItem}
+                width={rect.w}
+                height={rect.h}
+                hidden
+              />
+            ) : null}
           </div>
         </div>
       </div>
