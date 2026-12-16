@@ -8,6 +8,7 @@ const ALLOWED_TAGS = new Set([
   "em",
   "i",
   "u",
+  "mark",
   "s",
   "strike",
   "sub",

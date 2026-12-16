@@ -318,6 +318,13 @@ body.folding .tile.touch-hover .tile-photo {
   text-decoration: underline;
 }
 
+.article-content mark {
+  padding: 0 0.15em;
+  border-radius: 2px;
+  background: rgba(250, 204, 21, 0.32);
+  color: #fef9c3;
+}
+
 .article-content s,
 .article-content strike {
   text-decoration: line-through;
