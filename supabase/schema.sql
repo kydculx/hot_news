@@ -31,17 +31,17 @@ create table if not exists public.app_settings (
   news_limit smallint not null default 15 check (news_limit between 10 and 30),
   search_limit smallint not null default 15 check (search_limit between 10 and 30),
   refresh_interval integer not null default 60 check (refresh_interval between 10 and 3600),
-  fold_duration_ms integer not null default 1440 check (fold_duration_ms between 100 and 5000),
+  fold_duration_ms integer not null default 1440 check (fold_duration_ms >= 100),
   updated_at timestamptz not null default now()
 );
 
 alter table public.app_settings add column if not exists
   refresh_interval integer not null default 60 check (refresh_interval between 10 and 3600);
 alter table public.app_settings add column if not exists
-  fold_duration_ms integer not null default 1440 check (fold_duration_ms between 100 and 5000);
+  fold_duration_ms integer not null default 1440 check (fold_duration_ms >= 100);
 alter table public.app_settings drop constraint if exists app_settings_fold_duration_ms_check;
 alter table public.app_settings add constraint app_settings_fold_duration_ms_check
-  check (fold_duration_ms between 100 and 5000);
+  check (fold_duration_ms >= 100);
 
 insert into public.app_settings (id, news_limit, search_limit, refresh_interval, fold_duration_ms)
 values (1, 15, 15, 60, 1440)

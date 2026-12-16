@@ -10,7 +10,6 @@ import type { Rect } from "@/lib/layout";
 import { heatValue, movementDir } from "@/lib/display";
 import {
   DEFAULT_SETTINGS,
-  FOLD_DURATION_MAX,
   FOLD_DURATION_MIN,
 } from "@/lib/inventory-limits";
 
@@ -310,11 +309,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
     const foldDurationMs = Math.max(
       FOLD_DURATION_MIN * 1000,
-      Math.min(
-        FOLD_DURATION_MAX * 1000,
-        Number(next.foldDurationMs) ||
-          DEFAULT_SETTINGS.foldDurationSec * 1000
-      )
+      Number(next.foldDurationMs) ||
+        DEFAULT_SETTINGS.foldDurationSec * 1000
     );
     await sleep(foldDurationMs);
     const freeEls =
@@ -482,11 +478,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const foldDurationMs = Math.max(
     FOLD_DURATION_MIN * 1000,
-    Math.min(
-      FOLD_DURATION_MAX * 1000,
-      Number(data?.foldDurationMs) ||
-        DEFAULT_SETTINGS.foldDurationSec * 1000
-    )
+    Number(data?.foldDurationMs) ||
+      DEFAULT_SETTINGS.foldDurationSec * 1000
   );
 
   const pageTitle =

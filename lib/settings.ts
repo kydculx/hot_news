@@ -59,7 +59,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
   const settings = normalizeSettings(input);
   if (!settings) {
     throw new Error(
-      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초, 접힘 시간은 0.1~5초 사이여야 합니다."
+      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초, 접힘 시간은 0.1초 이상이어야 합니다."
     );
   }
   await supabaseUpsert(config, "/rest/v1/app_settings?on_conflict=id", [

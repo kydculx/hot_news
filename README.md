@@ -73,7 +73,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - 수집 시 기존 행과 비교해 **새 항목/내용·순위가 바뀐 항목만 upsert**, 빠진 항목만 delete
   - 변하지 않은 기존 행은 건드리지 않음
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
-- `app_settings` — `id = 1` 단일 행. `news_limit`, `search_limit` (10~30, 기본 15), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100~5000ms, 기본 1440 → 화면/운영툴에서는 **초 단위 0.1~5초**로 표시·입력)
+- `app_settings` — `id = 1` 단일 행. `news_limit`, `search_limit` (10~30, 기본 15), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100ms 이상, 기본 1440 → 화면/운영툴에서는 **초 단위 0.1초 이상, 상한 없음**으로 표시·입력)
   - 운영툴에서 이 값을 바꾸면 다음 수집/갱신부터 적용됨
   - `GET /api/settings`로 조회, `POST /api/settings`로 `{ "newsLimit": 20, "searchLimit": 20, "refreshInterval": 60, "foldDurationSec": 1.44 }` 저장 가능
 
@@ -109,7 +109,7 @@ cd /Users/kyd/projects/hot_news
   /opt/homebrew/bin/python3 -m venv .venv
   ```
 - Python 표준 라이브러리(tkinter)만 사용합니다. 별도 pip 패키지가 필요 없습니다.
-- **인벤토리·주기 설정**: 핫뉴스/검색순위 갯수(10~30), 수집 주기(10~3600초), 타일 접힘 시간(0.1~5초)을 Supabase `app_settings`에 저장
+- **인벤토리·주기 설정**: 핫뉴스/실시간 검색 갯수(10~30), 수집 주기(10~3600초), 타일 접힘 시간(0.1초 이상, 상한 없음)을 Supabase `app_settings`에 저장
 - **지금 수집**: 즉시 `fetch.py` 크롤링 실행 후 변경분만 Supabase 인벤토리에 반영
 - **자동 수집 시작/중지**: 설정 주기마다 자동 크롤링, 다음 수집까지 남은 시간 표시
 - **핫뉴스/검색순위 탭**: 현재 Supabase 인벤토리 목록 조회 (행 더블클릭 시 원문 열기)

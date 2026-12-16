@@ -10,7 +10,6 @@ export const INVENTORY_MAX = 30;
 export const REFRESH_INTERVAL_MIN = 10;
 export const REFRESH_INTERVAL_MAX = 3600;
 export const FOLD_DURATION_MIN = 0.1;
-export const FOLD_DURATION_MAX = 5;
 export const DEFAULT_SETTINGS: AppSettings = {
   newsLimit: 15,
   searchLimit: 15,
@@ -40,11 +39,11 @@ export function parseRefreshInterval(value: unknown): number | null {
 
 export function parseFoldDurationSec(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value.trim()) : Number(value);
-  if (!Number.isFinite(n) || n < FOLD_DURATION_MIN || n > FOLD_DURATION_MAX) {
+  if (!Number.isFinite(n) || n < FOLD_DURATION_MIN) {
     return null;
   }
   const ms = Math.round(n * 1000);
-  if (ms < FOLD_DURATION_MIN * 1000 || ms > FOLD_DURATION_MAX * 1000) {
+  if (ms < FOLD_DURATION_MIN * 1000) {
     return null;
   }
   return ms / 1000;

@@ -37,7 +37,7 @@ INVENTORY_MAX = 30
 INTERVAL_MIN = 10
 INTERVAL_MAX = 3600
 FOLD_SEC_MIN = 0.1
-FOLD_SEC_MAX = 5.0
+FOLD_SEC_MAX = 86400.0
 DEFAULT_FOLD_SEC = 1.44
 
 
@@ -65,9 +65,9 @@ class Settings:
             raise ValueError(
                 f"수집 주기는 {INTERVAL_MIN}~{INTERVAL_MAX}초 사이여야 합니다."
             )
-        if not (FOLD_SEC_MIN <= self.fold_duration_sec <= FOLD_SEC_MAX):
+        if self.fold_duration_sec < FOLD_SEC_MIN:
             raise ValueError(
-                f"접힘 시간은 {FOLD_SEC_MIN:g}~{FOLD_SEC_MAX:g}초 사이여야 합니다."
+                f"접힘 시간은 {FOLD_SEC_MIN:g}초 이상이어야 합니다."
             )
 
 
@@ -86,7 +86,7 @@ def _clamp_float(value: object, default: float, low: float, high: float) -> floa
         return default
     if n < low:
         return low
-    if n > high:
+    if high > 0 and n > high:
         return high
     return round(n, 3)
 
@@ -151,7 +151,7 @@ def load_settings() -> Settings:
             ),
             DEFAULT_FOLD_SEC,
             FOLD_SEC_MIN,
-            FOLD_SEC_MAX,
+            0,
         ),
     )
 
