@@ -400,8 +400,8 @@ body.folding .tile.touch-hover .tile-photo {
   background: var(--back-bg, #1b2433);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  -webkit-transform: translateZ(0.2px) rotateY(0deg);
-  transform: translateZ(0.2px) rotateY(0deg);
+  -webkit-transform: translateZ(1px) rotateY(0deg);
+  transform: translateZ(1px) rotateY(0deg);
 }
 
 .fixed-back,
@@ -412,20 +412,20 @@ body.folding .tile.touch-hover .tile-photo {
   background: var(--back-bg, #1b2433);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  -webkit-transform: rotateY(180deg) translateZ(0.2px);
-  transform: rotateY(180deg) translateZ(0.2px);
+  -webkit-transform: rotateY(180deg) translateZ(1px);
+  transform: rotateY(180deg) translateZ(1px);
 }
 
 .page-turn.hfold .fixed-back,
 .page-turn.hfold .free-back {
-  -webkit-transform: rotateY(180deg) translateZ(0.2px);
-  transform: rotateY(180deg) translateZ(0.2px);
+  -webkit-transform: rotateY(180deg) translateZ(1px);
+  transform: rotateY(180deg) translateZ(1px);
 }
 
 .page-turn.vfold .fixed-back,
 .page-turn.vfold .free-back {
-  -webkit-transform: rotateX(180deg) translateZ(0.2px);
-  transform: rotateX(180deg) translateZ(0.2px);
+  -webkit-transform: rotateX(180deg) translateZ(1px);
+  transform: rotateX(180deg) translateZ(1px);
 }
 
 .free-back {
