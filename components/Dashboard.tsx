@@ -19,12 +19,12 @@ import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
 
 // 같은 키워드는 같은 인벤토리 슬롯(기사)으로 본다.
-// 새로 추가되거나 빠진 기사만 접힘 애니메이션을 실행하고,
-// 기존 타일의 제목/본문/점수/순위/위치 변화는 접힘 없이 조용히 갱신·이동한다.
-type DiffField = "title" | "summary" | "content";
+// 새 기사로 교체되거나(추가/삭제), 타일에 보이는 대표 이미지가 실제로 바뀐 경우에만
+// 책 넘김 효과를 실행한다. 제목/본문/점수/순위/위치 변화는 접힘 없이 조용히 갱신·이동한다.
+type DiffField = "title" | "summary" | "content" | "image";
 
-const NEWS_DIFF_FIELDS: DiffField[] = [];
-const SEARCH_DIFF_FIELDS: DiffField[] = [];
+const NEWS_DIFF_FIELDS: DiffField[] = ["image"];
+const SEARCH_DIFF_FIELDS: DiffField[] = ["image"];
 const EMPTY_ITEMS: Item[] = [];
 
 interface DiffResult {
