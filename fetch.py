@@ -49,6 +49,7 @@ IMAGE_BUDGET_SECONDS = 10
 IMAGE_NEGATIVE_TTL = 6 * 60 * 60
 IMAGE_MAX_BYTES = 8_000_000
 
+BLOCKED_DOMAINS = ("investing.com",)
 SOURCE_ORDER = ["zum", "naver", "nate", "gnews", "msn", "daum"]
 SOURCE_NAMES = {
     "zum": "Zum 실시간",
@@ -155,6 +156,26 @@ def clean(text: str) -> str:
     text = text.replace("**", "")
     text = re.sub(r"\s+", " ", text)
     return text.strip()
+
+
+def _is_blocked_url(url: str) -> bool:
+    """수집에서 제외할 도메인(인베스팅닷컴) 여부."""
+    try:
+        host = (urllib.parse.urlparse(clean(str(url or ""))).hostname or "").lower()
+    except Exception:
+        return False
+    return any(
+        host == domain or host.endswith("." + domain)
+        for domain in BLOCKED_DOMAINS
+    )
+
+
+def _is_blocked_title(title: str) -> bool:
+    """구글뉴스 제목 끝 언론사 표기 기준으로 차단 도메인 기사인지 판별."""
+    text = clean(title)
+    return bool(
+        re.search(r"(?:^|\s-\s)(?:인베스팅닷컴|Investing\.com)\s*$", text, re.I)
+    )
 
 
 # ---------------------------------------------------------------- article photos
@@ -436,12 +457,18 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
     if "msn.com" in article_url:
         entry.update({"publisher": article_url, "image": "", "error": "msn feed image only", "at": now})
         return entry
+    if _is_blocked_url(article_url):
+        entry.update({"publisher": article_url, "image": "", "error": "blocked domain", "blocked": True, "at": now})
+        return entry
 
     publisher = str(entry.get("publisher") or "")
     if not publisher:
         publisher = decode_google_news_url(article_url) if _google_news_token(article_url) else article_url
     if not publisher:
         entry.update({"publisher": "", "image": "", "error": "decode failed", "at": now})
+        return entry
+    if _is_blocked_url(publisher):
+        entry.update({"publisher": publisher, "image": "", "error": "blocked domain", "blocked": True, "at": now})
         return entry
 
     try:
@@ -542,6 +569,17 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
         else:
             obj["image"] = ""
         publisher = str(entry.get("publisher") or "")
+        target_url = str(obj.get("originalUrl") or obj.get("url") or "")
+        if (
+            entry.get("blocked")
+            or _is_blocked_url(publisher)
+            or _is_blocked_url(target_url)
+            or _is_blocked_url(str(obj.get("url") or ""))
+        ):
+            obj["image"] = ""
+            obj.pop("originalUrl", None)
+            obj["_blockedSource"] = True
+            return
         if publisher.startswith(("http://", "https://")) and "news.google.com" not in publisher:
             obj["originalUrl"] = publisher
         elif sourced and "msn.com" in str(obj.get("url") or ""):
@@ -858,6 +896,9 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
     if "msn.com" in article_url:
         entry.update({"content": "", "error": "msn page skipped", "at": now})
         return entry
+    if _is_blocked_url(article_url):
+        entry.update({"content": "", "error": "blocked domain", "at": now})
+        return entry
 
     publisher = str(entry.get("publisher") or "")
     if not publisher:
@@ -868,6 +909,9 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
         )
     if not publisher:
         entry.update({"content": "", "error": "decode failed", "at": now})
+        return entry
+    if _is_blocked_url(publisher):
+        entry.update({"content": "", "error": "blocked domain", "at": now})
         return entry
     if "msn.com" in publisher:
         entry.update(
@@ -1136,6 +1180,8 @@ def uniq_docs(rows, limit: int):
     seen = set()
     out = []
     for row in rows:
+        if _is_blocked_url(str(row.get("url", ""))):
+            continue
         title = clean_title(row.get("title", ""))
         if len(title) < 8 or title in seen:
             continue
@@ -1249,8 +1295,12 @@ def fetch_gnews() -> list[dict]:
         title = clean(tm.group(1))
         if not title or title == "Google 뉴스":
             continue
+        if _is_blocked_title(title):
+            continue
         title = re.sub(r"\s+-\s+[^-]{2,24}$", "", title)  # 끝 언론사명 제거
         url = H.unescape(lm.group(1).strip()) if lm else ""
+        if _is_blocked_url(url):
+            continue
         rows.append({"title": title, "url": url})
     return uniq_docs(rows, 40)
 
@@ -1322,9 +1372,13 @@ def fetch_article_for_keyword(keyword: str) -> dict | None:
         lm = re.search(r"<link>(.*?)</link>", block, re.S)
         if not tm or not lm:
             continue
-        title = clean(tm.group(1))
-        title = re.sub(r"\s+-\s+[^-]{2,24}$", "", title)
+        raw_title = clean(tm.group(1))
+        if _is_blocked_title(raw_title):
+            continue
+        title = re.sub(r"\s+-\s+[^-]{2,24}$", "", raw_title)
         url = H.unescape(lm.group(1).strip())
+        if _is_blocked_url(url):
+            continue
         if title and url:
             hit = {"title": title, "url": url}
             _search_article_cache[key] = hit
@@ -1355,9 +1409,12 @@ def fetch_article_for_title(title: str) -> dict | None:
         lm = re.search(r"<link>(.*?)</link>", block, re.S)
         if not tm or not lm:
             continue
-        candidate = clean_title(re.sub(r"\s+-\s+[^-]{2,24}$", "", clean(tm.group(1))))
+        raw_title = clean(tm.group(1))
+        if _is_blocked_title(raw_title):
+            continue
+        candidate = clean_title(re.sub(r"\s+-\s+[^-]{2,24}$", "", raw_title))
         url = H.unescape(lm.group(1).strip())
-        if not candidate or not url:
+        if not candidate or not url or _is_blocked_url(url):
             continue
         score = SequenceMatcher(None, wanted, candidate).ratio()
         if wanted in candidate or candidate in wanted:
@@ -2110,9 +2167,47 @@ def build_data(debug: bool = False) -> dict:
         errors.append(f"images: {exc}")
         image_count = 0
 
-    # 기사 원문에서 5줄 내외 본문 발췌(content)를 붙인다.
+    # 차단 도메인(인베스팅닷컴 등) 기사는 인벤토리에서 제외
+    items = [
+        it
+        for it in items
+        if not it.get("_blockedSource")
+        and not _is_blocked_url(it.get("originalUrl") or it.get("url") or "")
+    ]
+    for it in items:
+        it.pop("_blockedSource", None)
+        rel = it.get("related")
+        if isinstance(rel, list):
+            kept = []
+            for r in rel:
+                if not isinstance(r, dict):
+                    continue
+                if r.get("_blockedSource") or _is_blocked_url(
+                    r.get("originalUrl") or r.get("url") or ""
+                ):
+                    continue
+                r.pop("_blockedSource", None)
+                kept.append(r)
+            it["related"] = kept
+    for rank, it in enumerate(items, 1):
+        it["rank"] = rank
+
+    sc_items = [
+        it
+        for it in (search_combined.get("items") or [])
+        if not it.get("_blockedSource")
+        and not _is_blocked_url(it.get("originalUrl") or it.get("url") or "")
+    ]
+    for it in sc_items:
+        it.pop("_blockedSource", None)
+    for rank, it in enumerate(sc_items, 1):
+        it["rank"] = rank
+    search_combined["items"] = sc_items
+    image_count = min(image_count, len(items) + len(sc_items))
+
+    # 기사 원문에서 10~15줄 내외 본문 발췌(content)를 붙인다.
     try:
-        content_count = enrich_contents(items, search_combined.get("items", []))
+        content_count = enrich_contents(items, sc_items)
     except Exception as exc:
         errors.append(f"contents: {exc}")
         content_count = 0
