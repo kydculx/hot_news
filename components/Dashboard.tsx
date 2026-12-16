@@ -18,13 +18,13 @@ import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
 
-// 같은 키워드는 같은 인벤토리 슬롯(기사)으로 본다.
-// 새 기사로 교체되거나(추가/삭제), 타일에 보이는 대표 이미지가 실제로 바뀐 경우에만
-// 책 넘김 효과를 실행한다. 제목/본문/점수/순위/위치 변화는 접힘 없이 조용히 갱신·이동한다.
+// 같은 타일(키워드)이라도 제목·요약·본문·대표 이미지 중 하나라도 바뀌면
+// 다른 기사로 보고 책 넘김 효과를 실행한다.
+// 점수·순위·상태·등락·위치 변화만으로는 접히지 않고 부드럽게 재배치/색상만 갱신한다.
 type DiffField = "title" | "summary" | "content" | "image";
 
-const NEWS_DIFF_FIELDS: DiffField[] = ["image"];
-const SEARCH_DIFF_FIELDS: DiffField[] = ["image"];
+const NEWS_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
+const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
 const EMPTY_ITEMS: Item[] = [];
 
 interface DiffResult {
