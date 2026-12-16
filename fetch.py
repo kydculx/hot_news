@@ -123,6 +123,7 @@ NATE_HOME_URL = "https://www.nate.com/"
 NATE_KEYWORD_URL = "https://www.nate.com/js/data/jsonLiveKeywordDataV1.js?v={version}"
 GNEWS_URL = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko"
 GNEWS_SEARCH_URL = "https://news.google.com/rss/search?q={query}&hl=ko&gl=KR&ceid=KR:ko"
+NAVER_NEWS_SEARCH_URL = "https://m.search.naver.com/search.naver?where=m_news&query={query}"
 MSN_FEED_URL = "https://assets.msn.com/service/news/feed"
 MSN_FEED_APIKEY = "0QfOX3Vn51YCzitbLaRkTTBadtWpgTN8NZLW0C1SEM"
 GOOGLE_TRENDS_URL = "https://trends.google.com/trending/rss?geo=KR&hl=ko"
@@ -1352,13 +1353,43 @@ _search_article_cache: dict[str, dict | None] = {}
 _title_article_cache: dict[str, dict | None] = {}
 
 
+def _fetch_article_from_naver(keyword: str) -> dict | None:
+    """네이버 뉴스 검색 결과에서 실제 기사 링크/제목을 찾는다."""
+    try:
+        page = http_get(
+            NAVER_NEWS_SEARCH_URL.format(query=urllib.parse.quote(keyword)),
+            decode="utf-8",
+            timeout=8,
+        )
+    except Exception:
+        return None
+    seen: set[str] = set()
+    for m in re.finditer(
+        r'<a[^>]+href="(https://n\.news\.naver\.com/(?:mnews/)?article/[^"]+)"[^>]*>(.*?)</a>',
+        page,
+        re.S,
+    ):
+        url = H.unescape(m.group(1)).split("#", 1)[0]
+        if _is_blocked_url(url) or url in seen:
+            continue
+        raw = clean(H.unescape(re.sub(r"<[^>]+>", " ", m.group(2))))
+        title = raw.replace("네이버뉴스", " ").replace("새 창 열림", " ").strip()
+        title = re.sub(r"\s+", " ", title)
+        if len(title) < 4:
+            continue
+        seen.add(url)
+        return {"title": title[:160], "url": url, "urlSource": "naver"}
+    return None
+
+
 def fetch_article_for_keyword(keyword: str) -> dict | None:
-    """URL이 없는 키워드에 대해 구글뉴스 검색의 첫 실제 기사 링크를 보완한다."""
+    """URL이 없는 키워드에 대해 구글뉴스 → 네이버 뉴스 검색 순으로 실제 기사 링크를 보완한다."""
     key = clean(keyword)
     if not key:
         return None
     if key in _search_article_cache:
         return _search_article_cache[key]
+    hit = None
     try:
         page = http_get(
             GNEWS_SEARCH_URL.format(query=urllib.parse.quote(key)),
@@ -1366,7 +1397,7 @@ def fetch_article_for_keyword(keyword: str) -> dict | None:
             timeout=6,
         )
     except Exception:
-        return None
+        page = ""
     for block in re.findall(r"<item>(.*?)</item>", page, re.S)[:5]:
         tm = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", block, re.S)
         lm = re.search(r"<link>(.*?)</link>", block, re.S)
@@ -1380,10 +1411,12 @@ def fetch_article_for_keyword(keyword: str) -> dict | None:
         if _is_blocked_url(url):
             continue
         if title and url:
-            hit = {"title": title, "url": url}
-            _search_article_cache[key] = hit
-            return hit
-    return None
+            hit = {"title": title, "url": url, "urlSource": "gnews"}
+            break
+    if hit is None:
+        hit = _fetch_article_from_naver(key)
+    _search_article_cache[key] = hit
+    return hit
 
 
 def fetch_article_for_title(title: str) -> dict | None:
@@ -2122,10 +2155,14 @@ def build_data(debug: bool = False) -> dict:
             continue
         failures = 0
         item["url"] = hit["url"]
-        item["urlSource"] = "gnews"
+        item["urlSource"] = hit.get("urlSource", "gnews")
         if not any(r.get("url") == hit["url"] for r in item.get("related", [])):
             item.setdefault("related", []).append(
-                {"source": "gnews", "title": hit["title"], "url": hit["url"]}
+                {
+                    "source": hit.get("urlSource", "gnews"),
+                    "title": hit["title"],
+                    "url": hit["url"],
+                }
             )
             item["related"] = item["related"][:4]
     for item in search_combined.get("items", []):
@@ -2140,7 +2177,7 @@ def build_data(debug: bool = False) -> dict:
             continue
         failures = 0
         item["url"] = hit["url"]
-        item["urlSource"] = "gnews"
+        item["urlSource"] = hit.get("urlSource", "gnews")
         if not item.get("title") or item["title"] == item["keyword"]:
             item["title"] = hit["title"]
 
@@ -2211,6 +2248,24 @@ def build_data(debug: bool = False) -> dict:
     except Exception as exc:
         errors.append(f"contents: {exc}")
         content_count = 0
+
+    # 검색순위에서 본문이 비어 있는 항목은 네이버 뉴스 검색으로 기사를 찾아 보완
+    missing_search = [
+        it for it in sc_items if not str(it.get("content") or "").strip()
+    ]
+    if missing_search:
+        for it in missing_search:
+            hit = _fetch_article_from_naver(str(it.get("keyword") or ""))
+            if not hit:
+                continue
+            it["url"] = hit["url"]
+            it["urlSource"] = hit.get("urlSource", "naver")
+            it["title"] = hit["title"]
+        try:
+            enrich_images([], missing_search, budget=12)
+            content_count += enrich_contents([], missing_search, budget=12)
+        except Exception as exc:
+            errors.append(f"search fallback: {exc}")
 
     total_docs = len(docs) + sum(len(i["news"]) for i in issues)
     search_total = (
