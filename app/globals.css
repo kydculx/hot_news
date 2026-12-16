@@ -287,8 +287,6 @@ body.folding .tile.touch-hover .tile-photo {
   position: absolute;
   z-index: 30;
   pointer-events: none;
-  overflow: hidden;
-  clip-path: inset(0);
   --back-bg: #1b2433;
 }
 
@@ -300,80 +298,214 @@ body.folding .tile.touch-hover .tile-photo {
 .turn-scene {
   position: absolute;
   inset: 0;
-  -webkit-perspective: 900px;
-  perspective: 900px;
+  -webkit-perspective: 800px;
+  perspective: 800px;
   -webkit-perspective-origin: 50% 50%;
   perspective-origin: 50% 50%;
 }
 
-/* 책장이 왼쪽 제본선을 축으로 넘어가며 아래의 새 기사를 드러낸다 */
-.turn-page-stack {
+.turn-sheet {
   position: absolute;
   inset: 0;
   -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
-  transform-origin: 0% 50%;
-  will-change: transform;
-  animation: pageTurn var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
 }
 
-.turn-page-face,
-.turn-page-layer {
+.sheet-fixed {
+  position: absolute;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+}
+
+.page-turn.hfold .sheet-fixed {
+  left: 50%;
+  top: 0;
+  width: 50%;
+  height: 100%;
+}
+
+.page-turn.vfold .sheet-fixed {
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 50%;
+}
+
+.sheet-free {
+  position: absolute;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.page-turn.hfold .sheet-free {
+  left: 0;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  transform-origin: 100% 50%;
+  animation: foldH var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
+}
+
+.page-turn.vfold .sheet-free {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 50%;
+  transform-origin: 50% 100%;
+  animation: foldV var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
+}
+
+/* 90°에서 앞장/뒷장을 확실히 교체해 모바일에서도 두 면이 겹쳐 보이지 않게 함 */
+.page-turn .free-front {
+  animation: faceFront var(--turn-duration) linear both;
+}
+
+.page-turn .free-back {
+  animation: faceBack var(--turn-duration) linear both;
+}
+
+.page-turn .fixed-back {
+  opacity: 0;
+}
+
+@keyframes faceFront {
+  0%,
+  49.9% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes faceBack {
+  0%,
+  49.9% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 모바일 WebKit에서도 앞/뒷면이 겹쳐 보이지 않도록 불투명 배경 + 백페이스 숨김 */
+.fixed-front,
+.free-front {
   position: absolute;
   inset: 0;
   overflow: hidden;
   background: var(--back-bg, #1b2433);
-  backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-transform: translateZ(0.2px) rotateY(0deg);
+  transform: translateZ(0.2px) rotateY(0deg);
 }
 
-.turn-page-face {
-  -webkit-transform: translateZ(1.4px);
-  transform: translateZ(1.4px);
-}
-
-.turn-page-layer-1 {
-  background: color-mix(in srgb, var(--back-bg, #1b2433) 80%, #000);
-  -webkit-transform: translateZ(0.7px);
-  transform: translateZ(0.7px);
-}
-
-.turn-page-layer-2 {
-  background: color-mix(in srgb, var(--back-bg, #1b2433) 62%, #000);
-  -webkit-transform: translateZ(0px);
-  transform: translateZ(0px);
-}
-
-.turn-page-face .tile-face {
+.fixed-back,
+.free-back {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  background: var(--back-bg, #1b2433);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-transform: rotateY(180deg) translateZ(0.2px);
+  transform: rotateY(180deg) translateZ(0.2px);
 }
 
-.turn-page-face::after {
-  content: "";
+.page-turn.hfold .fixed-back,
+.page-turn.hfold .free-back {
+  -webkit-transform: rotateY(180deg) translateZ(0.2px);
+  transform: rotateY(180deg) translateZ(0.2px);
+}
+
+.page-turn.vfold .fixed-back,
+.page-turn.vfold .free-back {
+  -webkit-transform: rotateX(180deg) translateZ(0.2px);
+  transform: rotateX(180deg) translateZ(0.2px);
+}
+
+.free-back {
+  overflow: hidden;
+}
+
+.back-content {
   position: absolute;
   inset: 0;
-  z-index: 6;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.32) 0%,
-    rgba(0, 0, 0, 0.06) 24%,
-    rgba(255, 255, 255, 0.04) 65%,
-    rgba(0, 0, 0, 0.16) 100%
-  );
+  z-index: 2;
+  overflow: hidden;
 }
 
+.back-content .tk,
 .tile.tile-text-glow .tk {
   animation: none;
 }
 
-@keyframes pageTurn {
+@keyframes textGlow {
+  0%,
+  42% {
+    opacity: 0.35;
+    filter: blur(2.4px);
+    text-shadow: 0 0 18px currentColor, 0 0 34px currentColor;
+  }
+  56% {
+    opacity: 0.66;
+    filter: blur(1.5px);
+    text-shadow: 0 0 12px currentColor;
+  }
+  72% {
+    opacity: 0.88;
+    filter: blur(0.5px);
+    text-shadow: 0 0 5px currentColor;
+  }
+  88%,
+  100% {
+    opacity: 1;
+    filter: none;
+    text-shadow: none;
+  }
+}
+
+.sheet-face {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  pointer-events: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+.sheet-face *,
+.sheet-face *::before,
+.sheet-face *::after {
+  animation: none !important;
+}
+
+.back-content .sheet-face .tk {
+  animation: none !important;
+}
+
+@keyframes foldH {
   0% {
     transform: rotateY(0deg);
   }
   100% {
-    transform: rotateY(100deg);
+    transform: rotateY(180deg);
+  }
+}
+
+@keyframes foldV {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(-180deg);
   }
 }
 
