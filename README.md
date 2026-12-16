@@ -97,7 +97,8 @@ cd /Users/kyd/projects/hot_news
 ```
 
 `run.sh` 모드:
-- `./run.sh` / `./run.sh gui` — 크롤링 GUI 운영툴
+- `./run.sh` / `./run.sh gui` — 크롤링 GUI 운영툴을 백그라운드로 실행 (콘솔 프롬프트 유지, 로그 `ops-tool.log`)
+- `./run.sh gui --fg` — 크롤링 GUI 운영툴을 포그라운드로 실행
 - `./run.sh cli` — `fetch.py` 1회 실행
 - `./run.sh web` — Next.js 홈페이지 서버 (`127.0.0.1:8000`)
 - `.venv`가 없으면 tkinter가 포함된 Python으로 자동 생성

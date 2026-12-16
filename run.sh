@@ -2,8 +2,9 @@
 # 핫뉴스 운영툴 실행 스크립트
 #
 # 사용법:
-#   ./run.sh          크롤링 GUI 운영툴 실행 (기본)
-#   ./run.sh gui      크롤링 GUI 운영툴 실행
+#   ./run.sh          크롤링 GUI 운영툴을 백그라운드로 실행 (기본, 콘솔 프롬프트 유지)
+#   ./run.sh gui      크롤링 GUI 운영툴을 백그라운드로 실행
+#   ./run.sh gui --fg 크롤링 GUI 운영툴을 포그라운드로 실행
 #   ./run.sh cli      크롤링 CLI 1회 실행 (fetch.py)
 #   ./run.sh web      Next.js 홈페이지 서버 실행 (127.0.0.1:8000)
 #   ./run.sh help     도움말
@@ -15,11 +16,12 @@ cd "$ROOT"
 usage() {
   cat <<'EOF'
 사용법:
-  ./run.sh        크롤링 GUI 운영툴 실행 (기본)
-  ./run.sh gui    크롤링 GUI 운영툴 실행
-  ./run.sh cli    크롤링 CLI 1회 실행 (fetch.py)
-  ./run.sh web    Next.js 홈페이지 서버 실행 (127.0.0.1:8000)
-  ./run.sh help   이 도움말
+  ./run.sh          크롤링 GUI 운영툴 백그라운드 실행 (기본, 콘솔 프롬프트 유지)
+  ./run.sh gui      크롤링 GUI 운영툴 백그라운드 실행
+  ./run.sh gui --fg 크롤링 GUI 운영툴 포그라운드 실행
+  ./run.sh cli      크롤링 CLI 1회 실행 (fetch.py)
+  ./run.sh web      Next.js 홈페이지 서버 실행 (127.0.0.1:8000)
+  ./run.sh help     이 도움말
 EOF
 }
 
@@ -59,7 +61,17 @@ case "$MODE" in
   gui)
     shift || true
     ensure_venv
-    exec "$ROOT/.venv/bin/python" "$ROOT/ops_tool.py" "$@"
+    if [ "${1:-}" = "--fg" ] || [ "${1:-}" = "--foreground" ]; then
+      shift || true
+      exec "$ROOT/.venv/bin/python" "$ROOT/ops_tool.py" "$@"
+    fi
+    LOG_FILE="$ROOT/ops-tool.log"
+    nohup "$ROOT/.venv/bin/python" "$ROOT/ops_tool.py" "$@" >>"$LOG_FILE" 2>&1 &
+    GUI_PID=$!
+    disown "$GUI_PID" 2>/dev/null || true
+    echo "핫뉴스 운영툴을 백그라운드로 실행했습니다. (PID $GUI_PID)"
+    echo "콘솔 프롬프트가 유지됩니다. 로그: $LOG_FILE"
+    echo "종료하려면: kill $GUI_PID"
     ;;
   cli)
     shift || true
