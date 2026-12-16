@@ -44,6 +44,8 @@ export interface SearchCombined {
 export interface AppData {
   updatedAt: string;
   foldDurationMs?: number;
+  newsLimit?: number;
+  searchLimit?: number;
   source?: string;
   items: Item[];
   searchCombined?: SearchCombined;

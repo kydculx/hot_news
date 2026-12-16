@@ -72,6 +72,40 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function modeLimit(data: AppData | null, mode: Mode): number | undefined {
+  if (!data) return undefined;
+  const raw = mode === "search" ? data.searchLimit : data.newsLimit;
+  const limit = Number(raw);
+  return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : undefined;
+}
+
+function slotItems(items: Item[], slotCount: number): Item[] {
+  return items.length > slotCount ? items.slice(0, slotCount) : items;
+}
+
+/**
+ * 타일 위치는 아이템 개수가 아니라 고정 슬롯 번호(index)로 계산한다.
+ * 중간에 항목이 빠지거나 늘어도 기존 자리의 타일이 이동하지 않는다.
+ */
+function layoutItemRects(
+  items: Item[],
+  slotCount: number,
+  width: number,
+  height: number
+): Record<string, Rect> {
+  if (slotCount <= 0 || width <= 0 || height <= 0) return {};
+  const slots = Array.from({ length: slotCount }, (_, index) => ({
+    key: `slot-${index}`,
+  }));
+  const slotRects = layoutBentoRects(slots, width, height);
+  const rects: Record<string, Rect> = {};
+  items.forEach((item, index) => {
+    const rect = slotRects[`slot-${index}`];
+    if (rect) rects[item.keyword] = rect;
+  });
+  return rects;
+}
+
 export default function Dashboard({ initialData }: { initialData: AppData | null }) {
   const [data, setData] = useState<AppData | null>(initialData);
   const dataRef = useRef<AppData | null>(initialData);
@@ -156,8 +190,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
     const activeMode = modeRef.current;
     const fields = activeMode === "search" ? SEARCH_DIFF_FIELDS : NEWS_DIFF_FIELDS;
-    const prevItems = getModeItems(prev, activeMode);
-    const nextItems = getModeItems(next, activeMode);
+    const prevAll = getModeItems(prev, activeMode);
+    const nextAll = getModeItems(next, activeMode);
+    const prevLimit = modeLimit(prev, activeMode) ?? prevAll.length;
+    const nextLimit = modeLimit(next, activeMode) ?? nextAll.length;
+    const prevItems = slotItems(prevAll, prevLimit);
+    const nextItems = slotItems(nextAll, nextLimit);
     const diff = diffItems(prevItems, nextItems, fields);
 
     if (activeMode === "news") {
@@ -176,16 +214,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }
 
     const { w, h } = sizeRef.current;
-    const prevRects = layoutBentoRects(
-      prevItems.map((item) => ({ key: item.keyword })),
-      w,
-      h
-    );
-    const nextRects = layoutBentoRects(
-      nextItems.map((item) => ({ key: item.keyword })),
-      w,
-      h
-    );
+    const prevRects = layoutItemRects(prevItems, prevLimit, w, h);
+    const nextRects = layoutItemRects(nextItems, nextLimit, w, h);
     const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
     const oldKeys = new Set(prevItems.map((item) => item.keyword));
     const keySet = new Set<string>([...diff.changed, ...diff.removed]);
@@ -417,15 +447,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFolding(false);
   };
 
-  const list = data ? getModeItems(data, mode) : EMPTY_ITEMS;
+  const allList = data ? getModeItems(data, mode) : EMPTY_ITEMS;
+  const slotCount = modeLimit(data, mode) ?? allList.length;
+  const list = useMemo(
+    () => slotItems(allList, slotCount),
+    [allList, slotCount]
+  );
   const rects = useMemo(
-    () =>
-      layoutBentoRects(
-        list.map((item) => ({ key: item.keyword })),
-        size.w,
-        size.h
-      ),
-    [list, size.w, size.h]
+    () => layoutItemRects(list, slotCount, size.w, size.h),
+    [list, slotCount, size.w, size.h]
   );
 
   const searchData = data ? data.searchCombined ?? data.search : undefined;

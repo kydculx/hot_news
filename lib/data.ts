@@ -17,6 +17,7 @@ interface InventoryItemRow {
   position: number;
   rank: number;
   data: Item;
+  updated_at?: string;
 }
 
 function normalizeItem(row: InventoryItemRow): Item {
@@ -25,6 +26,22 @@ function normalizeItem(row: InventoryItemRow): Item {
     keyword: row.data?.keyword || row.keyword,
     rank: row.data?.rank ?? row.rank,
   };
+}
+
+/**
+ * 같은 position에 행이 둘 이상 보이면(동기화 중 과도기 상태) 가장 최근 행만 남긴다.
+ * 타일 배치가 일시적으로 바뀌지 않도록 하기 위함이다.
+ */
+function uniqueByPosition(rows: InventoryItemRow[]): InventoryItemRow[] {
+  const seen = new Set<number>();
+  const result: InventoryItemRow[] = [];
+  for (const row of rows) {
+    const position = Number(row.position);
+    if (seen.has(position)) continue;
+    seen.add(position);
+    result.push(row);
+  }
+  return result.sort((a, b) => Number(a.position) - Number(b.position));
 }
 
 async function readSupabaseData(): Promise<AppData | null> {
@@ -38,21 +55,19 @@ async function readSupabaseData(): Promise<AppData | null> {
     ),
     supabaseGet<InventoryItemRow[]>(
       config,
-      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data&order=mode.asc,position.asc"
+      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,updated_at&order=mode.asc,position.asc,updated_at.desc"
     ),
   ]);
 
   const state = states[0];
   if (!state || !rows.length) return null;
 
-  const news = rows
-    .filter((row) => row.mode === "news")
-    .sort((a, b) => a.position - b.position)
-    .map(normalizeItem);
-  const search = rows
-    .filter((row) => row.mode === "search")
-    .sort((a, b) => a.position - b.position)
-    .map(normalizeItem);
+  const news = uniqueByPosition(
+    rows.filter((row) => row.mode === "news")
+  ).map(normalizeItem);
+  const search = uniqueByPosition(
+    rows.filter((row) => row.mode === "search")
+  ).map(normalizeItem);
   if (!news.length && !search.length) return null;
 
   const meta = state.meta ?? {};
@@ -116,7 +131,12 @@ export async function readAppData(): Promise<AppData> {
     data = await readLocalData();
   }
   const settings = await readAppSettings();
-  return { ...data, foldDurationMs: Math.round(settings.foldDurationSec * 1000) };
+  return {
+    ...data,
+    foldDurationMs: Math.round(settings.foldDurationSec * 1000),
+    newsLimit: settings.newsLimit,
+    searchLimit: settings.searchLimit,
+  };
 }
 
 export function hasSupabaseConfig(): boolean {

@@ -2629,7 +2629,7 @@ def _supabase_request(
         headers["Content-Type"] = "application/json"
     if method == "POST":
         headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
-    elif method == "DELETE":
+    elif method in ("DELETE", "PATCH"):
         headers["Prefer"] = "return=minimal"
     req = urllib.request.Request(
         url + path_and_query, data=data, method=method, headers=headers
@@ -2719,8 +2719,28 @@ def _sync_inventory_mode(
     planned = plan_inventory_slots(
         existing_rows if isinstance(existing_rows, list) else [], items, limit
     )
+    planned_keywords: set[str] = set()
+    for _, item in planned:
+        keyword = str(item.get("keyword") or "").strip()
+        if keyword:
+            planned_keywords.add(keyword)
+
+    existing_by_position: dict[int, dict] = {}
+    if isinstance(existing_rows, list):
+        for row in existing_rows:
+            if not isinstance(row, dict) or row.get("keyword") is None:
+                continue
+            try:
+                position = int(row.get("position", -1))
+            except (TypeError, ValueError):
+                continue
+            if position not in existing_by_position:
+                existing_by_position[position] = row
+
     desired_keywords: set[str] = set()
     upserts: list[dict] = []
+    renamed_old_keywords: set[str] = set()
+    replaced = 0
     for position, item in planned:
         keyword = str(item.get("keyword") or "").strip()
         if not keyword:
@@ -2734,28 +2754,69 @@ def _sync_inventory_mode(
                 old.get("data") if isinstance(old.get("data"), dict) else item
             )
             rank = old.get("rank", item.get("rank"))
-        else:
-            stored_data = item
-            rank = item.get("rank")
-        changed = (
-            old is None
-            or old.get("position") != position
-            or old.get("rank") != rank
-            or old.get("data") != stored_data
+            changed = (
+                old.get("position") != position
+                or old.get("rank") != rank
+                or old.get("data") != stored_data
+            )
+            if changed:
+                upserts.append(
+                    {
+                        "mode": mode,
+                        "keyword": keyword,
+                        "position": position,
+                        "rank": int(rank) if rank is not None else position + 1,
+                        "data": stored_data,
+                        "updated_at": now_iso,
+                    }
+                )
+            continue
+
+        rank = item.get("rank")
+        occupant = existing_by_position.get(position)
+        occupant_keyword = (
+            str(occupant.get("keyword") or "").strip() if occupant else ""
         )
-        if changed:
-            upserts.append(
-                {
-                    "mode": mode,
+        # 빈 슬롯에 새 키워드가 들어올 때 기존 행을 지우고 새로 넣으면
+        # 그 사이에 행 수/위치가 바뀌어 타일이 재배치된다.
+        # 같은 자리의 기존 행을 새 키워드로 제자리 갱신해 슬롯을 고정한다.
+        if occupant_keyword and occupant_keyword not in planned_keywords:
+            encoded = urllib.parse.quote(occupant_keyword, safe="")
+            _supabase_request(
+                url,
+                key,
+                f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
+                method="PATCH",
+                payload={
                     "keyword": keyword,
                     "position": position,
                     "rank": int(rank) if rank is not None else position + 1,
-                    "data": stored_data,
+                    "data": item,
+                    "first_seen_at": now_iso,
                     "updated_at": now_iso,
-                }
+                },
             )
+            renamed_old_keywords.add(occupant_keyword)
+            replaced += 1
+            continue
 
-    removed = [keyword for keyword in existing if keyword not in desired_keywords]
+        upserts.append(
+            {
+                "mode": mode,
+                "keyword": keyword,
+                "position": position,
+                "rank": int(rank) if rank is not None else position + 1,
+                "data": item,
+                "updated_at": now_iso,
+            }
+        )
+
+    removed = [
+        keyword
+        for keyword in existing
+        if keyword not in desired_keywords
+        and keyword not in renamed_old_keywords
+    ]
 
     if upserts:
         _supabase_request(
@@ -2773,7 +2834,7 @@ def _sync_inventory_mode(
             f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
             method="DELETE",
         )
-    return len(upserts), len(removed)
+    return len(upserts) + replaced, len(removed)
 
 
 def sync_to_supabase(data: dict) -> dict:
