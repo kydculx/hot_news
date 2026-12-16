@@ -462,38 +462,38 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           </div>
         </div>
 
-        <div
-          className="flex items-center gap-0.5 justify-self-end rounded-lg border border-[#263244] bg-[#0f1520] p-0.5"
-          role="tablist"
-          aria-label="보기 모드"
+        <button
+          type="button"
+          role="switch"
+          aria-checked={mode === "search"}
+          aria-label="핫뉴스와 검색순위 전환"
+          title={mode === "search" ? "검색순위 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 검색순위)"}
+          onClick={() => switchMode(mode === "search" ? "news" : "search")}
+          className="relative h-[34px] w-[150px] shrink-0 cursor-pointer justify-self-end overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[30px] max-[860px]:w-[136px]"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "news"}
-            onClick={() => switchMode("news")}
-            className={`cursor-pointer rounded-md border-0 px-2.5 py-[5px] text-[11px] font-extrabold transition-colors duration-150 max-[860px]:px-2 max-[860px]:py-1 max-[860px]:text-[10px] ${
-              mode === "news"
-                ? "bg-[#f5f3ef] text-[#0b0f16]"
-                : "bg-transparent text-[#8291a6] hover:bg-[#172131] hover:text-[#e2e8f0]"
+          <span
+            aria-hidden="true"
+            className={`absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              mode === "search" ? "translate-x-full" : "translate-x-0"
             }`}
-          >
-            핫뉴스
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "search"}
-            onClick={() => switchMode("search")}
-            className={`cursor-pointer rounded-md border-0 px-2.5 py-[5px] text-[11px] font-extrabold transition-colors duration-150 max-[860px]:px-2 max-[860px]:py-1 max-[860px]:text-[10px] ${
-              mode === "search"
-                ? "bg-[#f5f3ef] text-[#0b0f16]"
-                : "bg-transparent text-[#8291a6] hover:bg-[#172131] hover:text-[#e2e8f0]"
-            }`}
-          >
-            검색순위
-          </button>
-        </div>
+          />
+          <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
+            <span
+              className={`text-center transition-colors duration-200 ${
+                mode === "news" ? "text-[#0b0f16]" : "text-[#8291a6]"
+              }`}
+            >
+              핫뉴스
+            </span>
+            <span
+              className={`text-center transition-colors duration-200 ${
+                mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
+              }`}
+            >
+              검색순위
+            </span>
+          </span>
+        </button>
 
       </header>
 
