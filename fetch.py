@@ -1659,6 +1659,42 @@ def derive_naver_keyword(title: str) -> str:
     return text.strip(" -—")
 
 
+def derive_naver_news_keyword(title: str) -> str:
+    """네이버 뉴스 많이 본 뉴스 제목에서 토픽 키워드(짧은 구)를 뽑는다."""
+    text = clean(title)
+    text = re.sub(r"^(?:\[[^\]]{1,16}\]\s*)+", "", text)
+    text = re.sub(r"\s*\[[^\]]{1,16}\]\s*$", "", text)
+    text = re.sub(r"\s*\((?:종합|속보|단독|영상)\)\s*$", "", text)
+    text = (
+        text.replace('"', " ")
+        .replace("'", " ")
+        .replace("“", " ")
+        .replace("”", " ")
+        .replace("‘", " ")
+        .replace("’", " ")
+    )
+    parts = [
+        clean(part).strip(" .,?!~·")
+        for part in re.split(
+            r"\.{2,}|…+|‥+|⋯+|·{2,}|:{1,2}|\s+-\s+|\|", text
+        )
+    ]
+    parts = [
+        part
+        for part in parts
+        if len(re.findall(r"[가-힣A-Za-z0-9]", part)) >= 4
+    ]
+    if not parts:
+        parts = [clean(text)]
+    best = max(parts, key=lambda part: min(len(part), 24))
+    best = re.sub(r"\s+", " ", best).strip(" .,?!~·,")
+    if len(best) > 22:
+        cut = best[:22]
+        space = cut.rfind(" ")
+        best = cut[:space] if space >= 8 else cut
+    return best.strip(" .,?!~·,")
+
+
 def fetch_naver_proxy_trends() -> dict:
     """AI마스터의 네이버 뉴스 기반 이슈 키워드(공식 실검이 아닌 재구성)."""
     page = http_get(NAVER_PROXY_URL, decode="utf-8")
@@ -2116,6 +2152,39 @@ def build_data(debug: bool = False) -> dict:
     if not issues:
         raise RuntimeError("기준 소스(Zum) 수집 실패 — 기존 keywords.json 유지")
 
+    # Zum 실시간 이슈 + 네이버 뉴스 많이 본 뉴스 제목에서 뽑은 토픽을 함께 기준 토픽으로 사용
+    for issue in issues:
+        issue["_base"] = "zum"
+    naver_base_count = 0
+    seen_base_keywords = [str(i.get("keyword") or "") for i in issues]
+    naver_docs = [d for d in docs if d.get("source") == "naver"]
+    for naver_rank, doc in enumerate(naver_docs, 1):
+        derived = derive_naver_news_keyword(str(doc.get("title") or ""))
+        if len(derived) < 4:
+            continue
+        if any(
+            keyword_similarity(derived, existing) >= 0.45
+            for existing in seen_base_keywords
+            if existing
+        ):
+            continue
+        issues.append(
+            {
+                "keyword": derived,
+                "rank": naver_rank,
+                "state": "STEADY",
+                "delta": 0,
+                "title": doc.get("title") or derived,
+                "summary": "",
+                "news": [],
+                "_base": "naver",
+            }
+        )
+        seen_base_keywords.append(derived)
+        naver_base_count += 1
+    if naver_base_count:
+        status["naver_base"] = {"ok": True, "count": naver_base_count}
+
     matched, details = match_docs(issues, docs)
     if debug:
         print(f"[match] threshold matches: {len(details)} / {len(docs)}")
@@ -2129,15 +2198,25 @@ def build_data(debug: bool = False) -> dict:
         for d in ds:
             by_source.setdefault(d["source"], []).append(d)
 
-        sources = ["zum"] + [s for s in SOURCE_ORDER[1:] if s in by_source]
-        per_source_rank = {"zum": issue["rank"]}
+        base_source = issue.get("_base", "zum")
+        sources = [base_source] + [
+            s for s in SOURCE_ORDER if s != base_source and s in by_source
+        ]
+        per_source_rank = {base_source: issue["rank"]}
         for source, source_docs in by_source.items():
-            per_source_rank[source] = min(d["rank"] for d in source_docs)
+            source_rank = min(d["rank"] for d in source_docs)
+            if source in per_source_rank:
+                per_source_rank[source] = min(per_source_rank[source], source_rank)
+            else:
+                per_source_rank[source] = source_rank
 
-        mentions = 1 + len(ds)
+        mentions = 1 + len(ds) if base_source == "zum" else max(1, len(ds))
         agreement = len(sources)
         # 순위 + 교차/언급 + 급상승을 섞은 heat 점수
-        rank_heat = max(0, 31 - issue["rank"]) * 2
+        if base_source == "naver":
+            rank_heat = max(0, 41 - issue["rank"]) * 1.5
+        else:
+            rank_heat = max(0, 31 - issue["rank"]) * 2
         coverage_heat = (agreement - 1) * 8 + min(mentions, 10) * 2
         momentum = momentum_score(issue["state"], issue["delta"])
         score = rank_heat + coverage_heat + momentum
@@ -2177,7 +2256,9 @@ def build_data(debug: bool = False) -> dict:
                 "summary": issue["summary"],
                 "state": issue["state"],
                 "delta": issue["delta"],
-                "zum_rank": issue["rank"],
+                "zum_rank": issue["rank"] if base_source == "zum" else 0,
+                "baseSource": base_source,
+                "baseRank": issue["rank"],
                 "sources": sources,
                 "agreement": agreement,
                 "mentions": mentions,
@@ -2187,7 +2268,14 @@ def build_data(debug: bool = False) -> dict:
             }
         )
 
-    items.sort(key=lambda x: (-x["score"], x["zum_rank"]))
+    items.sort(
+        key=lambda x: (
+            -x["score"],
+            0 if x.get("baseSource") == "naver" else 1,
+            x.get("baseRank", 999),
+            x.get("zum_rank", 999),
+        )
+    )
     news_limit, _ = get_inventory_limits()
     # 차단 도메인 제외 후에도 설정 갯수를 채우기 위해 여유분을 함께 둔다
     items = items[: news_limit + 5]
