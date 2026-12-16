@@ -46,6 +46,7 @@ export default function TileFace({
             src={item.image}
             alt=""
             decoding="async"
+            draggable={false}
             referrerPolicy="no-referrer"
             onError={handleImageError}
           />

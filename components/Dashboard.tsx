@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getModeItems } from "@/lib/types";
@@ -96,6 +96,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
+  const touchHoverRef = useRef<HTMLElement | null>(null);
+  const touchPointerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) */
   useEffect(() => {
@@ -476,6 +480,53 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }
   };
 
+  const setTouchHover = (el: HTMLElement | null) => {
+    if (touchHoverRef.current === el) return;
+    touchHoverRef.current?.classList.remove("touch-hover");
+    el?.classList.add("touch-hover");
+    touchHoverRef.current = el;
+  };
+
+  const tileAtPoint = (x: number, y: number): HTMLElement | null => {
+    const el = document.elementFromPoint(x, y);
+    return el ? (el.closest(".tile") as HTMLElement | null) : null;
+  };
+
+  const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "touch" && event.pointerType !== "mouse") return;
+    touchPointerRef.current = event.pointerId;
+    touchStartRef.current = { x: event.clientX, y: event.clientY };
+    suppressClickRef.current = false;
+    if (event.pointerType === "touch") {
+      setTouchHover(tileAtPoint(event.clientX, event.clientY));
+    }
+  };
+
+  const handleMapPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (touchPointerRef.current !== event.pointerId) return;
+    const start = touchStartRef.current;
+    if (
+      start &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8
+    ) {
+      suppressClickRef.current = true;
+    }
+    if (event.pointerType === "touch") {
+      setTouchHover(tileAtPoint(event.clientX, event.clientY));
+    }
+  };
+
+  const handleMapPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (touchPointerRef.current !== event.pointerId) return;
+    const wasTouch = event.pointerType === "touch";
+    touchPointerRef.current = null;
+    touchStartRef.current = null;
+    if (wasTouch) setTouchHover(null);
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 120);
+  };
+
   const foldDurationMs = Math.max(
     FOLD_DURATION_MIN * 1000,
     Number(data?.foldDurationMs) ||
@@ -544,6 +595,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               "--turn-duration": `${foldDurationMs}ms`,
             } as CSSProperties
           }
+          onPointerDown={handleMapPointerDown}
+          onPointerMove={handleMapPointerMove}
+          onPointerUp={handleMapPointerEnd}
+          onPointerCancel={handleMapPointerEnd}
+          onPointerLeave={handleMapPointerEnd}
+          onContextMenu={(event) => event.preventDefault()}
         >
           {!data ? (
             <div className="p-5 text-xs leading-relaxed text-[#94a3b8]">
@@ -604,9 +661,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     aria-pressed={selected}
                     className={classes}
                     style={style}
-                    onClick={(event) =>
-                      activateTile(item, event.currentTarget)
-                    }
+                    onClick={(event) => {
+                      if (suppressClickRef.current) return;
+                      activateTile(item, event.currentTarget);
+                    }}
                     onKeyDown={(event) => {
                       if (event.target !== event.currentTarget) return;
                       if (event.key === "Enter" || event.key === " ") {

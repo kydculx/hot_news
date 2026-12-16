@@ -269,6 +269,7 @@ export default function FocusedArticle({
               <img
                 src={item.image}
                 alt=""
+                draggable={false}
                 referrerPolicy="no-referrer"
                 onError={() => setFailedImage(item.image ?? null)}
                 className="absolute inset-0 h-full w-full object-cover"
