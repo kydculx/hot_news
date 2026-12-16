@@ -451,8 +451,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
-      <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-[18px] bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:grid-rows-[auto_auto] max-[860px]:gap-y-2 max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
-        <div className="min-w-0 max-[860px]:col-span-3">
+      <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[18px] bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:grid-cols-1 max-[860px]:gap-y-2 max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
+        <div className="min-w-0">
           <h1 className="m-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef]">
             {pageTitle}
           </h1>
@@ -463,7 +463,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         </div>
 
         <div
-          className="flex items-center gap-0.5 justify-self-center rounded-lg border border-[#263244] bg-[#0f1520] p-0.5 max-[860px]:col-start-2 max-[860px]:row-start-2"
+          className="flex items-center gap-0.5 justify-self-end rounded-lg border border-[#263244] bg-[#0f1520] p-0.5"
           role="tablist"
           aria-label="보기 모드"
         >
