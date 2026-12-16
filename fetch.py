@@ -923,36 +923,46 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
     fetch_url = publisher
     if any(ord(ch) > 127 for ch in fetch_url):
         fetch_url = urllib.parse.quote(fetch_url, safe=":/?&=%#[]@!$&'()*+,;~-._")
-    try:
-        html, final_url = _http_get_document(
-            fetch_url,
-            timeout=8,
-            referer="https://news.google.com/" if _google_news_token(article_url) else None,
+    try_urls = [fetch_url]
+    mbc = re.search(r"m\.imbc\.com/enews/view/(\d+)", publisher)
+    if mbc:
+        try_urls.append(
+            f"https://enews.imbc.com/News/RetrieveNewsInfo/{mbc.group(1)}"
         )
-        text = _extract_article_content(html)
-        if text:
-            entry.update(
-                {
-                    "publisher": final_url,
-                    "content": text,
-                    "error": "",
-                    "version": CONTENT_CACHE_VERSION,
-                    "at": now,
-                }
+    text = ""
+    final_url = publisher
+    last_error = ""
+    for try_url in try_urls:
+        try:
+            html, final_url = _http_get_document(
+                try_url,
+                timeout=8,
+                referer="https://news.google.com/" if _google_news_token(article_url) else None,
             )
-        else:
-            entry.update(
-                {
-                    "publisher": final_url,
-                    "content": "",
-                    "error": "no content",
-                    "version": CONTENT_CACHE_VERSION,
-                    "at": now,
-                }
-            )
-    except Exception as exc:
+            text = _extract_article_content(html)
+            if text:
+                break
+        except Exception as exc:
+            last_error = str(exc)[:160]
+    if text:
         entry.update(
-            {"publisher": publisher, "content": "", "error": str(exc)[:160], "at": now}
+            {
+                "publisher": final_url,
+                "content": text,
+                "error": "",
+                "version": CONTENT_CACHE_VERSION,
+                "at": now,
+            }
+        )
+    else:
+        entry.update(
+            {
+                "publisher": final_url or publisher,
+                "content": "",
+                "error": last_error or "no content",
+                "version": CONTENT_CACHE_VERSION,
+                "at": now,
+            }
         )
     return entry
 
@@ -1743,7 +1753,8 @@ def combine_search(sources: list[dict]) -> dict:
 
     combined.sort(key=lambda x: (-x["score"], x["_best_rank"], -len(x["sources"])))
     _, search_limit = get_inventory_limits()
-    items = combined[:search_limit]
+    # 차단 도메인 제외 후에도 설정 갯수를 채우기 위해 여유분을 함께 둔다
+    items = combined[: search_limit + 5]
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
         item.pop("_best_rank", None)
@@ -2126,7 +2137,8 @@ def build_data(debug: bool = False) -> dict:
 
     items.sort(key=lambda x: (-x["score"], x["zum_rank"]))
     news_limit, _ = get_inventory_limits()
-    items = items[:news_limit]
+    # 차단 도메인 제외 후에도 설정 갯수를 채우기 위해 여유분을 함께 둔다
+    items = items[: news_limit + 5]
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
 
@@ -2288,6 +2300,7 @@ def build_data(debug: bool = False) -> dict:
                 r.pop("_blockedSource", None)
                 kept.append(r)
             it["related"] = kept
+    items = items[:news_limit]
     for rank, it in enumerate(items, 1):
         it["rank"] = rank
 
@@ -2299,6 +2312,8 @@ def build_data(debug: bool = False) -> dict:
     ]
     for it in sc_items:
         it.pop("_blockedSource", None)
+    _, search_limit = get_inventory_limits()
+    sc_items = sc_items[:search_limit]
     for rank, it in enumerate(sc_items, 1):
         it["rank"] = rank
     search_combined["items"] = sc_items
