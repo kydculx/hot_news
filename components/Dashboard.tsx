@@ -528,7 +528,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
                 }`}
               >
-                실시간 검색
+                검색
               </span>
             </span>
           </button>
