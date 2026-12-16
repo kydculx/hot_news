@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.vercel/
 .venv/
 next-env.d.ts
 .env
