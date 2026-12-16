@@ -63,6 +63,60 @@ const DROP_CONTENT_TAGS = new Set([
   "portal",
 ]);
 
+const ALLOWED_STYLE_PROPERTIES = new Set([
+  "color",
+  "background",
+  "background-color",
+  "font-weight",
+  "font-style",
+  "font-size",
+  "line-height",
+  "letter-spacing",
+  "text-decoration",
+  "text-decoration-line",
+  "text-decoration-style",
+  "text-decoration-color",
+]);
+
+const UNSAFE_CSS_VALUE_RE =
+  /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding|var\s*\(|image-set\s*\(|element\s*\(|paint\s*\(|cross-fade\s*\()/i;
+
+const SAFE_FONT_SIZE_RE =
+  /^(?:0|\d+(?:\.\d+)?(?:px|em|rem|%|pt)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)$/i;
+
+const SAFE_LINE_HEIGHT_RE =
+  /^(?:normal|\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:px|em|rem|%))$/i;
+
+const SAFE_LETTER_SPACING_RE =
+  /^(?:normal|0|-?\d+(?:\.\d+)?(?:px|em|rem))$/i;
+
+function sanitizeInlineStyle(
+  doc: Document,
+  raw: string
+): Array<[string, string]> {
+  if (!raw.trim()) return [];
+  const probe = doc.createElement("span");
+  probe.setAttribute("style", raw);
+  const safe: Array<[string, string]> = [];
+  for (const property of Array.from(probe.style)) {
+    if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
+    const value = probe.style.getPropertyValue(property).trim();
+    if (!value || UNSAFE_CSS_VALUE_RE.test(value)) continue;
+    if (property === "font-size" && !SAFE_FONT_SIZE_RE.test(value)) continue;
+    if (property === "line-height" && !SAFE_LINE_HEIGHT_RE.test(value)) {
+      continue;
+    }
+    if (
+      property === "letter-spacing" &&
+      !SAFE_LETTER_SPACING_RE.test(value)
+    ) {
+      continue;
+    }
+    safe.push([property, value]);
+  }
+  return safe;
+}
+
 function safeLinkUrl(raw: string): string | null {
   const value = raw.trim();
   if (!value) return null;
@@ -145,6 +199,10 @@ export function sanitizeArticleHtml(raw: string): string {
       const src = tag === "img" ? element.getAttribute("src") : null;
       const alt = tag === "img" ? element.getAttribute("alt") ?? "" : "";
       const title = element.getAttribute("title");
+      const safeStyles = sanitizeInlineStyle(
+        doc,
+        element.getAttribute("style") ?? ""
+      );
 
       walk(element);
 
@@ -153,6 +211,9 @@ export function sanitizeArticleHtml(raw: string): string {
       }
       if (title && title.trim()) {
         element.setAttribute("title", title.trim());
+      }
+      for (const [property, value] of safeStyles) {
+        element.style.setProperty(property, value);
       }
 
       if (tag === "a") {
