@@ -14,9 +14,10 @@ import {
   FOLD_DURATION_MIN,
 } from "@/lib/inventory-limits";
 
+import FocusedArticle from "./FocusedArticle";
+import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
-import TilePanel from "./TilePanel";
 
 type DiffField =
   | "rank"
@@ -98,6 +99,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchRank, setSelectedSearchRank] = useState<number | null>(null);
+  const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -392,6 +394,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     if (mode === "news") {
       if (selectedKeyword && !activeList.some((item) => item.keyword === selectedKeyword)) {
         setSelectedKeyword(null);
+        setFocusOrigin(null);
       }
     } else if (selectedSearchRank != null) {
       if (
@@ -400,6 +403,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         )
       ) {
         setSelectedSearchRank(null);
+        setFocusOrigin(null);
       }
     }
   }, [data, mode, selectedKeyword, selectedSearchRank]);
@@ -447,15 +451,47 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           )
         : undefined;
 
-  const toggleSelection = (item: Item) => {
+  const closeFocused = () => {
     if (mode === "search") {
-      setSelectedSearchRank((prev) =>
-        prev != null && Number(prev) === Number(item.rank) ? null : item.rank
-      );
+      setSelectedSearchRank(null);
     } else {
-      setSelectedKeyword((prev) =>
-        prev === item.keyword ? null : item.keyword
-      );
+      setSelectedKeyword(null);
+    }
+    setFocusOrigin(null);
+  };
+
+  const activateTile = (item: Item, element: HTMLElement) => {
+    const isSearch = mode === "search";
+    const alreadySelected = isSearch
+      ? selectedSearchRank != null &&
+        Number(selectedSearchRank) === Number(item.rank)
+      : selectedKeyword === item.keyword;
+    if (alreadySelected) {
+      closeFocused();
+      return;
+    }
+    const mapRect = mapRef.current?.getBoundingClientRect();
+    const rect = rects[item.keyword];
+    if (mapRect && rect) {
+      setFocusOrigin({
+        left: mapRect.left + rect.x,
+        top: mapRect.top + rect.y,
+        width: rect.w,
+        height: rect.h,
+      });
+    } else {
+      const box = element.getBoundingClientRect();
+      setFocusOrigin({
+        left: box.left,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+      });
+    }
+    if (isSearch) {
+      setSelectedSearchRank(item.rank);
+    } else {
+      setSelectedKeyword(item.keyword);
     }
   };
 
@@ -596,24 +632,18 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     className={classes}
                     style={style}
                     title={title}
-                    onClick={() => toggleSelection(item)}
+                    onClick={(event) =>
+                      activateTile(item, event.currentTarget)
+                    }
                     onKeyDown={(event) => {
                       if (event.target !== event.currentTarget) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        toggleSelection(item);
+                        activateTile(item, event.currentTarget);
                       }
                     }}
                   >
                     <TileFace item={item} width={tw} height={th} />
-                    {selected &&
-                    selectedItem &&
-                    selectedItem.keyword === item.keyword ? (
-                      <TilePanel
-                        item={item}
-                        onDeselect={() => toggleSelection(item)}
-                      />
-                    ) : null}
                   </div>
                 );
               })
@@ -632,6 +662,16 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             ))}
         </div>
       </main>
+
+      {selectedItem ? (
+        <FocusedArticle
+          key={`${mode}:${selectedItem.keyword}`}
+          item={selectedItem}
+          origin={focusOrigin}
+          isSearch={mode === "search"}
+          onClose={closeFocused}
+        />
+      ) : null}
     </div>
   );
 }

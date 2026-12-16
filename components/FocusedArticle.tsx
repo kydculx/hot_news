@@ -1,0 +1,218 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { useEffect, useRef } from "react";
+
+import { articleLinkItems, tileBackground } from "@/lib/display";
+import type { Item } from "@/lib/types";
+
+export interface FocusOrigin {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface FocusedArticleProps {
+  item: Item;
+  origin: FocusOrigin | null;
+  isSearch: boolean;
+  onClose: () => void;
+}
+
+export default function FocusedArticle({
+  item,
+  origin,
+  isSearch,
+  onClose,
+}: FocusedArticleProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+
+  const title = item.title || item.keyword;
+  const body = item.content || item.summary;
+  const related = (item.related ?? [])
+    .filter((relatedItem) => relatedItem.title || relatedItem.url)
+    .slice(0, 6);
+  const links = articleLinkItems(item);
+  const pillLabel = isSearch
+    ? "검색순위"
+    : item.categoryLabel || "핫뉴스";
+
+  useEffect(() => {
+    const card = cardRef.current;
+    const backdrop = backdropRef.current;
+    if (backdrop) {
+      backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 240,
+        easing: "ease-out",
+      });
+    }
+    if (card) {
+      let keyframes: Keyframe[];
+      if (origin) {
+        const target = card.getBoundingClientRect();
+        const dx =
+          origin.left + origin.width / 2 - (target.left + target.width / 2);
+        const dy =
+          origin.top + origin.height / 2 - (target.top + target.height / 2);
+        const sx = Math.max(0.04, origin.width / Math.max(1, target.width));
+        const sy = Math.max(0.04, origin.height / Math.max(1, target.height));
+        keyframes = [
+          {
+            transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+            borderRadius: "0px",
+            opacity: 0.85,
+          },
+          {
+            transform: "translate(0px, 0px) scale(1, 1)",
+            borderRadius: "16px",
+            opacity: 1,
+          },
+        ];
+      } else {
+        keyframes = [
+          { transform: "scale(0.9)", opacity: 0 },
+          { transform: "scale(1)", opacity: 1 },
+        ];
+      }
+      card.animate(keyframes, {
+        duration: 420,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      });
+    }
+    closeRef.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // origin은 열릴 때 한 번만 캡처된 값이라 마운트 시 1회만 실행
+  }, []);
+
+  const fallbackBg: CSSProperties = {
+    background: `radial-gradient(120% 90% at 20% 0%, rgba(125,211,252,.16), transparent 60%), ${tileBackground(item)}`,
+  };
+
+  return (
+    <>
+      <div
+        ref={backdropRef}
+        className="fixed inset-0 z-40 bg-[#04070d]/75 backdrop-blur-[3px]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-2">
+        <div
+          ref={cardRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className="focus-card pointer-events-auto relative flex flex-col overflow-hidden rounded-2xl border border-[#2a3648] bg-[#0d131d] shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
+        >
+          {/* 상단 이미지/키워드 영역 */}
+          <div className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden">
+            {item.image ? (
+              <img
+                src={item.image}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0" style={fallbackBg} />
+            )}
+            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
+
+            <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
+              <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
+                {pillLabel}
+              </span>
+            </div>
+
+            <button
+              ref={closeRef}
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              title="닫기 (Esc)"
+              className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
+            >
+              ×
+            </button>
+
+            <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5">
+              <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
+                {isSearch && item.rank ? `${item.rank}위` : item.keyword}
+              </div>
+              <h2 className="mt-1 line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]">
+                {isSearch ? item.keyword : title}
+              </h2>
+            </div>
+          </div>
+
+          {/* 본문 스크롤 영역 */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5">
+            {isSearch ? (
+              <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
+                {item.title || item.keyword}
+              </div>
+            ) : null}
+
+            {body ? (
+              <p className="m-0 whitespace-pre-line text-[13px] leading-[1.78] text-[#cbd5e1] [word-break:keep-all]">
+                {body}
+              </p>
+            ) : (
+              <p className="m-0 text-[13px] leading-[1.7] text-[#94a3b8]">
+                본문 요약이 없습니다. 원문 기사에서 확인하세요.
+              </p>
+            )}
+
+            {related.length ? (
+              <div className="mt-5">
+                <div className="mb-2 text-[10px] font-extrabold uppercase tracking-[1px] text-[#64748b]">
+                  관련 기사
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {related.map((relatedItem, index) => (
+                    <div
+                      key={`${relatedItem.url ?? relatedItem.title ?? "rel"}-${index}`}
+                      className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
+                    >
+                      <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
+                      <span className="min-w-0 flex-1 [word-break:keep-all]">
+                        {relatedItem.title || relatedItem.url}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#1a2433] pt-4 text-[12px]">
+              {links.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`font-bold no-underline transition-colors hover:underline ${
+                    link.primary ? "text-[#fbbf24]" : "text-[#7dd3fc]"
+                  }`}
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

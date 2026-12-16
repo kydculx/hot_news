@@ -240,35 +240,17 @@ body.folding .tile:hover .tile-photo {
   outline: none;
 }
 
-/* selected tile: scrollable article panel at the bottom */
-.tile-content {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
-  max-height: min(64%, 100px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  background: rgba(5, 10, 18, 0.93);
-  color: #e2e8f0;
-  padding: 7px 9px;
-  text-align: left;
-  font-size: 10.5px;
-  line-height: 1.42;
-  cursor: auto;
-  user-select: text;
-  scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+/* 클릭한 기사 확대 카드 */
+.focus-card {
+  width: min(760px, calc(100vw - 32px));
+  height: min(600px, calc(100dvh - 96px));
 }
 
-.tile-content::-webkit-scrollbar {
-  width: 4px;
-}
-
-.tile-content::-webkit-scrollbar-thumb {
-  background: #334155;
+@media (max-width: 860px) {
+  .focus-card {
+    width: calc(100vw - 20px);
+    height: min(78dvh, calc(100dvh - 80px));
+  }
 }
 
 /* ---------- update fold animation ---------- */
