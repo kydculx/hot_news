@@ -64,31 +64,31 @@ export default function FocusedArticle({
     content?.animate(
       [
         { opacity: 1, transform: "translateY(0px)" },
-        { opacity: 0, transform: "translateY(10px)" },
+        { opacity: 0, transform: "translateY(8px)" },
       ],
-      { duration: 200, easing: "ease-in", fill: "forwards" }
+      { duration: 240, easing: "ease-in-out", fill: "forwards" }
     );
     heroText?.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 160,
-      easing: "ease-in",
+      duration: 200,
+      easing: "ease-in-out",
       fill: "forwards",
     });
     const fadeControlsOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
     closeBtn?.animate(fadeControlsOut, {
-      duration: 130,
-      easing: "ease-in",
+      duration: 150,
+      easing: "ease-in-out",
       fill: "forwards",
     });
     badge?.animate(fadeControlsOut, {
-      duration: 130,
-      easing: "ease-in",
+      duration: 150,
+      easing: "ease-in-out",
       fill: "forwards",
     });
     if (backdrop) {
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 380,
-        delay: 90,
-        easing: "ease-in",
+        duration: 480,
+        delay: 110,
+        easing: "ease-in-out",
         fill: "forwards",
       });
     }
@@ -127,8 +127,8 @@ export default function FocusedArticle({
       ];
     }
     const animation = card.animate(keyframes, {
-      duration: 440,
-      delay: 90,
+      duration: 520,
+      delay: 110,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
       fill: "forwards",
     });
@@ -146,8 +146,8 @@ export default function FocusedArticle({
     const badge = badgeRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 300,
-        easing: "ease-out",
+        duration: 380,
+        easing: "ease-in-out",
         fill: "both",
       });
     }
@@ -183,8 +183,8 @@ export default function FocusedArticle({
         ];
       }
       card.animate(keyframes, {
-        duration: 520,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        duration: 620,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       });
     }
@@ -194,15 +194,15 @@ export default function FocusedArticle({
       { opacity: 1 },
     ];
     closeBtn?.animate(fadeControlsIn, {
-      duration: 280,
-      delay: 230,
-      easing: "ease-out",
+      duration: 320,
+      delay: 300,
+      easing: "ease-in-out",
       fill: "both",
     });
     badge?.animate(fadeControlsIn, {
-      duration: 280,
-      delay: 230,
-      easing: "ease-out",
+      duration: 320,
+      delay: 300,
+      easing: "ease-in-out",
       fill: "both",
     });
     heroText?.animate(
@@ -211,21 +211,21 @@ export default function FocusedArticle({
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 340,
-        delay: 140,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        duration: 380,
+        delay: 220,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       }
     );
     content?.animate(
       [
-        { opacity: 0, transform: "translateY(14px)" },
+        { opacity: 0, transform: "translateY(12px)" },
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 360,
-        delay: 230,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        duration: 420,
+        delay: 320,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       }
     );
