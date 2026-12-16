@@ -287,7 +287,6 @@ body.folding .tile.touch-hover .tile-photo {
   position: absolute;
   z-index: 30;
   pointer-events: none;
-  overflow: hidden;
   --back-bg: #1b2433;
 }
 
@@ -299,18 +298,22 @@ body.folding .tile.touch-hover .tile-photo {
 .turn-scene {
   position: absolute;
   inset: 0;
+  -webkit-perspective: 800px;
   perspective: 800px;
+  -webkit-perspective-origin: 50% 50%;
   perspective-origin: 50% 50%;
 }
 
 .turn-sheet {
   position: absolute;
   inset: 0;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
 }
 
 .sheet-fixed {
   position: absolute;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
 }
 
@@ -330,6 +333,7 @@ body.folding .tile.touch-hover .tile-photo {
 
 .sheet-free {
   position: absolute;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
   will-change: transform;
 }
@@ -340,7 +344,7 @@ body.folding .tile.touch-hover .tile-photo {
   width: 50%;
   height: 100%;
   transform-origin: 100% 50%;
-  animation: foldH var(--turn-duration) cubic-bezier(0.45, 0, 0.3, 1) both;
+  animation: foldH var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
 }
 
 .page-turn.vfold .sheet-free {
@@ -349,33 +353,79 @@ body.folding .tile.touch-hover .tile-photo {
   width: 100%;
   height: 50%;
   transform-origin: 50% 100%;
-  animation: foldV var(--turn-duration) cubic-bezier(0.45, 0, 0.3, 1) both;
+  animation: foldV var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
 }
 
+/* 90°에서 앞장/뒷장을 확실히 교체해 모바일에서도 두 면이 겹쳐 보이지 않게 함 */
+.page-turn .free-front {
+  animation: faceFront var(--turn-duration) linear both;
+}
+
+.page-turn .free-back {
+  animation: faceBack var(--turn-duration) linear both;
+}
+
+.page-turn .fixed-back {
+  opacity: 0;
+}
+
+@keyframes faceFront {
+  0%,
+  49.9% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes faceBack {
+  0%,
+  49.9% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 모바일 WebKit에서도 앞/뒷면이 겹쳐 보이지 않도록 불투명 배경 + 백페이스 숨김 */
 .fixed-front,
 .free-front {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  background: var(--back-bg, #1b2433);
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
+  -webkit-transform: translateZ(0.2px) rotateY(0deg);
+  transform: translateZ(0.2px) rotateY(0deg);
 }
 
 .fixed-back,
 .free-back {
   position: absolute;
   inset: 0;
-  backface-visibility: hidden;
+  overflow: hidden;
   background: var(--back-bg, #1b2433);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-transform: rotateY(180deg) translateZ(0.2px);
+  transform: rotateY(180deg) translateZ(0.2px);
 }
 
 .page-turn.hfold .fixed-back,
 .page-turn.hfold .free-back {
-  transform: rotateY(180deg);
+  -webkit-transform: rotateY(180deg) translateZ(0.2px);
+  transform: rotateY(180deg) translateZ(0.2px);
 }
 
 .page-turn.vfold .fixed-back,
 .page-turn.vfold .free-back {
-  transform: rotateX(180deg);
+  -webkit-transform: rotateX(180deg) translateZ(0.2px);
+  transform: rotateX(180deg) translateZ(0.2px);
 }
 
 .free-back {
@@ -391,7 +441,7 @@ body.folding .tile.touch-hover .tile-photo {
 
 .back-content .tk,
 .tile.tile-text-glow .tk {
-  animation: textGlow var(--turn-duration) cubic-bezier(0.3, 0.7, 0.3, 1) both;
+  animation: none;
 }
 
 @keyframes textGlow {
@@ -424,6 +474,8 @@ body.folding .tile.touch-hover .tile-photo {
   left: 0;
   top: 0;
   overflow: hidden;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   pointer-events: none !important;
   transition: none !important;
   animation: none !important;
@@ -436,7 +488,7 @@ body.folding .tile.touch-hover .tile-photo {
 }
 
 .back-content .sheet-face .tk {
-  animation: textGlow var(--turn-duration) cubic-bezier(0.3, 0.7, 0.3, 1) both !important;
+  animation: none !important;
 }
 
 @keyframes foldH {
