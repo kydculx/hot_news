@@ -1,0 +1,616 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { getModeItems } from "@/lib/types";
+import type { AppData, Item, Mode } from "@/lib/types";
+import { layoutBentoRects } from "@/lib/layout";
+import type { Rect } from "@/lib/layout";
+import { heatValue, movementDir } from "@/lib/display";
+
+import PageTurn from "./PageTurn";
+import TileFace from "./TileFace";
+import TilePanel from "./TilePanel";
+
+type DiffField =
+  | "rank"
+  | "score"
+  | "state"
+  | "delta"
+  | "title"
+  | "summary"
+  | "traffic";
+
+const NEWS_DIFF_FIELDS: DiffField[] = [
+  "rank",
+  "score",
+  "state",
+  "delta",
+  "title",
+  "summary",
+];
+const SEARCH_DIFF_FIELDS: DiffField[] = [
+  "rank",
+  "score",
+  "state",
+  "delta",
+  "traffic",
+  "title",
+];
+const EMPTY_ITEMS: Item[] = [];
+
+interface DiffResult {
+  changed: Set<string>;
+  removed: Set<string>;
+}
+
+function itemSig(item: Item, fields: DiffField[]): string {
+  return fields.map((field) => String(item[field] ?? "")).join("|");
+}
+
+function diffItems(
+  oldItems: Item[],
+  newItems: Item[],
+  fields: DiffField[]
+): DiffResult {
+  const oldMap = new Map(oldItems.map((item) => [item.keyword, item]));
+  const changed = new Set<string>();
+  const removed = new Set<string>();
+  const seen = new Set<string>();
+
+  for (const item of newItems) {
+    seen.add(item.keyword);
+    const old = oldMap.get(item.keyword);
+    if (!old || itemSig(old, fields) !== itemSig(item, fields)) {
+      changed.add(item.keyword);
+    }
+  }
+  for (const item of oldItems) {
+    if (!seen.has(item.keyword)) removed.add(item.keyword);
+  }
+  return { changed, removed };
+}
+
+interface FoldCover {
+  id: number;
+  mode: Mode;
+  rect: Rect;
+  oldItem: Item;
+  newItem?: Item;
+  settling: boolean;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export default function Dashboard({ initialData }: { initialData: AppData | null }) {
+  const [data, setData] = useState<AppData | null>(initialData);
+  const dataRef = useRef<AppData | null>(initialData);
+  const [mode, setMode] = useState<Mode>("news");
+  const modeRef = useRef<Mode>("news");
+
+  const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
+  const [selectedSearchRank, setSelectedSearchRank] = useState<number | null>(null);
+
+  const mapRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const sizeRef = useRef({ w: 0, h: 0 });
+
+  const [covers, setCovers] = useState<FoldCover[]>([]);
+  const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
+  const [fxNew, setFxNew] = useState<Set<string>>(() => new Set());
+  const [fxReveal, setFxReveal] = useState<Set<string>>(() => new Set());
+  const [fxGlow, setFxGlow] = useState<Set<string>>(() => new Set());
+  const [folding, setFolding] = useState(false);
+  const inFlightRef = useRef(false);
+  const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
+  const foldRunRef = useRef(0);
+  const coverIdRef = useRef(0);
+
+  /* 측정: 맵 영역 크기 (타일 배치 계산용) */
+  useEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (sizeRef.current.w === w && sizeRef.current.h === h) return;
+      sizeRef.current = { w, h };
+      setSize({ w, h });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  /* 문서 제목/모드 클래스 */
+  useEffect(() => {
+    document.title =
+      mode === "search" ? "대한민국 실시간 검색순위" : "대한민국 실시간 핫뉴스";
+    document.body.classList.toggle("mode-search", mode === "search");
+  }, [mode]);
+
+  /* 접힘 중에는 hover 확대를 막는다 */
+  useEffect(() => {
+    document.body.classList.toggle("folding", folding);
+    return () => {
+      document.body.classList.remove("folding");
+    };
+  }, [folding]);
+
+  useEffect(() => {
+    return () => {
+      foldRunRef.current += 1;
+      document.body.classList.remove("folding");
+      document.body.classList.remove("mode-search");
+    };
+  }, []);
+
+  /* 데이터 갱신 + 변경 타일 3D 접힘 전환 */
+  const applyData = useCallback(async (next: AppData) => {
+    const prev = dataRef.current;
+    if (!prev) {
+      dataRef.current = next;
+      setData(next);
+      return;
+    }
+
+    const activeMode = modeRef.current;
+    const fields = activeMode === "search" ? SEARCH_DIFF_FIELDS : NEWS_DIFF_FIELDS;
+    const prevItems = getModeItems(prev, activeMode);
+    const nextItems = getModeItems(next, activeMode);
+    const diff = diffItems(prevItems, nextItems, fields);
+
+    if (activeMode === "news") {
+      setSelectedKeyword((prevKey) =>
+        prevKey && nextItems.some((item) => item.keyword === prevKey)
+          ? prevKey
+          : null
+      );
+    } else {
+      setSelectedSearchRank((prevRank) =>
+        prevRank != null &&
+        nextItems.some((item) => Number(item.rank) === Number(prevRank))
+          ? prevRank
+          : null
+      );
+    }
+
+    const { w, h } = sizeRef.current;
+    const prevRects = layoutBentoRects(
+      prevItems.map((item) => ({ key: item.keyword })),
+      w,
+      h
+    );
+    const nextRects = layoutBentoRects(
+      nextItems.map((item) => ({ key: item.keyword })),
+      w,
+      h
+    );
+    const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
+    const oldKeys = new Set(prevItems.map((item) => item.keyword));
+    const keySet = new Set<string>([...diff.changed, ...diff.removed]);
+
+    const added = nextItems
+      .filter((item) => !oldKeys.has(item.keyword) && nextRects[item.keyword])
+      .map((item) => ({ key: item.keyword, rank: item.rank, item }));
+    const usedAdded = new Set<string>();
+    const takeAdded = (rank?: number) => {
+      let best: { key: string; rank: number; item: Item } | null = null;
+      let bestD = Infinity;
+      for (const candidate of added) {
+        if (usedAdded.has(candidate.key)) continue;
+        const d = Math.abs(
+          Number(candidate.rank ?? 999) - Number(rank ?? 999)
+        );
+        if (d < bestD) {
+          bestD = d;
+          best = candidate;
+        }
+      }
+      if (best) usedAdded.add(best.key);
+      return best;
+    };
+
+    const baseCovers: FoldCover[] = [];
+    const locked = new Set<string>();
+    const reveal = new Set<string>();
+    const glow = new Set<string>();
+    const paired = new Set<string>();
+
+    for (const oldItem of prevItems) {
+      const key = oldItem.keyword;
+      if (!keySet.has(key)) continue;
+      const oldRect = prevRects[key];
+      if (!oldRect || oldRect.w < 2 || oldRect.h < 2) continue;
+
+      const nextItem = nextMap.get(key);
+      if (nextItem && nextRects[key]) {
+        const rect = nextRects[key];
+        if (rect.w < 2 || rect.h < 2) continue;
+        baseCovers.push({
+          id: ++coverIdRef.current,
+          mode: activeMode,
+          rect,
+          oldItem,
+          newItem: nextItem,
+          settling: false,
+        });
+        locked.add(key);
+        reveal.add(key);
+        glow.add(key);
+      } else {
+        const pair = takeAdded(oldItem.rank);
+        const pairRect = pair ? nextRects[pair.key] : null;
+        if (pair && pairRect && pairRect.w >= 2 && pairRect.h >= 2) {
+          baseCovers.push({
+            id: ++coverIdRef.current,
+            mode: activeMode,
+            rect: pairRect,
+            oldItem,
+            newItem: pair.item,
+            settling: false,
+          });
+          locked.add(pair.key);
+          paired.add(pair.key);
+          glow.add(pair.key);
+        } else {
+          baseCovers.push({
+            id: ++coverIdRef.current,
+            mode: activeMode,
+            rect: oldRect,
+            oldItem,
+            settling: false,
+          });
+        }
+      }
+    }
+
+    const newKeys = new Set<string>();
+    for (const item of nextItems) {
+      if (
+        !oldKeys.has(item.keyword) &&
+        !paired.has(item.keyword) &&
+        diff.changed.has(item.keyword)
+      ) {
+        newKeys.add(item.keyword);
+      }
+    }
+
+    dataRef.current = next;
+    setData(next);
+
+    if (!baseCovers.length) {
+      setCovers([]);
+      setLockedKeys(new Set());
+      setFxNew(new Set());
+      setFxReveal(new Set());
+      setFxGlow(new Set());
+      setFolding(false);
+      return;
+    }
+
+    const runId = ++foldRunRef.current;
+    setCovers(baseCovers);
+    setLockedKeys(locked);
+    setFxNew(newKeys);
+    setFxReveal(reveal);
+    setFxGlow(glow);
+    setFolding(true);
+
+    await sleep(720);
+    const freeEls =
+      mapRef.current?.querySelectorAll<HTMLElement>(".page-turn .sheet-free");
+    if (freeEls && freeEls.length) {
+      const anims = Array.from(freeEls).flatMap((el) =>
+        typeof el.getAnimations === "function" ? el.getAnimations() : []
+      );
+      await Promise.all(
+        anims.map((animation) => animation.finished.catch(() => undefined))
+      );
+    }
+    if (foldRunRef.current !== runId) return;
+
+    setCovers((prevCovers) =>
+      prevCovers.map((cover) =>
+        cover.mode === activeMode ? { ...cover, settling: true } : cover
+      )
+    );
+    await sleep(170);
+    if (foldRunRef.current !== runId) return;
+
+    setCovers([]);
+    setLockedKeys(new Set());
+    setFxNew(new Set());
+    setFxReveal(new Set());
+    setFxGlow(new Set());
+    setFolding(false);
+  }, []);
+
+  /* DB 변경 자동 감지: 5초마다 /api/data 확인, 탭 활성화 시 즉시 확인 */
+  const fetchLive = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const res = await fetch(`/api/data?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const next = (await res.json()) as AppData;
+      const signature = JSON.stringify(next);
+      if (signature === dataSigRef.current) return;
+      dataSigRef.current = signature;
+      await applyData(next);
+    } catch (err) {
+      console.warn("load failed:", err);
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [applyData]);
+
+  useEffect(() => {
+    if (!initialData) void fetchLive();
+    const id = window.setInterval(() => {
+      void fetchLive();
+    }, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void fetchLive();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [fetchLive, initialData]);
+
+  /* 선택 항목이 데이터에서 사라지면 해제 */
+  useEffect(() => {
+    if (!data) return;
+    const activeList = getModeItems(data, mode);
+    if (mode === "news") {
+      if (selectedKeyword && !activeList.some((item) => item.keyword === selectedKeyword)) {
+        setSelectedKeyword(null);
+      }
+    } else if (selectedSearchRank != null) {
+      if (
+        !activeList.some(
+          (item) => Number(item.rank) === Number(selectedSearchRank)
+        )
+      ) {
+        setSelectedSearchRank(null);
+      }
+    }
+  }, [data, mode, selectedKeyword, selectedSearchRank]);
+
+  const switchMode = (next: Mode) => {
+    if (next === modeRef.current) return;
+    modeRef.current = next;
+    foldRunRef.current += 1;
+    setMode(next);
+    setCovers([]);
+    setLockedKeys(new Set());
+    setFxNew(new Set());
+    setFxReveal(new Set());
+    setFxGlow(new Set());
+    setFolding(false);
+  };
+
+  const list = data ? getModeItems(data, mode) : EMPTY_ITEMS;
+  const rects = useMemo(
+    () =>
+      layoutBentoRects(
+        list.map((item) => ({ key: item.keyword })),
+        size.w,
+        size.h
+      ),
+    [list, size.w, size.h]
+  );
+
+  const searchData = data ? data.searchCombined ?? data.search : undefined;
+  const updatedAt = data
+    ? mode === "search"
+      ? searchData?.updatedAt || data.updatedAt
+      : data.updatedAt
+    : "";
+  const when = String(updatedAt || "").slice(11, 16) || "--:--";
+
+  const selectedItem =
+    mode === "news"
+      ? selectedKeyword
+        ? list.find((item) => item.keyword === selectedKeyword)
+        : undefined
+      : selectedSearchRank != null
+        ? list.find(
+            (item) => Number(item.rank) === Number(selectedSearchRank)
+          )
+        : undefined;
+
+  const toggleSelection = (item: Item) => {
+    if (mode === "search") {
+      setSelectedSearchRank((prev) =>
+        prev != null && Number(prev) === Number(item.rank) ? null : item.rank
+      );
+    } else {
+      setSelectedKeyword((prev) =>
+        prev === item.keyword ? null : item.keyword
+      );
+    }
+  };
+
+  const pageTitle =
+    mode === "search" ? "대한민국 실시간 검색순위" : "대한민국 실시간 핫뉴스";
+
+  return (
+    <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
+      <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-[18px] bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:grid-rows-[auto_auto] max-[860px]:gap-y-2 max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
+        <div className="min-w-0 max-[860px]:col-span-3">
+          <h1 className="m-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef]">
+            {pageTitle}
+          </h1>
+          <div className="mt-[3px] text-[11px] tabular-nums text-[#8b99ab]">
+            <span className="text-[#34d399]">● LIVE</span>{" "}
+            <span>업데이트 {when}</span>
+          </div>
+        </div>
+
+        <div
+          className="flex items-center gap-0.5 justify-self-center rounded-lg border border-[#263244] bg-[#0f1520] p-0.5 max-[860px]:col-start-2 max-[860px]:row-start-2"
+          role="tablist"
+          aria-label="보기 모드"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "news"}
+            onClick={() => switchMode("news")}
+            className={`cursor-pointer rounded-md border-0 px-2.5 py-[5px] text-[11px] font-extrabold transition-colors duration-150 max-[860px]:px-2 max-[860px]:py-1 max-[860px]:text-[10px] ${
+              mode === "news"
+                ? "bg-[#f5f3ef] text-[#0b0f16]"
+                : "bg-transparent text-[#8291a6] hover:bg-[#172131] hover:text-[#e2e8f0]"
+            }`}
+          >
+            핫뉴스
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "search"}
+            onClick={() => switchMode("search")}
+            className={`cursor-pointer rounded-md border-0 px-2.5 py-[5px] text-[11px] font-extrabold transition-colors duration-150 max-[860px]:px-2 max-[860px]:py-1 max-[860px]:text-[10px] ${
+              mode === "search"
+                ? "bg-[#f5f3ef] text-[#0b0f16]"
+                : "bg-transparent text-[#8291a6] hover:bg-[#172131] hover:text-[#e2e8f0]"
+            }`}
+          >
+            검색순위
+          </button>
+        </div>
+
+      </header>
+
+      <main className="relative min-h-0 flex-1">
+        <div
+          ref={mapRef}
+          className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
+            mode === "search" ? "search-map" : ""
+          }`}
+        >
+          {!data ? (
+            <div className="p-5 text-xs leading-relaxed text-[#94a3b8]">
+              데이터를 불러오는 중…
+              <br />
+              연결에 실패하면 프로젝트 폴더에서 서버가 실행 중인지 확인하세요.
+            </div>
+          ) : null}
+
+          {data && size.w > 0 && size.h > 0 && list.length === 0 ? (
+            <div className="p-5 text-xs text-[#94a3b8]">
+              조건에 맞는 토픽이 없습니다.
+            </div>
+          ) : null}
+
+          {data && size.w > 0 && size.h > 0
+            ? list.map((item) => {
+                const rect = rects[item.keyword];
+                if (!rect) return null;
+                const tw = Math.max(1, rect.w);
+                const th = Math.max(1, rect.h);
+                const isSearch = mode === "search";
+                const selected = isSearch
+                  ? selectedSearchRank != null &&
+                    Number(selectedSearchRank) === Number(item.rank)
+                  : selectedKeyword === item.keyword;
+                const dir = movementDir(item);
+                const locked = lockedKeys.has(item.keyword);
+                const style = {
+                  left: rect.x,
+                  top: rect.y,
+                  width: tw,
+                  height: th,
+                  "--hsx": ((tw + 12) / tw).toFixed(4),
+                  "--hsy": ((th + 12) / th).toFixed(4),
+                  "--heat": heatValue(item),
+                  ...(locked ? { transition: "none" } : null),
+                } as CSSProperties;
+                const classes = [
+                  "tile",
+                  `m-${dir}`,
+                  tw >= th ? "flip-x" : "flip-y",
+                  selected ? "sel" : "",
+                  fxNew.has(item.keyword) ? "tile-new" : "",
+                  fxReveal.has(item.keyword) ? "page-reveal" : "",
+                  fxGlow.has(item.keyword) ? "tile-text-glow" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                const title = isSearch
+                  ? item.title || item.keyword
+                  : `${item.title ?? ""}${
+                      item.summary ? `\n${item.summary}` : ""
+                    }`;
+
+                return (
+                  <div
+                    key={`${mode}:${item.keyword}`}
+                    data-k={item.keyword}
+                    data-r={isSearch ? item.rank : undefined}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selected}
+                    className={classes}
+                    style={style}
+                    title={title}
+                    onClick={() => toggleSelection(item)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        toggleSelection(item);
+                      }
+                    }}
+                  >
+                    <TileFace
+                      item={item}
+                      width={tw}
+                      height={th}
+                      rank={isSearch ? item.rank : undefined}
+                    />
+                    {selected &&
+                    selectedItem &&
+                    selectedItem.keyword === item.keyword ? (
+                      <TilePanel
+                        item={item}
+                        onDeselect={() => toggleSelection(item)}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })
+            : null}
+
+          {covers
+            .filter((cover) => cover.mode === mode)
+            .map((cover) => (
+              <PageTurn
+                key={cover.id}
+                oldItem={cover.oldItem}
+                newItem={cover.newItem}
+                rect={cover.rect}
+                mode={cover.mode}
+                settling={cover.settling}
+              />
+            ))}
+        </div>
+      </main>
+    </div>
+  );
+}

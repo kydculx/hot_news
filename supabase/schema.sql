@@ -1,0 +1,56 @@
+-- Supabase SQL Editor에서 실행하세요.
+-- 인벤토리 모델 + 운영툴 설정:
+--   inventory_items : 핫뉴스/검색순위 항목별 1행 (최대 30개, diff upsert/delete)
+--   inventory_state : 마지막 수집 시각/통계/소스 상태 메타데이터 1행
+--   app_settings    : 인벤토리 갯수(10~30)와 크롤링 주기(초) 설정 1행
+create table if not exists public.inventory_items (
+  mode text not null check (mode in ('news', 'search')),
+  keyword text not null,
+  position smallint not null,
+  rank smallint not null,
+  data jsonb not null,
+  first_seen_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (mode, keyword)
+);
+
+create index if not exists inventory_items_mode_position_idx
+  on public.inventory_items (mode, position);
+
+create table if not exists public.inventory_state (
+  id smallint primary key default 1 check (id = 1),
+  updated_at timestamptz,
+  news_updated_at timestamptz,
+  search_updated_at timestamptz,
+  meta jsonb not null default '{}'::jsonb,
+  synced_at timestamptz not null default now()
+);
+
+create table if not exists public.app_settings (
+  id smallint primary key default 1 check (id = 1),
+  news_limit smallint not null default 15 check (news_limit between 10 and 30),
+  search_limit smallint not null default 15 check (search_limit between 10 and 30),
+  refresh_interval integer not null default 60 check (refresh_interval between 10 and 3600),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_settings add column if not exists
+  refresh_interval integer not null default 60 check (refresh_interval between 10 and 3600);
+
+insert into public.app_settings (id, news_limit, search_limit, refresh_interval)
+values (1, 15, 15, 60)
+on conflict (id) do nothing;
+
+alter table public.inventory_items enable row level security;
+alter table public.inventory_state enable row level security;
+alter table public.app_settings enable row level security;
+
+revoke all on table public.inventory_items from anon, authenticated;
+revoke all on table public.inventory_state from anon, authenticated;
+revoke all on table public.app_settings from anon, authenticated;
+grant select, insert, update, delete on table public.inventory_items to service_role;
+grant select, insert, update, delete on table public.inventory_state to service_role;
+grant select, insert, update, delete on table public.app_settings to service_role;
+
+-- 이전 전체 스냅샷 방식 테이블 정리
+drop table if exists public.news_snapshots;

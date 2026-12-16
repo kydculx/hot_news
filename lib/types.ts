@@ -1,0 +1,60 @@
+export type Mode = "news" | "search";
+
+export interface RelatedItem {
+  source?: string;
+  title?: string;
+  url?: string;
+  originalUrl?: string;
+  image?: string;
+  provider?: string;
+}
+
+export interface Item {
+  keyword: string;
+  rank: number;
+  title?: string;
+  url?: string;
+  urlSource?: string;
+  originalUrl?: string;
+  summary?: string;
+  state?: string;
+  delta?: number;
+  traffic?: string;
+  score?: number;
+  agreement?: number;
+  mentions?: number;
+  sources?: string[];
+  per_source_rank?: Record<string, number>;
+  related?: RelatedItem[];
+  image?: string;
+  imageProvider?: string;
+  category?: string;
+  categoryLabel?: string;
+  sourceRanks?: Record<string, number>;
+}
+
+export interface SearchCombined {
+  source?: string;
+  sourceName?: string;
+  updatedAt?: string;
+  items: Item[];
+}
+
+export interface AppData {
+  updatedAt: string;
+  source?: string;
+  items: Item[];
+  searchCombined?: SearchCombined;
+  search?: SearchCombined;
+  sourceNames?: Record<string, string>;
+  stats?: Record<string, number>;
+  sourceStatus?: Record<string, unknown>;
+  errors?: string[];
+}
+
+export function getModeItems(data: AppData, mode: Mode): Item[] {
+  if (mode === "search") {
+    return (data.searchCombined ?? data.search)?.items ?? [];
+  }
+  return data.items ?? [];
+}
