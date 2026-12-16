@@ -19,31 +19,12 @@ import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
 
-type DiffField =
-  | "rank"
-  | "score"
-  | "state"
-  | "delta"
-  | "title"
-  | "summary"
-  | "traffic";
+// 접힘 애니메이션은 기사 내용이 실제로 바뀐 경우에만 실행한다.
+// 순위·점수·등락·위치 변화는 타일이 부드럽게 재배치될 뿐 접히지 않는다.
+type DiffField = "title" | "summary" | "content";
 
-const NEWS_DIFF_FIELDS: DiffField[] = [
-  "rank",
-  "score",
-  "state",
-  "delta",
-  "title",
-  "summary",
-];
-const SEARCH_DIFF_FIELDS: DiffField[] = [
-  "rank",
-  "score",
-  "state",
-  "delta",
-  "traffic",
-  "title",
-];
+const NEWS_DIFF_FIELDS: DiffField[] = ["title", "summary", "content"];
+const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "summary", "content"];
 const EMPTY_ITEMS: Item[] = [];
 
 interface DiffResult {
