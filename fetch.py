@@ -2149,9 +2149,6 @@ def build_data(debug: bool = False) -> dict:
             errors.append(f"{name}: {exc}")
             status[name] = {"ok": False, "count": 0, "error": str(exc)}
 
-    if not issues:
-        raise RuntimeError("기준 소스(Zum) 수집 실패 — 기존 keywords.json 유지")
-
     # Zum 실시간 이슈 + 네이버 뉴스 많이 본 뉴스 제목에서 뽑은 토픽을 함께 기준 토픽으로 사용
     for issue in issues:
         issue["_base"] = "zum"
@@ -2184,6 +2181,8 @@ def build_data(debug: bool = False) -> dict:
         naver_base_count += 1
     if naver_base_count:
         status["naver_base"] = {"ok": True, "count": naver_base_count}
+    if not issues:
+        raise RuntimeError("기준 소스(Zum/네이버) 수집 실패 — 기존 keywords.json 유지")
 
     matched, details = match_docs(issues, docs)
     if debug:
