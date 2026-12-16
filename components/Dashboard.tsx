@@ -451,50 +451,50 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
-      <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[18px] bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:grid-cols-1 max-[860px]:gap-y-2 max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
-        <div className="min-w-0">
-          <h1 className="m-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef]">
+      <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
             {pageTitle}
           </h1>
-          <div className="mt-[3px] text-[11px] tabular-nums text-[#8b99ab]">
-            <span className="text-[#34d399]">● LIVE</span>{" "}
-            <span>업데이트 {when}</span>
-          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mode === "search"}
+            aria-label="핫뉴스와 검색순위 전환"
+            title={mode === "search" ? "검색순위 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 검색순위)"}
+            onClick={() => switchMode(mode === "search" ? "news" : "search")}
+            className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
+          >
+            <span
+              aria-hidden="true"
+              className={`absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                mode === "search" ? "translate-x-full" : "translate-x-0"
+              }`}
+            />
+            <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
+              <span
+                className={`text-center transition-colors duration-200 ${
+                  mode === "news" ? "text-[#0b0f16]" : "text-[#8291a6]"
+                }`}
+              >
+                핫뉴스
+              </span>
+              <span
+                className={`text-center transition-colors duration-200 ${
+                  mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
+                }`}
+              >
+                검색순위
+              </span>
+            </span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={mode === "search"}
-          aria-label="핫뉴스와 검색순위 전환"
-          title={mode === "search" ? "검색순위 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 검색순위)"}
-          onClick={() => switchMode(mode === "search" ? "news" : "search")}
-          className="relative h-[34px] w-[150px] shrink-0 cursor-pointer justify-self-end overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[30px] max-[860px]:w-[136px]"
-        >
-          <span
-            aria-hidden="true"
-            className={`absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              mode === "search" ? "translate-x-full" : "translate-x-0"
-            }`}
-          />
-          <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
-            <span
-              className={`text-center transition-colors duration-200 ${
-                mode === "news" ? "text-[#0b0f16]" : "text-[#8291a6]"
-              }`}
-            >
-              핫뉴스
-            </span>
-            <span
-              className={`text-center transition-colors duration-200 ${
-                mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
-              }`}
-            >
-              검색순위
-            </span>
-          </span>
-        </button>
-
+        <div className="mt-[3px] text-[11px] tabular-nums text-[#8b99ab]">
+          <span className="text-[#34d399]">● LIVE</span>{" "}
+          <span>업데이트 {when}</span>
+        </div>
       </header>
 
       <main className="relative min-h-0 flex-1">
