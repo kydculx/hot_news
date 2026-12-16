@@ -36,9 +36,13 @@ INVENTORY_MIN = 10
 INVENTORY_MAX = 30
 INTERVAL_MIN = 10
 INTERVAL_MAX = 3600
-FOLD_MIN = 200
-FOLD_MAX = 5000
-DEFAULT_FOLD_MS = 1440
+FOLD_SEC_MIN = 0.1
+FOLD_SEC_MAX = 5.0
+DEFAULT_FOLD_SEC = 1.44
+
+
+def _format_seconds(seconds: float) -> str:
+    return f"{seconds:.3f}".rstrip("0").rstrip(".")
 
 
 @dataclass
@@ -46,7 +50,7 @@ class Settings:
     news_limit: int = 15
     search_limit: int = 15
     refresh_interval: int = 60
-    fold_duration_ms: int = DEFAULT_FOLD_MS
+    fold_duration_sec: float = DEFAULT_FOLD_SEC
 
     def validate(self) -> None:
         if not (INVENTORY_MIN <= self.news_limit <= INVENTORY_MAX):
@@ -61,9 +65,9 @@ class Settings:
             raise ValueError(
                 f"수집 주기는 {INTERVAL_MIN}~{INTERVAL_MAX}초 사이여야 합니다."
             )
-        if not (FOLD_MIN <= self.fold_duration_ms <= FOLD_MAX):
+        if not (FOLD_SEC_MIN <= self.fold_duration_sec <= FOLD_SEC_MAX):
             raise ValueError(
-                f"접힘 시간은 {FOLD_MIN}~{FOLD_MAX}ms 사이여야 합니다."
+                f"접힘 시간은 {FOLD_SEC_MIN:g}~{FOLD_SEC_MAX:g}초 사이여야 합니다."
             )
 
 
@@ -73,6 +77,18 @@ def _clamp_int(value: object, default: int, low: int, high: int) -> int:
     except (TypeError, ValueError):
         return default
     return max(low, min(high, n))
+
+
+def _clamp_float(value: object, default: float, low: float, high: float) -> float:
+    try:
+        n = float(str(value))
+    except (TypeError, ValueError):
+        return default
+    if n < low:
+        return low
+    if n > high:
+        return high
+    return round(n, 3)
 
 
 def _db_config() -> tuple[str, str]:
@@ -127,8 +143,15 @@ def load_settings() -> Settings:
         refresh_interval=_clamp_int(
             row.get("refresh_interval"), 60, INTERVAL_MIN, INTERVAL_MAX
         ),
-        fold_duration_ms=_clamp_int(
-            row.get("fold_duration_ms"), DEFAULT_FOLD_MS, FOLD_MIN, FOLD_MAX
+        fold_duration_sec=_clamp_float(
+            (
+                float(row.get("fold_duration_ms", DEFAULT_FOLD_SEC * 1000)) / 1000
+                if str(row.get("fold_duration_ms", "")).replace(".", "", 1).isdigit()
+                else DEFAULT_FOLD_SEC
+            ),
+            DEFAULT_FOLD_SEC,
+            FOLD_SEC_MIN,
+            FOLD_SEC_MAX,
         ),
     )
 
@@ -141,7 +164,7 @@ def save_settings(settings: Settings) -> None:
             "news_limit": settings.news_limit,
             "search_limit": settings.search_limit,
             "refresh_interval": settings.refresh_interval,
-            "fold_duration_ms": settings.fold_duration_ms,
+            "fold_duration_ms": int(round(settings.fold_duration_sec * 1000)),
             "updated_at": datetime.datetime.now(
                 datetime.timezone.utc
             ).isoformat(),
@@ -275,7 +298,9 @@ class OpsToolApp:
         self.var_news_limit = tk.StringVar(value="15")
         self.var_search_limit = tk.StringVar(value="15")
         self.var_interval = tk.StringVar(value="60")
-        self.var_fold_duration = tk.StringVar(value=str(DEFAULT_FOLD_MS))
+        self.var_fold_duration = tk.StringVar(
+            value=_format_seconds(DEFAULT_FOLD_SEC)
+        )
         self.var_apply_now = tk.BooleanVar(value=True)
         self.var_conn = tk.StringVar(value="● Supabase 연결 확인 중…")
         self.var_auto_state = tk.StringVar(value="상태: 중지됨")
@@ -564,14 +589,27 @@ class OpsToolApp:
                 10,
             ),
             (
-                "접힘 시간(ms)",
+                "접힘 시간(초)",
                 self.var_fold_duration,
-                FOLD_MIN,
-                FOLD_MAX,
-                100,
+                FOLD_SEC_MIN,
+                FOLD_SEC_MAX,
+                0.1,
             ),
         ]
         self.spinboxes: list[ttk.Spinbox] = []
+
+        def _digits_only(value: str) -> bool:
+            return value == "" or value.isdigit()
+
+        def _decimal_ok(value: str) -> bool:
+            if value == "":
+                return True
+            if value.count(".") > 1:
+                return False
+            return all(ch.isdigit() or ch == "." for ch in value)
+
+        digits_cmd = self.root.register(_digits_only)
+        decimal_cmd = self.root.register(_decimal_ok)
         for idx, (label, var, low, high, step) in enumerate(field_defs):
             ttk.Label(fields, text=label, style="Muted.TLabel").grid(
                 row=0, column=idx, sticky="w", padx=(0, 10)
@@ -586,11 +624,10 @@ class OpsToolApp:
                 justify="center",
             )
             spin.grid(row=1, column=idx, sticky="w", padx=(0, 10), pady=(4, 0))
-            # 숫자만 입력되도록 필터
             spin.configure(validate="key")
             spin.configure(
                 validatecommand=(
-                    self.root.register(lambda p: p == "" or p.isdigit()),
+                    decimal_cmd if isinstance(low, float) or isinstance(step, float) else digits_cmd,
                     "%P",
                 )
             )
@@ -950,14 +987,14 @@ class OpsToolApp:
         self.var_news_limit.set(str(settings.news_limit))
         self.var_search_limit.set(str(settings.search_limit))
         self.var_interval.set(str(settings.refresh_interval))
-        self.var_fold_duration.set(str(settings.fold_duration_ms))
+        self.var_fold_duration.set(_format_seconds(settings.fold_duration_sec))
         fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
         self._set_connection(True)
         self._log(
             "success",
             f"설정 로드: 핫뉴스 {settings.news_limit} / 검색순위 "
             f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
-            f"접힘 {settings.fold_duration_ms}ms",
+            f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
 
     def _apply_inventory(
@@ -1119,7 +1156,7 @@ class OpsToolApp:
             news = int(self.var_news_limit.get().strip())
             search = int(self.var_search_limit.get().strip())
             interval = int(self.var_interval.get().strip())
-            fold_ms = int(self.var_fold_duration.get().strip())
+            fold_sec = float(self.var_fold_duration.get().strip())
         except ValueError:
             messagebox.showerror(
                 "입력 오류",
@@ -1127,7 +1164,7 @@ class OpsToolApp:
                 parent=self.root,
             )
             return None
-        settings = Settings(news, search, interval, fold_ms)
+        settings = Settings(news, search, interval, fold_sec)
         try:
             settings.validate()
         except ValueError as exc:
@@ -1176,7 +1213,7 @@ class OpsToolApp:
             "success",
             f"설정 적용: 핫뉴스 {settings.news_limit} / 검색순위 "
             f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
-            f"접힘 {settings.fold_duration_ms}ms",
+            f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
         if self.auto_enabled and not self.crawling:
             self.next_run_at = time.time() + settings.refresh_interval

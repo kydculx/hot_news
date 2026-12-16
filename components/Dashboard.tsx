@@ -311,10 +311,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFolding(true);
 
     const foldDurationMs = Math.max(
-      FOLD_DURATION_MIN,
+      FOLD_DURATION_MIN * 1000,
       Math.min(
-        FOLD_DURATION_MAX,
-        Number(next.foldDurationMs) || DEFAULT_SETTINGS.foldDurationMs
+        FOLD_DURATION_MAX * 1000,
+        Number(next.foldDurationMs) ||
+          DEFAULT_SETTINGS.foldDurationSec * 1000
       )
     );
     await sleep(foldDurationMs);
@@ -459,10 +460,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
 
   const foldDurationMs = Math.max(
-    FOLD_DURATION_MIN,
+    FOLD_DURATION_MIN * 1000,
     Math.min(
-      FOLD_DURATION_MAX,
-      Number(data?.foldDurationMs) || DEFAULT_SETTINGS.foldDurationMs
+      FOLD_DURATION_MAX * 1000,
+      Number(data?.foldDurationMs) ||
+        DEFAULT_SETTINGS.foldDurationSec * 1000
     )
   );
 

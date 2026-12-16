@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: false,
-          error: `설정값이 올바르지 않습니다. 갯수는 ${INVENTORY_MIN}~${INVENTORY_MAX}, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}~${FOLD_DURATION_MAX}ms 사이의 정수여야 합니다.`,
+          error: `설정값이 올바르지 않습니다. 갯수는 ${INVENTORY_MIN}~${INVENTORY_MAX}, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}~${FOLD_DURATION_MAX}초 사이여야 합니다.`,
         },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );

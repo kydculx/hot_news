@@ -31,14 +31,15 @@ export async function readAppSettings(): Promise<AppSettings> {
     }
     const row = rows[0];
     if (!row) return { ...DEFAULT_SETTINGS };
+    const foldMs =
+      row.fold_duration_ms === undefined
+        ? Math.round(DEFAULT_SETTINGS.foldDurationSec * 1000)
+        : Number(row.fold_duration_ms);
     const normalized = normalizeSettings({
       newsLimit: row.news_limit,
       searchLimit: row.search_limit,
       refreshInterval: row.refresh_interval,
-      foldDurationMs:
-        row.fold_duration_ms === undefined
-          ? DEFAULT_SETTINGS.foldDurationMs
-          : row.fold_duration_ms,
+      foldDurationSec: foldMs / 1000,
     });
     return normalized ?? { ...DEFAULT_SETTINGS };
   } catch (error) {
@@ -58,7 +59,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
   const settings = normalizeSettings(input);
   if (!settings) {
     throw new Error(
-      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초, 접힘 시간은 200~5000ms 사이의 정수여야 합니다."
+      "설정값이 올바르지 않습니다. 갯수는 10~30, 주기는 10~3600초, 접힘 시간은 0.1~5초 사이여야 합니다."
     );
   }
   await supabaseUpsert(config, "/rest/v1/app_settings?on_conflict=id", [
@@ -67,7 +68,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
       news_limit: settings.newsLimit,
       search_limit: settings.searchLimit,
       refresh_interval: settings.refreshInterval,
-      fold_duration_ms: settings.foldDurationMs,
+      fold_duration_ms: Math.round(settings.foldDurationSec * 1000),
       updated_at: new Date().toISOString(),
     },
   ]);

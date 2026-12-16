@@ -116,7 +116,7 @@ export async function readAppData(): Promise<AppData> {
     data = await readLocalData();
   }
   const settings = await readAppSettings();
-  return { ...data, foldDurationMs: settings.foldDurationMs };
+  return { ...data, foldDurationMs: Math.round(settings.foldDurationSec * 1000) };
 }
 
 export function hasSupabaseConfig(): boolean {
