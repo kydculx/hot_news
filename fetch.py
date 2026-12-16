@@ -426,14 +426,38 @@ def _looks_like_logo(url: str) -> bool:
     ))
 
 
+def _image_url_ok(url: str, timeout: int = 4) -> bool:
+    """이미지 URL이 실제로 열리는 이미지인지 가볍게 확인한다."""
+    if not url.startswith(("http://", "https://")):
+        return False
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": UA,
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                "Accept-Language": "ko-KR,ko;q=0.9",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            ctype = (res.headers.get("Content-Type") or "").lower()
+            return res.status in (200, 206) and not ctype.startswith("text/")
+    except Exception:
+        return False
+
+
 def _pick_article_image(html: str, base_url: str) -> str:
-    """원문 페이지의 og:image/JSON-LD 이미지 URL을 그대로 고른다. 다운로드하지 않는다."""
+    """원문 페이지의 og:image/JSON-LD 이미지 URL 중 실제로 열리는 것을 고른다."""
+    checkable = []
     for candidate in _image_candidates(html, base_url)[:8]:
         if not candidate.startswith(("http://", "https://")):
             continue
         if _looks_like_logo(candidate):
             continue
-        return candidate
+        checkable.append(candidate)
+    for candidate in checkable[:4]:
+        if _image_url_ok(candidate):
+            return candidate
     return ""
 
 
@@ -450,8 +474,19 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
     if image and _looks_like_logo(image):
         image = ""
     if image:
-        entry.update({"image": image, "origin": image, "at": now, "error": ""})
-        return entry
+        if entry.get("verified") is True:
+            entry.update(
+                {"image": image, "origin": image, "at": now, "error": "", "verified": True}
+            )
+            return entry
+        if _image_url_ok(image):
+            entry.update(
+                {"image": image, "origin": image, "at": now, "error": "", "verified": True}
+            )
+            return entry
+        image = ""
+        entry["image"] = ""
+        entry.pop("origin", None)
     if entry.get("error") and now - float(entry.get("at") or 0) < IMAGE_NEGATIVE_TTL:
         return entry
 
@@ -480,7 +515,16 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
         )
         chosen = _pick_article_image(html, final_url)
         if chosen:
-            entry.update({"image": chosen, "origin": chosen, "publisher": final_url, "at": now, "error": ""})
+            entry.update(
+                {
+                    "image": chosen,
+                    "origin": chosen,
+                    "publisher": final_url,
+                    "at": now,
+                    "error": "",
+                    "verified": True,
+                }
+            )
         else:
             entry.update({"publisher": final_url, "image": "", "error": "no image meta", "at": now})
         return entry
@@ -528,9 +572,17 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
     for url in tasks:
         entry = cache.get(url) or {}
         image = str(entry.get("image") or "")
-        if image.startswith(("http://", "https://")) and not _looks_like_logo(image):
+        if (
+            image.startswith(("http://", "https://"))
+            and not _looks_like_logo(image)
+            and entry.get("verified") is True
+        ):
             continue
-        if entry.get("error") and now - float(entry.get("at") or 0) < IMAGE_NEGATIVE_TTL:
+        if (
+            entry.get("error")
+            and not image
+            and now - float(entry.get("at") or 0) < IMAGE_NEGATIVE_TTL
+        ):
             continue
         pending.append(url)
 
@@ -2338,6 +2390,9 @@ def build_data(debug: bool = False) -> dict:
             it["url"] = hit["url"]
             it["urlSource"] = hit.get("urlSource", "naver")
             it["title"] = hit["title"]
+            it["image"] = ""
+            it.pop("originalUrl", None)
+            it.pop("imageProvider", None)
         try:
             enrich_images([], missing_search, budget=12)
             content_count += enrich_contents([], missing_search, budget=12)
@@ -2504,15 +2559,61 @@ def _supabase_request(
             return None
 
 
+def plan_inventory_slots(
+    existing_rows: list[dict], items: list[dict], limit: int
+) -> list[tuple[int, dict]]:
+    """고정 슬롯 인벤토리 배치.
+
+    - 이미 자리를 잡은 키워드는 새 목록에 남아 있는 한 기존 position을 유지한다.
+    - 목록에서 빠진 키워드의 빈 슬롯은 새 키워드가 그 자리를 그대로 채운다.
+    - 기존 타일의 위치 재정렬은 하지 않는다.
+    """
+    incoming_by_kw: dict[str, dict] = {}
+    for item in items or []:
+        keyword = str(item.get("keyword") or "").strip()
+        if keyword and keyword not in incoming_by_kw:
+            incoming_by_kw[keyword] = item
+
+    assigned: dict[int, dict] = {}
+    rows = [row for row in (existing_rows or []) if isinstance(row, dict)]
+    rows.sort(key=lambda row: int(row.get("position", 0) or 0))
+    for row in rows:
+        keyword = str(row.get("keyword") or "").strip()
+        if not keyword or keyword not in incoming_by_kw:
+            continue
+        try:
+            position = int(row.get("position", -1))
+        except (TypeError, ValueError):
+            continue
+        if 0 <= position < limit and position not in assigned:
+            assigned[position] = incoming_by_kw[keyword]
+
+    kept_keywords = {
+        str(item.get("keyword") or "").strip() for item in assigned.values()
+    }
+    new_candidates = [
+        item
+        for item in items or []
+        if str(item.get("keyword") or "").strip()
+        and str(item.get("keyword") or "").strip() not in kept_keywords
+    ]
+    open_positions = [pos for pos in range(limit) if pos not in assigned]
+    for position, item in zip(open_positions, new_candidates):
+        assigned[position] = item
+
+    return [(position, assigned[position]) for position in sorted(assigned)]
+
+
 def _sync_inventory_mode(
     url: str,
     key: str,
     mode: str,
     items: list[dict],
     now_iso: str,
+    limit: int | None = None,
 ) -> tuple[int, int]:
-    """한 모드(핫뉴스/검색순위)의 인벤토리를 현재 목록과 비교해
-    새 항목/변경 항목만 upsert하고 빠진 항목만 삭제한다."""
+    """한 모드(핫뉴스/검색순위)의 인벤토리를 고정 슬롯 방식으로 동기화한다.
+    기존 기사는 자리를 유지하고, 빠진 기사의 자리에 새 기사가 들어간다."""
     existing_rows = _supabase_request(
         url,
         key,
@@ -2524,13 +2625,20 @@ def _sync_inventory_mode(
             if isinstance(row, dict) and row.get("keyword") is not None:
                 existing[str(row["keyword"])] = row
 
-    desired_keys: set[str] = set()
+    if limit is None:
+        news_limit, search_limit = get_inventory_limits()
+        limit = news_limit if mode == "news" else search_limit
+
+    planned = plan_inventory_slots(
+        existing_rows if isinstance(existing_rows, list) else [], items, limit
+    )
+    desired_keywords: set[str] = set()
     upserts: list[dict] = []
-    for position, item in enumerate(items):
+    for position, item in planned:
         keyword = str(item.get("keyword") or "").strip()
         if not keyword:
             continue
-        desired_keys.add(keyword)
+        desired_keywords.add(keyword)
         rank = item.get("rank")
         old = existing.get(keyword)
         changed = (
@@ -2551,7 +2659,7 @@ def _sync_inventory_mode(
                 }
             )
 
-    removed = [keyword for keyword in existing if keyword not in desired_keys]
+    removed = [keyword for keyword in existing if keyword not in desired_keywords]
 
     if upserts:
         _supabase_request(
@@ -2591,11 +2699,12 @@ def sync_to_supabase(data: dict) -> dict:
             else None
         ) or data.get("updatedAt")
 
+        news_limit, search_limit = get_inventory_limits()
         news_upserts, news_removed = _sync_inventory_mode(
-            url, key, "news", news_items, now_iso
+            url, key, "news", news_items, now_iso, news_limit
         )
         search_upserts, search_removed = _sync_inventory_mode(
-            url, key, "search", search_items, now_iso
+            url, key, "search", search_items, now_iso, search_limit
         )
 
         meta = {

@@ -75,7 +75,7 @@ async function readSupabaseData(): Promise<AppData | null> {
     items: news,
     searchCombined: {
       source: metaString("searchSource"),
-      sourceName: metaString("searchSourceName") ?? "검색순위",
+      sourceName: metaString("searchSourceName") ?? "실시간 검색",
       updatedAt: searchUpdatedAt,
       items: search,
     },

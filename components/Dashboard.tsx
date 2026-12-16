@@ -122,7 +122,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   /* 문서 제목/모드 클래스 */
   useEffect(() => {
     document.title =
-      mode === "search" ? "대한민국 실시간 검색순위" : "대한민국 실시간 핫뉴스";
+      mode === "search" ? "대한민국 실시간 검색" : "대한민국 실시간 핫뉴스";
     document.body.classList.toggle("mode-search", mode === "search");
   }, [mode]);
 
@@ -213,8 +213,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const reveal = new Set<string>();
     const glow = new Set<string>();
     const paired = new Set<string>();
+    const addedByKey = new Map(added.map((candidate) => [candidate.key, candidate]));
 
-    for (const oldItem of prevItems) {
+    for (let oldIndex = 0; oldIndex < prevItems.length; oldIndex++) {
+      const oldItem = prevItems[oldIndex];
       const key = oldItem.keyword;
       if (!keySet.has(key)) continue;
       const oldRect = prevRects[key];
@@ -236,7 +238,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         reveal.add(key);
         glow.add(key);
       } else {
-        const pair = takeAdded(oldItem.rank);
+        // 고정 슬롯: 빠진 기사 자리(같은 인덱스)에 새 기사가 있으면 그 자리에서 책 넘김
+        let pair: { key: string; rank: number; item: Item } | null = null;
+        const sameSlot = nextItems[oldIndex];
+        if (
+          sameSlot &&
+          !oldKeys.has(sameSlot.keyword) &&
+          !usedAdded.has(sameSlot.keyword) &&
+          addedByKey.has(sameSlot.keyword)
+        ) {
+          usedAdded.add(sameSlot.keyword);
+          pair = addedByKey.get(sameSlot.keyword) ?? null;
+        }
+        if (!pair) pair = takeAdded(oldItem.rank);
         const pairRect = pair ? nextRects[pair.key] : null;
         if (pair && pairRect && pairRect.w >= 2 && pairRect.h >= 2) {
           baseCovers.push({
@@ -476,7 +490,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   );
 
   const pageTitle =
-    mode === "search" ? "대한민국 실시간 검색순위" : "대한민국 실시간 핫뉴스";
+    mode === "search" ? "대한민국 실시간 검색" : "대한민국 실시간 핫뉴스";
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
@@ -490,8 +504,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             type="button"
             role="switch"
             aria-checked={mode === "search"}
-            aria-label="핫뉴스와 검색순위 전환"
-            title={mode === "search" ? "검색순위 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 검색순위)"}
+            aria-label="핫뉴스와 실시간 검색 전환"
+            title={mode === "search" ? "실시간 검색 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실시간 검색)"}
             onClick={() => switchMode(mode === "search" ? "news" : "search")}
             className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
           >
@@ -514,7 +528,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
                 }`}
               >
-                검색순위
+                실시간 검색
               </span>
             </span>
           </button>

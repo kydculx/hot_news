@@ -59,7 +59,7 @@ class Settings:
             )
         if not (INVENTORY_MIN <= self.search_limit <= INVENTORY_MAX):
             raise ValueError(
-                f"검색순위 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+                f"실시간 검색 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
             )
         if not (INTERVAL_MIN <= self.refresh_interval <= INTERVAL_MAX):
             raise ValueError(
@@ -575,7 +575,7 @@ class OpsToolApp:
         field_defs = [
             ("핫뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
             (
-                "검색순위 갯수",
+                "실시간 검색 갯수",
                 self.var_search_limit,
                 INVENTORY_MIN,
                 INVENTORY_MAX,
@@ -696,7 +696,7 @@ class OpsToolApp:
         self.tab_sources = ttk.Frame(self.notebook, padding=8)
         self.tab_log = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.tab_news, text="핫뉴스 (0)")
-        self.notebook.add(self.tab_search, text="검색순위 (0)")
+        self.notebook.add(self.tab_search, text="실시간 검색 (0)")
         self.notebook.add(self.tab_sources, text="소스 상태")
         self.notebook.add(self.tab_log, text="로그")
 
@@ -992,7 +992,7 @@ class OpsToolApp:
         self._set_connection(True)
         self._log(
             "success",
-            f"설정 로드: 핫뉴스 {settings.news_limit} / 검색순위 "
+            f"설정 로드: 핫뉴스 {settings.news_limit} / 실시간 검색 "
             f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
@@ -1006,7 +1006,7 @@ class OpsToolApp:
         self._set_connection(True)
 
         self.notebook.tab(0, text=f"핫뉴스 ({len(news)})")
-        self.notebook.tab(1, text=f"검색순위 ({len(search)})")
+        self.notebook.tab(1, text=f"실시간 검색 ({len(search)})")
 
         self.tree_news.delete(*self.tree_news.get_children())
         for item in news:
@@ -1070,7 +1070,7 @@ class OpsToolApp:
         self._render_state(state)
         self._log(
             "info",
-            f"인벤토리 로드: 핫뉴스 {len(news)}개 / 검색순위 {len(search)}개",
+            f"인벤토리 로드: 핫뉴스 {len(news)}개 / 실시간 검색 {len(search)}개",
         )
 
     def _render_state(self, state: dict) -> None:
@@ -1211,7 +1211,7 @@ class OpsToolApp:
         fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
         self._log(
             "success",
-            f"설정 적용: 핫뉴스 {settings.news_limit} / 검색순위 "
+            f"설정 적용: 핫뉴스 {settings.news_limit} / 실시간 검색 "
             f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
@@ -1314,7 +1314,7 @@ class OpsToolApp:
                 "info",
                 "인벤토리 반영: "
                 f"핫뉴스 +{result.get('news_upsert', 0)} ~{result.get('news_delete', 0)} / "
-                f"검색순위 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
+                f"실시간 검색 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
             )
             self.var_footer.set(f"수집 완료 · {self.last_crawl_text}")
         else:

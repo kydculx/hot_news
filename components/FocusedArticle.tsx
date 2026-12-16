@@ -42,7 +42,7 @@ export default function FocusedArticle({
     .slice(0, 6);
   const links = articleLinkItems(item);
   const pillLabel = isSearch
-    ? "검색순위"
+    ? "실시간 검색"
     : item.categoryLabel || "핫뉴스";
 
   const requestClose = () => {
