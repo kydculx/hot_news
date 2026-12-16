@@ -29,6 +29,8 @@ export default function FocusedArticle({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const heroTextRef = useRef<HTMLDivElement | null>(null);
   const closingRef = useRef(false);
 
   const title = item.title || item.keyword;
@@ -46,11 +48,30 @@ export default function FocusedArticle({
     closingRef.current = true;
     const card = cardRef.current;
     const backdrop = backdropRef.current;
+    const content = contentRef.current;
+    const heroText = heroTextRef.current;
     backdrop?.getAnimations().forEach((animation) => animation.cancel());
     card?.getAnimations().forEach((animation) => animation.cancel());
+    content?.getAnimations().forEach((animation) => animation.cancel());
+    heroText?.getAnimations().forEach((animation) => animation.cancel());
+
+    // 본문/제목이 먼저 부드럽게 사라진 뒤 카드가 제자리로 접힘
+    content?.animate(
+      [
+        { opacity: 1, transform: "translateY(0px)" },
+        { opacity: 0, transform: "translateY(10px)" },
+      ],
+      { duration: 190, easing: "ease-in", fill: "forwards" }
+    );
+    heroText?.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 150,
+      easing: "ease-in",
+      fill: "forwards",
+    });
     if (backdrop) {
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 320,
+        duration: 340,
+        delay: 70,
         easing: "ease-in",
         fill: "forwards",
       });
@@ -77,7 +98,7 @@ export default function FocusedArticle({
         {
           transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
           borderRadius: "0px",
-          opacity: 0.7,
+          opacity: 0.75,
         },
       ];
     } else {
@@ -87,7 +108,8 @@ export default function FocusedArticle({
       ];
     }
     const animation = card.animate(keyframes, {
-      duration: 360,
+      duration: 380,
+      delay: 80,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
       fill: "forwards",
     });
@@ -99,6 +121,8 @@ export default function FocusedArticle({
   useEffect(() => {
     const card = cardRef.current;
     const backdrop = backdropRef.current;
+    const content = contentRef.current;
+    const heroText = heroTextRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 240,
@@ -138,6 +162,31 @@ export default function FocusedArticle({
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
       });
     }
+    // 카드가 확대된 뒤 제목과 본문이 순차적으로 부드럽게 나타남
+    heroText?.animate(
+      [
+        { opacity: 0, transform: "translateY(8px)" },
+        { opacity: 1, transform: "translateY(0px)" },
+      ],
+      {
+        duration: 320,
+        delay: 110,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      }
+    );
+    content?.animate(
+      [
+        { opacity: 0, transform: "translateY(14px)" },
+        { opacity: 1, transform: "translateY(0px)" },
+      ],
+      {
+        duration: 340,
+        delay: 190,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      }
+    );
     closeRef.current?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -202,7 +251,10 @@ export default function FocusedArticle({
               ×
             </button>
 
-            <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5">
+            <div
+              ref={heroTextRef}
+              className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
+            >
               <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
                 {isSearch && item.rank ? `${item.rank}위` : item.keyword}
               </div>
@@ -213,7 +265,10 @@ export default function FocusedArticle({
           </div>
 
           {/* 본문 스크롤 영역 */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5">
+          <div
+            ref={contentRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
+          >
             {isSearch ? (
               <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
                 {item.title || item.keyword}
