@@ -11,5 +11,6 @@ __pycache__/
 *.tsbuildinfo
 keywords.json
 image_cache.json
+content_cache.json
 next-server.log
 next-server.pid

@@ -18,6 +18,7 @@ export default function TilePanel({ item, onDeselect }: TilePanelProps) {
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
   const title = item.title || item.keyword;
+  const body = item.content || item.summary;
 
   const handleMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     down.current = { x: event.clientX, y: event.clientY };
@@ -54,9 +55,9 @@ export default function TilePanel({ item, onDeselect }: TilePanelProps) {
       <div className="mb-1 text-[11.5px] font-extrabold leading-[1.42] text-[#f8fafc] [word-break:keep-all]">
         {title}
       </div>
-      {item.summary ? (
+      {body ? (
         <div className="mb-[5px] text-[10.5px] leading-[1.42] text-[#cbd5e1] [word-break:keep-all]">
-          {item.summary}
+          {body}
         </div>
       ) : null}
       {related.length ? (

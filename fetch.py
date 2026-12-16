@@ -27,10 +27,16 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeoutError
 from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 OUT_FILE = BASE_DIR / "keywords.json"
+CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
+CONTENT_MAX_CHARS = 190
+CONTENT_BUDGET_SECONDS = 12
+CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
+CONTENT_ERROR_TTL = 60 * 60
 INVENTORY_MIN = 10
 INVENTORY_MAX = 30
 DEFAULT_NEWS_LIMIT = 15
@@ -549,6 +555,446 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
         attach(item)
 
     return sum(1 for item in (items or []) if item.get("image"))
+
+
+# ---------------------------------------------------------------- article content
+# 원문 기사에서 5줄 내외의 본문 발췌(content)를 뽑아 인벤토리 항목에 붙인다.
+_BODY_ATTR_RE = re.compile(
+    r"(articlebody|article-body|article_body|articlebodycontent|dic_area|"
+    r"newsct_article|article-view|article_content|articlecontent|"
+    r"news_view|view-content|articleBodyContents)",
+    re.I,
+)
+_NOISE_TEXT_RE = re.compile(
+    r"(무단\s*전재|재배포|저작권|Copyright|ⓒ|기사\s*읽어주기|뉴스레터|"
+    r"이용약관|개인정보\s*처리|청소년\s*보호|기사\s*제보|광고\s*문의|"
+    r"구글에서|크롬\s*기반|메인\s*뉴스판|언론사가\s*주요기사|로그인|"
+    r"회원가입|구독하기|앱\s*다운로드|카카오톡|텔레그램|"
+    r"브라우저를\s*사용|요약\s*내용은|AI\s*서비스를\s*통해|"
+    r"기사의\s*내용을\s*올바르게|KBS\s*뉴스\s*사이트|동영상을\s*퍼가면|"
+    r"서비스\s*이용정책)",
+    re.I,
+)
+_NOISE_LINE_RE = re.compile(
+    r"(입력\s*\d{4}[.\-/]|승인\s*\d{4}[.\-/]|수정\s*\d{4}[.\-/]|"
+    r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|브라우저가\s+\w+\s+태그를\s+지원|"
+    r"^\s*주소\s*:|^\[[^\]]*제공\]|^\d{4}\.\d{1,2}\.\d{1,2}\.?\s)",
+    re.I,
+)
+_BLOCK_TAGS = {
+    "p", "div", "br", "li", "section", "article", "h1", "h2", "h3",
+    "h4", "blockquote", "tr",
+}
+
+
+def _load_content_cache() -> dict:
+    if not CONTENT_CACHE_FILE.exists():
+        return {}
+    try:
+        cache = json.loads(CONTENT_CACHE_FILE.read_text(encoding="utf-8"))
+        return cache if isinstance(cache, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_content_cache(cache: dict) -> None:
+    try:
+        CONTENT_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CONTENT_CACHE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(CONTENT_CACHE_FILE)
+    except Exception:
+        pass
+
+
+class _ArticleHTMLParser(HTMLParser):
+    """기사 본문 컨테이너(id/class/itemprop)와 <p> 문단을 추출한다."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: list[tuple[str, dict | None]] = []
+        self.frames: list[dict] = []
+        self.container_texts: list[str] = []
+        self.paragraph_texts: list[str] = []
+        self.skip_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in ("script", "style", "noscript", "svg", "template"):
+            self.skip_depth += 1
+            self.stack.append((tag, None))
+            return
+        if self.skip_depth:
+            self.stack.append((tag, None))
+            return
+        attr_map = {str(k).lower(): (v or "") for k, v in attrs}
+        attr_text = " ".join(
+            (
+                attr_map.get("id", ""),
+                attr_map.get("class", ""),
+                attr_map.get("itemprop", ""),
+            )
+        )
+        frame = None
+        has_container = any(f["kind"] == "container" for f in self.frames)
+        if _BODY_ATTR_RE.search(attr_text) and not has_container:
+            frame = {"kind": "container", "parts": []}
+            self.frames.append(frame)
+        elif tag == "p" and not has_container:
+            frame = {"kind": "paragraph", "parts": []}
+            self.frames.append(frame)
+        elif tag in _BLOCK_TAGS and self.frames:
+            for active in self.frames:
+                active["parts"].append("\n")
+        self.stack.append((tag, frame))
+
+    def handle_startendtag(self, tag, attrs):
+        if tag.lower() in ("br", "hr") and self.frames and not self.skip_depth:
+            for active in self.frames:
+                active["parts"].append("\n")
+
+    def handle_data(self, data):
+        if self.skip_depth or not self.frames or not data:
+            return
+        for active in self.frames:
+            active["parts"].append(data)
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in ("script", "style", "noscript", "svg", "template"):
+            if self.skip_depth:
+                self.skip_depth -= 1
+            self._pop_to(tag)
+            return
+        if self.skip_depth:
+            self._pop_to(tag)
+            return
+        if tag in _BLOCK_TAGS and self.frames:
+            for active in self.frames:
+                active["parts"].append("\n")
+        self._pop_to(tag)
+
+    def _pop_to(self, tag: str) -> None:
+        if not self.stack:
+            return
+        idx = len(self.stack) - 1
+        while idx >= 0 and self.stack[idx][0] != tag:
+            idx -= 1
+        if idx < 0:
+            return
+        while len(self.stack) > idx:
+            _tag, frame = self.stack.pop()
+            if frame is not None:
+                if frame in self.frames:
+                    self.frames.remove(frame)
+                self._finish(frame)
+
+    def _finish(self, frame: dict) -> None:
+        lines = []
+        seen = set()
+        for line in "".join(frame["parts"]).split("\n"):
+            text = clean(line)
+            if len(text) < 18:
+                continue
+            if _NOISE_TEXT_RE.search(text) or _NOISE_LINE_RE.search(text):
+                continue
+            if frame["kind"] == "container" and not text.endswith(
+                (".", "!", "?", "다", "요", "\"", "”", "'", ")", "]")
+            ):
+                continue
+            key = text[:100]
+            if key in seen:
+                continue
+            seen.add(key)
+            lines.append(text)
+        text = " ".join(lines).strip()
+        if not text:
+            return
+        if frame["kind"] == "container":
+            self.container_texts.append(text)
+        else:
+            self.paragraph_texts.append(text)
+
+    def close(self) -> None:
+        super().close()
+        while self.frames:
+            self._finish(self.frames.pop())
+
+
+def _meta_description(html: str) -> str:
+    for tag in re.findall(r"<meta\b[^>]*>", html, re.I | re.S):
+        attrs = _meta_attrs(tag)
+        key = (
+            attrs.get("property") or attrs.get("name") or ""
+        ).lower()
+        if key in ("og:description", "description", "twitter:description"):
+            value = clean(H.unescape(attrs.get("content", "")))
+            if len(value) >= 40:
+                return value
+    return ""
+
+
+def _jsonld_article_texts(html: str) -> list[str]:
+    texts: list[str] = []
+    for block in re.findall(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        html,
+        re.I | re.S,
+    ):
+        try:
+            obj = json.loads(H.unescape(block.strip()))
+        except Exception:
+            continue
+        stack = [obj]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, dict):
+                body = current.get("articleBody")
+                if isinstance(body, str):
+                    value = clean(H.unescape(body))
+                    if len(value) >= 60:
+                        texts.append(value)
+                stack.extend(current.values())
+            elif isinstance(current, list):
+                stack.extend(current)
+    return texts
+
+
+def _is_noise_paragraph(text: str) -> bool:
+    if len(text) < 28 or len(text) > 900:
+        return True
+    if _NOISE_TEXT_RE.search(text):
+        return True
+    if len(text.split()) < 4:
+        return True
+    if not text.endswith((".", "!", "?", "다", "요", "…", "\"", "”", "'", ")", "]")):
+        return True
+    return False
+
+
+def _trim_content(text: str, limit: int = CONTENT_MAX_CHARS) -> str:
+    text = clean(text)
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    best = -1
+    for m in re.finditer(r"[.!?。！？](?=\s|$)", cut):
+        best = m.end()
+    if best >= int(limit * 0.55):
+        return cut[:best].strip()
+    space = cut.rfind(" ")
+    if space >= int(limit * 0.55):
+        cut = cut[:space]
+    return cut.rstrip(" ,·-") + "…"
+
+
+def _extract_article_content(html: str) -> str:
+    parser = _ArticleHTMLParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        pass
+
+    containers = sorted(
+        (t for t in parser.container_texts if len(t) >= 60),
+        key=len,
+        reverse=True,
+    )
+    paragraphs = []
+    seen = set()
+    for p in parser.paragraph_texts:
+        if _is_noise_paragraph(p):
+            continue
+        key = p[:80]
+        if key in seen:
+            continue
+        seen.add(key)
+        paragraphs.append(p)
+
+    jsonld = _jsonld_article_texts(html)
+    meta = _meta_description(html)
+
+    parts: list[str] = []
+    if containers:
+        parts.append(containers[0])
+    elif paragraphs:
+        parts.append(" ".join(paragraphs))
+
+    combined = " ".join(parts).strip()
+    if len(combined) < 80:
+        for candidate in jsonld + ([meta] if meta else []):
+            if len(candidate) >= 40 and candidate[:40] not in combined:
+                combined = f"{combined} {candidate}".strip()
+            if len(combined) >= 120:
+                break
+    if len(combined) < 60 and meta:
+        combined = meta
+    if not combined:
+        return ""
+    return _trim_content(combined)
+
+
+def resolve_article_content(article_url: str, cached: dict | None = None) -> dict:
+    entry = dict(cached or {})
+    now = time.time()
+    content = str(entry.get("content") or "")
+    if (
+        content
+        and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
+    ):
+        entry["content"] = content
+        return entry
+    if (
+        entry.get("error")
+        and not content
+        and now - float(entry.get("at") or 0) < CONTENT_ERROR_TTL
+    ):
+        return entry
+
+    if "msn.com" in article_url:
+        entry.update({"content": "", "error": "msn page skipped", "at": now})
+        return entry
+
+    publisher = str(entry.get("publisher") or "")
+    if not publisher:
+        publisher = (
+            decode_google_news_url(article_url)
+            if _google_news_token(article_url)
+            else article_url
+        )
+    if not publisher:
+        entry.update({"content": "", "error": "decode failed", "at": now})
+        return entry
+    if "msn.com" in publisher:
+        entry.update(
+            {"publisher": publisher, "content": "", "error": "msn page skipped", "at": now}
+        )
+        return entry
+
+    fetch_url = publisher
+    if any(ord(ch) > 127 for ch in fetch_url):
+        fetch_url = urllib.parse.quote(fetch_url, safe=":/?&=%#[]@!$&'()*+,;~-._")
+    try:
+        html, final_url = _http_get_document(
+            fetch_url,
+            timeout=8,
+            referer="https://news.google.com/" if _google_news_token(article_url) else None,
+        )
+        text = _extract_article_content(html)
+        if text:
+            entry.update(
+                {
+                    "publisher": final_url,
+                    "content": text,
+                    "error": "",
+                    "at": now,
+                }
+            )
+        else:
+            entry.update(
+                {
+                    "publisher": final_url,
+                    "content": "",
+                    "error": "no content",
+                    "at": now,
+                }
+            )
+    except Exception as exc:
+        entry.update(
+            {"publisher": publisher, "content": "", "error": str(exc)[:160], "at": now}
+        )
+    return entry
+
+
+def enrich_contents(
+    items: list[dict],
+    search_items: list[dict],
+    budget: float = CONTENT_BUDGET_SECONDS,
+    max_workers: int = 6,
+) -> int:
+    """기사 원문에서 5줄 내외 본문 발췌(content)를 붙인다. 캐시 우선."""
+    cache = _load_content_cache()
+    changed = False
+    targets: list[tuple[dict, str]] = []
+    for obj in list(items or []) + list(search_items or []):
+        if not isinstance(obj, dict):
+            continue
+        url = str(obj.get("originalUrl") or obj.get("url") or "").strip()
+        if url.startswith(("http://", "https://")):
+            targets.append((obj, url))
+
+    now = time.time()
+    pending: list[str] = []
+    seen: set[str] = set()
+    for url in {url for _, url in targets}:
+        entry = cache.get(url) or {}
+        content = str(entry.get("content") or "")
+        if content and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL:
+            continue
+        if (
+            entry.get("error")
+            and not content
+            and now - float(entry.get("at") or 0) < CONTENT_ERROR_TTL
+        ):
+            continue
+        if "msn.com" in url:
+            cache[url] = {
+                "content": "",
+                "error": "msn page skipped",
+                "at": now,
+            }
+            changed = True
+            continue
+        if url not in seen:
+            seen.add(url)
+            pending.append(url)
+
+    if pending:
+        deadline = time.time() + max(1.0, float(budget))
+        executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
+        futures = {
+            executor.submit(resolve_article_content, url, cache.get(url) or {}): url
+            for url in pending
+        }
+        try:
+            for future in as_completed(
+                futures, timeout=max(0.1, deadline - time.time())
+            ):
+                url = futures[future]
+                try:
+                    cache[url] = future.result()
+                except Exception as exc:
+                    cache[url] = {
+                        "content": "",
+                        "error": str(exc)[:160],
+                        "at": time.time(),
+                    }
+                changed = True
+        except FutureTimeoutError:
+            pass
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    if changed:
+        _save_content_cache(cache)
+
+    count = 0
+    for obj, url in targets:
+        entry = cache.get(url) or {}
+        content = _trim_content(str(entry.get("content") or ""))
+        summary = clean(str(obj.get("summary") or ""))
+        if content and summary and len(content) < 130 and summary[:25] not in content:
+            content = _trim_content(f"{summary} {content}")
+        if content:
+            obj["content"] = content
+            count += 1
+        elif summary:
+            obj["content"] = _trim_content(summary)
+            count += 1
+        else:
+            obj.pop("content", None)
+    return count
 
 
 def clean_title(text: str) -> str:
@@ -1582,6 +2028,13 @@ def build_data(debug: bool = False) -> dict:
         errors.append(f"images: {exc}")
         image_count = 0
 
+    # 기사 원문에서 5줄 내외 본문 발췌(content)를 붙인다.
+    try:
+        content_count = enrich_contents(items, search_combined.get("items", []))
+    except Exception as exc:
+        errors.append(f"contents: {exc}")
+        content_count = 0
+
     total_docs = len(docs) + sum(len(i["news"]) for i in issues)
     search_total = (
         len(search.get("items", []))
@@ -1606,6 +2059,7 @@ def build_data(debug: bool = False) -> dict:
             "matched": len(details),
             "search": search_total,
             "images": image_count,
+            "contents": content_count,
         },
         "sourceStatus": status,
         "errors": errors,

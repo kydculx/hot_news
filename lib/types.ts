@@ -17,6 +17,7 @@ export interface Item {
   urlSource?: string;
   originalUrl?: string;
   summary?: string;
+  content?: string;
   state?: string;
   delta?: number;
   traffic?: string;

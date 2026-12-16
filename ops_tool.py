@@ -1014,6 +1014,7 @@ class OpsToolApp:
                         f"교차 매칭 {stats.get('matched', '-')}",
                         f"검색 신호 {stats.get('search', '-')}",
                         f"이미지 {stats.get('images', '-')}",
+                        f"본문 {stats.get('contents', '-')}",
                     ]
                 )
             )
