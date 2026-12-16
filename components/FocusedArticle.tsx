@@ -29,6 +29,7 @@ export default function FocusedArticle({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const closingRef = useRef(false);
 
   const title = item.title || item.keyword;
   const body = item.content || item.summary;
@@ -39,6 +40,61 @@ export default function FocusedArticle({
   const pillLabel = isSearch
     ? "검색순위"
     : item.categoryLabel || "핫뉴스";
+
+  const requestClose = () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    const card = cardRef.current;
+    const backdrop = backdropRef.current;
+    backdrop?.getAnimations().forEach((animation) => animation.cancel());
+    card?.getAnimations().forEach((animation) => animation.cancel());
+    if (backdrop) {
+      backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 320,
+        easing: "ease-in",
+        fill: "forwards",
+      });
+    }
+    if (!card) {
+      onClose();
+      return;
+    }
+    let keyframes: Keyframe[];
+    if (origin) {
+      const target = card.getBoundingClientRect();
+      const dx =
+        origin.left + origin.width / 2 - (target.left + target.width / 2);
+      const dy =
+        origin.top + origin.height / 2 - (target.top + target.height / 2);
+      const sx = Math.max(0.04, origin.width / Math.max(1, target.width));
+      const sy = Math.max(0.04, origin.height / Math.max(1, target.height));
+      keyframes = [
+        {
+          transform: "translate(0px, 0px) scale(1, 1)",
+          borderRadius: "16px",
+          opacity: 1,
+        },
+        {
+          transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+          borderRadius: "0px",
+          opacity: 0.7,
+        },
+      ];
+    } else {
+      keyframes = [
+        { transform: "scale(1)", opacity: 1 },
+        { transform: "scale(0.9)", opacity: 0 },
+      ];
+    }
+    const animation = card.animate(keyframes, {
+      duration: 360,
+      easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+      fill: "forwards",
+    });
+    animation.finished
+      .catch(() => undefined)
+      .finally(() => onClose());
+  };
 
   useEffect(() => {
     const card = cardRef.current;
@@ -87,7 +143,7 @@ export default function FocusedArticle({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        requestClose();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -104,7 +160,7 @@ export default function FocusedArticle({
       <div
         ref={backdropRef}
         className="fixed inset-0 z-40 bg-[#04070d]/75 backdrop-blur-[3px]"
-        onClick={onClose}
+        onClick={requestClose}
         aria-hidden="true"
       />
       <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-2">
@@ -138,7 +194,7 @@ export default function FocusedArticle({
             <button
               ref={closeRef}
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="닫기"
               title="닫기 (Esc)"
               className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
