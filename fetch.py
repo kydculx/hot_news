@@ -1353,8 +1353,8 @@ _search_article_cache: dict[str, dict | None] = {}
 _title_article_cache: dict[str, dict | None] = {}
 
 
-def _fetch_article_from_naver(keyword: str) -> dict | None:
-    """네이버 뉴스 검색 결과에서 실제 기사 링크/제목을 찾는다."""
+def _fetch_articles_from_naver(keyword: str, limit: int = 1) -> list[dict]:
+    """네이버 뉴스 검색 결과에서 실제 기사 링크/제목 후보를 찾는다."""
     try:
         page = http_get(
             NAVER_NEWS_SEARCH_URL.format(query=urllib.parse.quote(keyword)),
@@ -1362,8 +1362,9 @@ def _fetch_article_from_naver(keyword: str) -> dict | None:
             timeout=8,
         )
     except Exception:
-        return None
+        return []
     seen: set[str] = set()
+    out: list[dict] = []
     for m in re.finditer(
         r'<a[^>]+href="(https://n\.news\.naver\.com/(?:mnews/)?article/[^"]+)"[^>]*>(.*?)</a>',
         page,
@@ -1378,8 +1379,69 @@ def _fetch_article_from_naver(keyword: str) -> dict | None:
         if len(title) < 4:
             continue
         seen.add(url)
-        return {"title": title[:160], "url": url, "urlSource": "naver"}
-    return None
+        out.append({"title": title[:160], "url": url, "urlSource": "naver"})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _fetch_article_from_naver(keyword: str) -> dict | None:
+    hits = _fetch_articles_from_naver(keyword, limit=1)
+    return hits[0] if hits else None
+
+
+def enrich_missing_images_via_naver(
+    items: list[dict], search_items: list[dict], budget: float = 15
+) -> int:
+    """이미지가 없는 항목은 네이버 뉴스 검색으로 기사를 찾아 대표 이미지를 연결."""
+    cache = _load_image_cache()
+    changed = False
+    targets = [
+        it
+        for it in list(items or []) + list(search_items or [])
+        if not str(it.get("image") or "").startswith(("http://", "https://"))
+    ]
+    deadline = time.time() + max(1.0, float(budget))
+    for item in targets:
+        if time.time() > deadline:
+            break
+        keyword = clean(str(item.get("keyword") or item.get("title") or ""))
+        if not keyword:
+            continue
+        candidates = _fetch_articles_from_naver(keyword, limit=3)
+        if not candidates:
+            google_hit = fetch_article_for_keyword(keyword)
+            if google_hit:
+                candidates = [google_hit]
+        for cand in candidates:
+            url = str(cand.get("url") or "")
+            if not url or _is_blocked_url(url):
+                continue
+            entry = resolve_article_image(url, cache.get(url) or {})
+            cache[url] = entry
+            changed = True
+            image = str(entry.get("image") or "")
+            if image.startswith(("http://", "https://")):
+                item["image"] = image
+                if not item.get("imageProvider"):
+                    item["imageProvider"] = "네이버 뉴스 검색"
+                if not item.get("url") and not item.get("originalUrl"):
+                    item["url"] = url
+                    item["urlSource"] = str(cand.get("urlSource") or "naver")
+                if not item.get("originalUrl"):
+                    publisher = str(entry.get("publisher") or "")
+                    if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
+                        item["originalUrl"] = publisher
+                break
+            if time.time() > deadline:
+                break
+    if changed:
+        _save_image_cache(cache)
+    return sum(
+        1
+        for it in list(items or []) + list(search_items or [])
+        if str(it.get("image") or "").startswith(("http://", "https://"))
+    )
 
 
 def fetch_article_for_keyword(keyword: str) -> dict | None:
@@ -2266,6 +2328,12 @@ def build_data(debug: bool = False) -> dict:
             content_count += enrich_contents([], missing_search, budget=12)
         except Exception as exc:
             errors.append(f"search fallback: {exc}")
+
+    # 이미지가 없는 항목은 네이버 뉴스 검색으로 기사를 찾아 대표 이미지 연결
+    try:
+        image_count = enrich_missing_images_via_naver(items, sc_items)
+    except Exception as exc:
+        errors.append(f"naver image fallback: {exc}")
 
     total_docs = len(docs) + sum(len(i["news"]) for i in issues)
     search_total = (
