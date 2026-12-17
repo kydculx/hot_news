@@ -261,39 +261,58 @@ body.folding .tile.touch-hover .tile-photo {
   transition: none !important;
 }
 
-/* 랜덤 타일 shimmer */
+/* 랜덤 타일 shimmer: 유리 반사처럼 넓은 광택 + 얇은 하이라이트가 지나간다 */
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
-  inset: -20%;
-  z-index: 3;
+  inset: -35% -55%;
+  z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    112deg,
-    transparent 38%,
-    rgba(255, 255, 255, 0.05) 46%,
-    rgba(255, 255, 255, 0.24) 50%,
-    rgba(255, 255, 255, 0.05) 54%,
-    transparent 62%
-  );
-  transform: translateX(-75%);
-  animation: tileShimmer 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  background:
+    linear-gradient(
+      112deg,
+      transparent 30%,
+      rgba(125, 211, 252, 0.04) 38%,
+      rgba(255, 255, 255, 0.07) 43%,
+      rgba(255, 255, 255, 0.16) 46%,
+      rgba(255, 255, 255, 0.5) 50%,
+      rgba(255, 255, 255, 0.16) 54%,
+      rgba(255, 255, 255, 0.07) 57%,
+      rgba(125, 211, 252, 0.04) 62%,
+      transparent 70%
+    ),
+    linear-gradient(
+      112deg,
+      transparent 33%,
+      rgba(255, 255, 255, 0.06) 35.5%,
+      rgba(255, 255, 255, 0.2) 36.5%,
+      rgba(255, 255, 255, 0.04) 37.5%,
+      transparent 40%
+    );
+  transform: translateX(-82%);
+  opacity: 0;
+  animation: tileShimmer var(--shimmer-duration, 1.6s)
+    cubic-bezier(0.22, 0.61, 0.36, 1) var(--shimmer-delay, 0ms) forwards;
+  mix-blend-mode: screen;
   will-change: transform, opacity;
 }
 
 @keyframes tileShimmer {
   0% {
-    transform: translateX(-75%);
+    transform: translateX(-82%);
     opacity: 0;
   }
-  15% {
+  14% {
+    opacity: 0.55;
+  }
+  28% {
     opacity: 1;
   }
-  85% {
+  72% {
     opacity: 1;
   }
   100% {
-    transform: translateX(75%);
+    transform: translateX(82%);
     opacity: 0;
   }
 }

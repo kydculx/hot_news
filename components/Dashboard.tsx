@@ -69,6 +69,11 @@ interface FoldCover {
   settling: boolean;
 }
 
+interface ShimmerSpec {
+  delay: number;
+  duration: number;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -122,7 +127,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const sizeRef = useRef({ w: 0, h: 0 });
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
-  const [shimmerKeys, setShimmerKeys] = useState<Set<string>>(() => new Set());
+  const [shimmerTiles, setShimmerTiles] = useState<Map<string, ShimmerSpec>>(
+    () => new Map()
+  );
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
   const [fxNew, setFxNew] = useState<Set<string>>(() => new Set());
   const [fxReveal, setFxReveal] = useState<Set<string>>(() => new Set());
@@ -194,18 +201,23 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     let clearTimer: number | null = null;
 
     const schedule = () => {
-      const delay = 1800 + Math.random() * 3000;
+      const delay = 2400 + Math.random() * 3200;
       nextTimer = window.setTimeout(() => {
         if (stopped) return;
+        if (clearTimer !== null) {
+          window.clearTimeout(clearTimer);
+          clearTimer = null;
+        }
         const available = Array.from(
           document.querySelectorAll<HTMLElement>(".tile")
         )
           .map((tile) => tile.dataset.k || "")
           .filter(Boolean);
         if (available.length) {
+          const roll = Math.random();
           const count = Math.min(
             available.length,
-            Math.random() < 0.55 ? 1 : Math.random() < 0.8 ? 2 : 3
+            roll < 0.62 ? 1 : roll < 0.9 ? 2 : 3
           );
           const chosen: string[] = [];
           while (chosen.length < count) {
@@ -213,10 +225,20 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               available[Math.floor(Math.random() * available.length)];
             if (pick && !chosen.includes(pick)) chosen.push(pick);
           }
-          setShimmerKeys(new Set(chosen));
+          const specs = new Map<string, ShimmerSpec>();
+          let maxLife = 0;
+          chosen.forEach((key, index) => {
+            const spec: ShimmerSpec = {
+              delay: count > 1 ? index * 90 + Math.round(Math.random() * 90) : 0,
+              duration: Math.round(1400 + Math.random() * 450),
+            };
+            specs.set(key, spec);
+            maxLife = Math.max(maxLife, spec.delay + spec.duration + 120);
+          });
+          setShimmerTiles(specs);
           clearTimer = window.setTimeout(() => {
-            if (!stopped) setShimmerKeys(new Set());
-          }, 1400);
+            if (!stopped) setShimmerTiles(new Map());
+          }, maxLife);
         }
         schedule();
       }, delay);
@@ -713,6 +735,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   : selectedKeyword === item.keyword;
                 const dir = movementDir(item);
                 const locked = lockedKeys.has(item.keyword);
+                const shimmer = shimmerTiles.get(item.keyword);
                 const style = {
                   left: rect.x,
                   top: rect.y,
@@ -721,6 +744,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   "--hsx": ((tw + 12) / tw).toFixed(4),
                   "--hsy": ((th + 12) / th).toFixed(4),
                   "--heat": heatValue(item),
+                  ...(shimmer
+                    ? {
+                        "--shimmer-delay": `${shimmer.delay}ms`,
+                        "--shimmer-duration": `${shimmer.duration}ms`,
+                      }
+                    : null),
                   ...(locked ? { transition: "none" } : null),
                 } as CSSProperties;
                 const classes = [
@@ -731,7 +760,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   fxNew.has(item.keyword) ? "tile-new" : "",
                   fxReveal.has(item.keyword) ? "page-reveal" : "",
                   fxGlow.has(item.keyword) ? "tile-text-glow" : "",
-                  shimmerKeys.has(item.keyword) ? "tile-shimmer" : "",
+                  shimmer ? "tile-shimmer" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");
