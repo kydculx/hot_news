@@ -321,8 +321,8 @@ body.folding .tile.touch-hover .tile-photo {
 .article-content mark {
   padding: 0 0.15em;
   border-radius: 2px;
-  background: rgba(250, 204, 21, 0.32);
-  color: #fef9c3;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
 }
 
 .article-content s,
