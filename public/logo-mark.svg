@@ -1,40 +1,50 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="쉬운뉴스 로고">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1a2b42" />
-      <stop offset="1" stop-color="#080f1a" />
+      <stop offset="0" stop-color="#16263c" />
+      <stop offset="0.55" stop-color="#0c1523" />
+      <stop offset="1" stop-color="#070c14" />
     </linearGradient>
-    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fbfdff" />
-      <stop offset="1" stop-color="#dbe8f6" />
+    <radialGradient id="glow" cx="0.18" cy="0.05" r="0.85">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.16" />
+      <stop offset="0.55" stop-color="#38bdf8" stop-opacity="0.03" />
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="pageLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfaf6" />
+      <stop offset="1" stop-color="#e8edf3" />
     </linearGradient>
-    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffb56b" />
-      <stop offset="1" stop-color="#ff5f3d" />
+    <linearGradient id="pageRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#dce9f7" />
     </linearGradient>
-    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="22" />
-    </filter>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000000" flood-opacity="0.35" />
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="0.32" />
     </filter>
   </defs>
 
   <rect width="512" height="512" rx="118" fill="url(#bg)" />
-  <rect x="14" y="14" width="484" height="484" rx="104" fill="none" stroke="#2b3f59" stroke-width="8" />
+  <rect width="512" height="512" rx="118" fill="url(#glow)" />
+  <rect x="12" y="12" width="488" height="488" rx="108" fill="none" stroke="#2b3e58" stroke-width="6" opacity="0.85" />
 
-  <!-- warm live accent glow -->
-  <circle cx="402" cy="118" r="52" fill="#ff6b3d" opacity="0.35" filter="url(#glow)" />
-  <circle cx="402" cy="118" r="38" fill="url(#dot)" />
-  <circle cx="389" cy="105" r="11" fill="#ffe1c6" opacity="0.7" />
+  <!-- small clarity spark -->
+  <path d="M402 82L411 108L437 117L411 126L402 152L393 126L367 117L393 108Z" fill="#7dd3fc" opacity="0.95" />
 
-  <!-- speech bubble = easy news -->
-  <g filter="url(#shadow)">
-    <path d="M116 124h280c37 0 66 29 66 66v116c0 37-29 66-66 66H258l-74 62c-13 11-30 1-30-15v-47h-38c-37 0-66-29-66-66V190c0-37 29-66 66-66z" fill="url(#bubble)" />
+  <!-- open book = easy news -->
+  <g filter="url(#softShadow)">
+    <path d="M92 168C154 136 218 132 248 152C252 155 254 160 254 166V392C216 372 164 370 108 386C98 389 92 382 92 372Z" fill="url(#pageLeft)" />
+    <path d="M420 168C358 136 294 132 264 152C260 155 258 160 258 166V392C296 372 348 370 404 386C414 389 420 382 420 372Z" fill="url(#pageRight)" />
   </g>
 
-  <!-- readable lines with one sky-blue highlight -->
-  <rect x="150" y="184" width="212" height="28" rx="14" fill="#0e2136" />
-  <rect x="150" y="242" width="154" height="28" rx="14" fill="#0ea5e9" />
-  <rect x="150" y="300" width="188" height="28" rx="14" fill="#0e2136" />
+  <!-- spine -->
+  <path d="M256 158V392" stroke="#0b1320" stroke-width="10" stroke-linecap="round" opacity="0.92" />
+
+  <!-- reading lines -->
+  <rect x="134" y="216" width="78" height="15" rx="7.5" fill="#16283e" opacity="0.24" />
+  <rect x="134" y="252" width="58" height="15" rx="7.5" fill="#16283e" opacity="0.17" />
+  <rect x="292" y="216" width="84" height="15" rx="7.5" fill="#16283e" opacity="0.24" />
+  <rect x="292" y="252" width="64" height="15" rx="7.5" fill="#16283e" opacity="0.17" />
+  <!-- sky highlight line -->
+  <rect x="292" y="296" width="70" height="18" rx="9" fill="#0ea5e9" />
+  <rect x="134" y="296" width="48" height="18" rx="9" fill="#7dd3fc" opacity="0.55" />
 </svg>
