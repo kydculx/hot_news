@@ -455,6 +455,14 @@ body.folding .tile.touch-hover .tile-photo img {
   transition: opacity 0.12s linear;
 }
 
+/* 아직 순서를 기다리는 타일은 이전 화면을 정지 상태로 덮고 있다 */
+.page-turn.waiting .sheet-fixed,
+.page-turn.waiting .sheet-free,
+.page-turn.waiting .free-front,
+.page-turn.waiting .free-back {
+  animation: none !important;
+}
+
 .turn-scene {
   position: absolute;
   inset: 0;

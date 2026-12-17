@@ -67,6 +67,7 @@ interface FoldCover {
   oldItem: Item;
   newItem?: Item;
   settling: boolean;
+  waiting: boolean;
 }
 
 interface ShimmerSpec {
@@ -344,6 +345,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           oldItem,
           newItem: nextItem,
           settling: false,
+          waiting: true,
         });
         locked.add(key);
         reveal.add(key);
@@ -371,6 +373,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             oldItem,
             newItem: pair.item,
             settling: false,
+            waiting: true,
           });
           locked.add(pair.key);
           paired.add(pair.key);
@@ -382,6 +385,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             rect: oldRect,
             oldItem,
             settling: false,
+            waiting: true,
           });
         }
       }
@@ -424,25 +428,40 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       Number(next.foldDurationMs) ||
         DEFAULT_SETTINGS.foldDurationSec * 1000
     );
-    await sleep(foldDurationMs);
-    const freeEls =
-      mapRef.current?.querySelectorAll<HTMLElement>(".page-turn .sheet-free");
-    if (freeEls && freeEls.length) {
-      const anims = Array.from(freeEls).flatMap((el) =>
-        typeof el.getAnimations === "function" ? el.getAnimations() : []
+    // 한 번에 모두 접지 않고, 대기 중인 타일 위에 이전 화면을 덮어둔 채
+    // 한 타일씩 순서대로 접힘 애니메이션을 실행한다.
+    for (const cover of baseCovers) {
+      if (foldRunRef.current !== runId) return;
+      setCovers((prevCovers) =>
+        prevCovers.map((item) =>
+          item.id === cover.id
+            ? { ...item, waiting: false, settling: false }
+            : item
+        )
       );
-      await Promise.all(
-        anims.map((animation) => animation.finished.catch(() => undefined))
+      await sleep(foldDurationMs);
+      const activeFree = mapRef.current?.querySelector<HTMLElement>(
+        ".page-turn:not(.waiting):not(.settling) .sheet-free"
       );
+      if (activeFree && typeof activeFree.getAnimations === "function") {
+        const anims = activeFree.getAnimations();
+        await Promise.all(
+          anims.map((animation) => animation.finished.catch(() => undefined))
+        );
+      }
+      if (foldRunRef.current !== runId) return;
+      setCovers((prevCovers) =>
+        prevCovers.map((item) =>
+          item.id === cover.id ? { ...item, settling: true } : item
+        )
+      );
+      await sleep(170);
+      if (foldRunRef.current !== runId) return;
+      setCovers((prevCovers) =>
+        prevCovers.filter((item) => item.id !== cover.id)
+      );
+      await sleep(70);
     }
-    if (foldRunRef.current !== runId) return;
-
-    setCovers((prevCovers) =>
-      prevCovers.map((cover) =>
-        cover.mode === activeMode ? { ...cover, settling: true } : cover
-      )
-    );
-    await sleep(170);
     if (foldRunRef.current !== runId) return;
 
     setCovers([]);
@@ -807,6 +826,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 newItem={cover.newItem}
                 rect={cover.rect}
                 settling={cover.settling}
+                waiting={cover.waiting}
               />
             ))}
         </div>

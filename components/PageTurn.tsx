@@ -11,6 +11,7 @@ interface PageTurnProps {
   newItem?: Item;
   rect: Rect;
   settling?: boolean;
+  waiting?: boolean;
 }
 
 export default function PageTurn({
@@ -18,6 +19,7 @@ export default function PageTurn({
   newItem,
   rect,
   settling,
+  waiting,
 }: PageTurnProps) {
   const hfold = rect.w >= rect.h;
   const backBg = newItem ? tileBackground(newItem) : tileBackground(oldItem);
@@ -44,7 +46,7 @@ export default function PageTurn({
 
   return (
     <div
-      className={`page-turn ${hfold ? "hfold" : "vfold"}${settling ? " settling" : ""}`}
+      className={`page-turn ${hfold ? "hfold" : "vfold"}${settling ? " settling" : ""}${waiting ? " waiting" : ""}`}
       style={rootStyle}
       aria-hidden="true"
     >
