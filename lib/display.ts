@@ -37,30 +37,15 @@ export function searchLinks(keyword: string): LinkItem[] {
 }
 
 export function articleLinkItems(item: Item): LinkItem[] {
-  const out: LinkItem[] = [];
-  const seen = new Set<string>();
   const primaryHref = (item.originalUrl || item.url || "").trim();
-
-  if (primaryHref) {
-    seen.add(primaryHref);
-    out.push({
+  if (!primaryHref) return [];
+  return [
+    {
       href: primaryHref,
-      label: `${item.originalUrl ? "원문" : sourceLabel(item.urlSource)} 기사 열기 ↗`,
+      label: "원문 기사 열기 ↗",
       primary: true,
-    });
-  }
-
-  for (const related of item.related ?? []) {
-    const href = (related.originalUrl || related.url || "").trim();
-    if (!href || seen.has(href) || out.length >= 3) continue;
-    seen.add(href);
-    out.push({
-      href,
-      label: sourceLabel(related.source),
-    });
-  }
-
-  return out.length ? out : searchLinks(item.keyword);
+    },
+  ];
 }
 
 export function movementDir(item: Item): MoveDir {

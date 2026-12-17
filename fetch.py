@@ -1570,6 +1570,45 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
     return "<br><br>".join(result)
 
 
+def _split_summary_sentences(text: str) -> list[str]:
+    """따옴표 안의 느낌표/마침표는 문장 경계로 자르지 않고 문장을 분리한다."""
+    sentences: list[str] = []
+    buffer: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char in "\"'":
+            if quote == char:
+                quote = None
+            elif quote is None:
+                quote = char
+            buffer.append(char)
+        elif char in "“‘":
+            if quote is None:
+                quote = char
+            buffer.append(char)
+        elif char in "”’":
+            if quote in ("“", "‘"):
+                quote = None
+            buffer.append(char)
+        else:
+            buffer.append(char)
+            if quote is None and char in ".!?":
+                if index + 1 >= len(text) or text[index + 1].isspace():
+                    sentence = "".join(buffer).strip()
+                    if sentence:
+                        sentences.append(sentence)
+                    buffer = []
+                    while index + 1 < len(text) and text[index + 1].isspace():
+                        index += 1
+        index += 1
+    leftover = "".join(buffer).strip()
+    if leftover:
+        sentences.append(leftover)
+    return sentences
+
+
 def _format_summary_paragraphs(summary: str) -> str:
     """첫 도입 문장을 별도 문단으로 두고, 본문은 2문장 내외의 짧은 문단으로 나눈다."""
     value = str(summary or "")
@@ -1577,16 +1616,13 @@ def _format_summary_paragraphs(summary: str) -> str:
     value = re.sub(r"\s+", " ", value).strip()
     if not value:
         return ""
-    sentences = [
-        part.strip()
-        for part in re.split(r"(?<=[.!?])\s+", value)
-        if part.strip()
-    ]
+    sentences = _split_summary_sentences(value)
     if len(sentences) <= 2:
         return value
     intro = ""
     body = sentences
-    if re.match(r"^(?:이|이번)\s*기사는\b", sentences[0]):
+    first_plain = re.sub(r"<[^>]+>", "", sentences[0]).strip()
+    if re.match(r"^(?:이|이번)\s*기사는\b", first_plain):
         intro = sentences[0]
         body = sentences[1:]
     if not body:
