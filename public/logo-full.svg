@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 240" role="img" aria-label="쉬운뉴스">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a2b42" />
+      <stop offset="1" stop-color="#080f1a" />
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfdff" />
+      <stop offset="1" stop-color="#dbe8f6" />
+    </linearGradient>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb56b" />
+      <stop offset="1" stop-color="#ff5f3d" />
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(16 24) scale(0.375)">
+    <rect width="512" height="512" rx="118" fill="url(#bg)" />
+    <rect x="14" y="14" width="484" height="484" rx="104" fill="none" stroke="#2b3f59" stroke-width="8" />
+    <circle cx="402" cy="118" r="38" fill="url(#dot)" />
+    <circle cx="389" cy="105" r="11" fill="#ffe1c6" opacity="0.7" />
+    <path d="M116 124h280c37 0 66 29 66 66v116c0 37-29 66-66 66H258l-74 62c-13 11-30 1-30-15v-47h-38c-37 0-66-29-66-66V190c0-37 29-66 66-66z" fill="url(#bubble)" />
+    <rect x="150" y="184" width="212" height="28" rx="14" fill="#0e2136" />
+    <rect x="150" y="242" width="154" height="28" rx="14" fill="#0ea5e9" />
+    <rect x="150" y="300" width="188" height="28" rx="14" fill="#0e2136" />
+  </g>
+
+  <text x="230" y="143" fill="#f5f3ef" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif" font-size="104" font-weight="800" letter-spacing="-3">쉬운뉴스</text>
+  <text x="234" y="190" fill="#7dd3fc" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif" font-size="28" font-weight="600" letter-spacing="1">EASY NEWS, CLEARLY</text>
+</svg>

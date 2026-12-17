@@ -639,6 +639,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
+            <img
+              src="/logo-mark.svg"
+              alt=""
+              width={30}
+              height={30}
+              draggable={false}
+              className="h-[30px] w-[30px] shrink-0 max-[860px]:h-[25px] max-[860px]:w-[25px]"
+            />
             <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
               {SITE_NAME}
             </h1>
