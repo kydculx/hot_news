@@ -1293,12 +1293,13 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
         "- 요약은 기사를 처음 접하는 사람에게 옆에서 차분히 설명해주듯이 자연스러운 말투로 작성해라.\n"
         "- '~습니다', '~입니다' 같은 딱딱한 보도문 말투를 반복하지 말고, '~해요', '~예요', '~는데요'처럼 옆 사람에게 이야기하듯 부드러운 존댓말을 사용해라.\n"
-        "- 첫 문장은 '이 기사는 ~에 대한 내용이에요' 또는 '~에 관한 기사예요'처럼 무엇에 관한 기사인지 설명하듯 시작해라.\n"
+        "- 첫 문장은 '이 기사는 ~에 대한 내용이에요'처럼 무엇에 관한 기사인지 설명하는 한 문장으로 쓰고, 그 문장만 첫 문단으로 분리한 뒤 <br><br>로 빈 줄을 넣어라.\n"
+        "- 첫 문단 다음부터 기사 본문 설명을 시작해라. 나머지 설명 문단은 2문장 내외로 짧게 나누고, 문단이 바뀔 때마다 <br><br>로 빈 줄을 넣어라.\n"
         "- 문장을 '~다. ~다.'처럼 짧고 딱딱하게 마구 끊지 말고, '그런데', '이 때문에', '여기서', '즉', '결국' 같은 연결 표현을 자연스럽게 사용해 문장이 매끄럽게 이어지도록 해라.\n"
         "- 뉴스 보도문처럼 사실만 나열하지 말고, 왜 중요한 일인지 어떤 의미인지 옆 사람에게 알려주듯 풀어서 설명해라.\n"
         "- 어려운 용어가 나오면 '쉽게 말하면 ~예요'처럼 쉬운 말로 바꿔서 설명해라.\n"
         "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
-        "- 문단은 4~5개로 나누고, 각 문단은 2문장 내외로 짧게 구성해라. 문단이 바뀔 때마다 <br><br>를 넣어 빈 줄로 구분해라. 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
+        "- 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
         "- 요약에서 핵심 키워드나 중요한 구절을 각 문단마다 최소 1개 이상, 전체 4~6개를 <mark> 태그로 감싸서 강조해라.\n"
         "- 강조가 앞부분에만 몰리지 않도록 시작·중간·끝 문단에 고르게 배치해라.\n"
         "- 요약 HTML 태그는 <mark>, <br>만 사용할 수 있다. <p>, <strong> 태그는 쓰지 마라.\n"
@@ -1570,7 +1571,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
 
 
 def _format_summary_paragraphs(summary: str) -> str:
-    """한 덩어리로 나온 요약을 2문장 내외의 짧은 문단 4~5개로 정리한다."""
+    """첫 도입 문장을 별도 문단으로 두고, 본문은 2문장 내외의 짧은 문단으로 나눈다."""
     value = str(summary or "")
     value = re.sub(r"(?:<br\s*/?>\s*)+", " ", value, flags=re.I)
     value = re.sub(r"\s+", " ", value).strip()
@@ -1583,12 +1584,18 @@ def _format_summary_paragraphs(summary: str) -> str:
     ]
     if len(sentences) <= 2:
         return value
-    paragraph_count = min(5, max(2, math.ceil(len(sentences) / 2)))
-    per_paragraph = math.ceil(len(sentences) / paragraph_count)
-    paragraphs = [
-        " ".join(sentences[index : index + per_paragraph])
-        for index in range(0, len(sentences), per_paragraph)
+    intro = ""
+    body = sentences
+    if re.match(r"^(?:이|이번)\s*기사는\b", sentences[0]):
+        intro = sentences[0]
+        body = sentences[1:]
+    if not body:
+        return intro
+    groups = [
+        " ".join(body[index : index + 2])
+        for index in range(0, len(body), 2)
     ]
+    paragraphs = ([intro] if intro else []) + groups
     return "<br><br>".join(paragraphs)
 
 
