@@ -565,11 +565,23 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
-      <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
+      <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
-            {SITE_NAME}
-          </h1>
+          <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
+            <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
+              {SITE_NAME}
+            </h1>
+            <span
+              aria-label={`LIVE 업데이트 ${when}`}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:px-1.5 max-[860px]:py-[2px] max-[860px]:text-[10px]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.65)]"
+              />
+              <span>{when}</span>
+            </span>
+          </div>
 
           <button
             type="button"
@@ -603,11 +615,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               </span>
             </span>
           </button>
-        </div>
-
-        <div className="mt-[3px] text-[11px] tabular-nums text-[#8b99ab]">
-          <span className="text-[#34d399]">● LIVE</span>{" "}
-          <span>업데이트 {when}</span>
         </div>
       </header>
 
