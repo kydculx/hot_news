@@ -43,7 +43,7 @@ CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 5
+SUMMARY_CACHE_VERSION = 6
 SUMMARY_MAX_CHARS = 1400
 SUMMARY_BUDGET_SECONDS = 180
 SUMMARY_MAX_WORKERS = 3
@@ -1291,13 +1291,16 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
         "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
         "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
-        "- 요약은 기사를 잘 아는 사람이 옆 사람에게 차분히 설명해주듯이 자연스러운 존댓말 설명체로 작성해라.\n"
-        "- 딱딱한 보도문이나 보고서 말투보다 대화하듯 쉽게 풀어서 설명해라.\n"
-        "- 기사 내용을 어려운 용어 없이 누구나 이해할 수 있게 설명해라.\n"
+        "- 요약은 기사를 처음 접하는 사람에게 옆에서 차분히 설명해주듯이 자연스러운 말투로 작성해라.\n"
+        "- '~습니다', '~입니다' 같은 딱딱한 보도문 말투를 반복하지 말고, '~해요', '~예요', '~는데요'처럼 옆 사람에게 이야기하듯 부드러운 존댓말을 사용해라.\n"
+        "- 첫 문장은 '이 기사는 ~에 대한 내용이에요' 또는 '~에 관한 기사예요'처럼 무엇에 관한 기사인지 설명하듯 시작해라.\n"
+        "- 문장을 '~다. ~다.'처럼 짧고 딱딱하게 마구 끊지 말고, '그런데', '이 때문에', '여기서', '즉', '결국' 같은 연결 표현을 자연스럽게 사용해 문장이 매끄럽게 이어지도록 해라.\n"
+        "- 뉴스 보도문처럼 사실만 나열하지 말고, 왜 중요한 일인지 어떤 의미인지 옆 사람에게 알려주듯 풀어서 설명해라.\n"
+        "- 어려운 용어가 나오면 '쉽게 말하면 ~예요'처럼 쉬운 말로 바꿔서 설명해라.\n"
         "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
-        "- 한 문장이 끝날 때마다 <br> 태그로 줄바꿈해서 한 줄에 한 문장씩 읽기 쉽게 정리해라.\n"
-        "- 문단이 바뀌는 곳에는 <br><br>를 넣어 빈 줄로 구분하고, 전체적으로 2~3개의 문단으로 나눠라.\n"
-        "- 요약에서 핵심 키워드나 중요한 구절 2~4개를 반드시 <mark> 태그로 감싸서 강조해라. <mark> 태그는 최소 2개 이상 넣어라.\n"
+        "- 문단은 2~3개로 나누고, 문단 사이에는 <br><br>를 넣어 빈 줄로 구분해라. 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
+        "- 요약에서 핵심 키워드나 중요한 구절을 각 문단마다 최소 1개 이상, 전체 4~6개를 <mark> 태그로 감싸서 강조해라.\n"
+        "- 강조가 앞부분에만 몰리지 않도록 시작·중간·끝 문단에 고르게 배치해라.\n"
         "- 요약 HTML 태그는 <mark>, <br>만 사용할 수 있다. <p>, <strong> 태그는 쓰지 마라.\n"
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
@@ -1322,10 +1325,14 @@ def _call_opencode_generate(
 ) -> str:
     _load_local_env()
     binary = os.environ.get("OPENCODE_BIN") or shutil.which("opencode") or "opencode"
+    model_ref: dict[str, str] = {"providerID": provider, "id": model_id}
+    variant = os.environ.get("OPENCODE_SUMMARY_VARIANT", "low").strip()
+    if variant:
+        model_ref["variant"] = variant
     payload = json.dumps(
         {
             "prompt": prompt,
-            "model": {"providerID": provider, "id": model_id},
+            "model": model_ref,
         },
         ensure_ascii=False,
     )
@@ -1417,6 +1424,10 @@ _HIGHLIGHT_STOPWORDS = {
     "이번", "지난", "현재", "정부", "국민", "기자", "사진", "영상", "뉴스",
     "기사", "내용", "발표", "결정", "상황", "가능", "예정", "최근", "모두",
     "다시", "이후", "앞서", "대해", "위해", "통해", "에서", "으로", "라고",
+    "있어요", "있습니다", "했습니다", "합니다", "했어요", "입니다", "이에요",
+    "예요", "경우", "생각", "설명", "지적", "강조", "밝혔", "전했", "덧붙였",
+    "가능성", "문제", "사실", "의미", "부분", "정도", "때문에", "그런데",
+    "결국", "특히", "또한", "한편", "이런", "그런", "어떤", "모든", "많은",
 }
 
 
@@ -1437,74 +1448,148 @@ def _highlight_terms(keyword: str, title: str) -> list[str]:
     return [term for term in terms if len(term) <= 14][:10]
 
 
-def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """요약에 <mark> 강조가 없으면 키워드/제목 핵심어로 자동 강조를 넣는다."""
-    value = str(summary or "")
-    if not value or "<mark>" in value:
-        return value
-    terms = _highlight_terms(keyword, title)
-    if not terms:
-        return value
-    highlight_count = 0
-    used_terms: set[str] = set()
-    segments = re.split(r"(<[^>]+>)", value)
-    inside_emphasis = False
+def _add_marks_to_paragraph(
+    paragraph: str,
+    terms: list[str],
+    used_terms: set[str],
+    max_marks: int = 2,
+) -> tuple[str, int]:
+    if "<mark>" in paragraph or max_marks <= 0:
+        return paragraph, 0
+    segments = re.split(r"(<[^>]+>)", paragraph)
+    inside = [False] * len(segments)
+    state = False
     for index, segment in enumerate(segments):
         if index % 2 == 1:
             lower = segment.lower()
             if re.match(r"</?(?:mark|strong)\b", lower):
                 if lower.startswith("</"):
-                    inside_emphasis = False
+                    state = False
                 elif not lower.endswith("/>"):
-                    inside_emphasis = True
-            continue
-        if inside_emphasis or not segment.strip():
-            continue
-        candidates: list[tuple[int, int, str, int, int]] = []
-        for term in terms:
-            if term in used_terms:
-                continue
-            chars = [re.escape(ch) for ch in term if not ch.isspace()]
-            if not chars:
-                continue
-            pattern = re.compile(
-                r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(chars), re.I
-            )
-            for match in pattern.finditer(segment):
-                matched = match.group(0).strip()
-                if len(matched) < 2:
-                    continue
-                candidates.append(
-                    (match.start(), -(match.end() - match.start()), term, match.start(), match.end())
-                )
-                break
-        selected: list[tuple[int, int, str]] = []
-        occupied: list[tuple[int, int]] = []
-        for start, _neg_len, term, seg_start, seg_end in sorted(candidates):
-            if term in {item[2] for item in selected}:
-                continue
-            if any(not (seg_end <= a or seg_start >= b) for a, b in occupied):
-                continue
-            selected.append((seg_start, seg_end, term))
-            occupied.append((seg_start, seg_end))
-            if len(selected) >= max(1, 4 - highlight_count):
-                break
-        if not selected:
-            continue
-        selected.sort(key=lambda item: item[0])
-        parts: list[str] = []
-        last = 0
-        for seg_start, seg_end, term in selected:
-            parts.append(segment[last:seg_start])
-            parts.append(f"<mark>{segment[seg_start:seg_end]}</mark>")
-            last = seg_end
-            used_terms.add(term)
-            highlight_count += 1
-        parts.append(segment[last:])
-        segments[index] = "".join(parts)
-        if highlight_count >= 4:
+                    state = True
+        else:
+            inside[index] = state
+
+    added = 0
+    term_groups = [
+        [term for term in terms if term not in used_terms],
+        [term for term in terms if term in used_terms],
+    ]
+    for group in term_groups:
+        if added >= max_marks:
             break
-    return "".join(segments)
+        if not group:
+            continue
+        for index, segment in enumerate(segments):
+            if added >= max_marks:
+                break
+            if index % 2 == 1 or inside[index] or not segment.strip():
+                continue
+            candidates: list[tuple[int, int, str, int, int]] = []
+            for term in group:
+                if term in {item[2] for item in candidates}:
+                    continue
+                chars = [re.escape(ch) for ch in term if not ch.isspace()]
+                if not chars:
+                    continue
+                pattern = re.compile(
+                    r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(chars), re.I
+                )
+                for match in pattern.finditer(segment):
+                    matched = match.group(0).strip()
+                    if len(matched) < 2:
+                        continue
+                    candidates.append(
+                        (
+                            match.start(),
+                            -(match.end() - match.start()),
+                            term,
+                            match.start(),
+                            match.end(),
+                        )
+                    )
+                    break
+            if not candidates:
+                continue
+            selected: list[tuple[int, int, str]] = []
+            occupied: list[tuple[int, int]] = []
+            for _start, _neg_len, term, seg_start, seg_end in sorted(candidates):
+                if term in {item[2] for item in selected}:
+                    continue
+                if any(not (seg_end <= a or seg_start >= b) for a, b in occupied):
+                    continue
+                selected.append((seg_start, seg_end, term))
+                occupied.append((seg_start, seg_end))
+                if len(selected) >= max_marks - added:
+                    break
+            if not selected:
+                continue
+            selected.sort(key=lambda item: item[0])
+            parts: list[str] = []
+            last = 0
+            for seg_start, seg_end, term in selected:
+                parts.append(segment[last:seg_start])
+                parts.append(f"<mark>{segment[seg_start:seg_end]}</mark>")
+                last = seg_end
+                used_terms.add(term)
+                added += 1
+            parts.append(segment[last:])
+            segments[index] = "".join(parts)
+    return "".join(segments), added
+
+
+def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
+    """각 문단에 <mark> 강조가 골고루 들어가도록 보장한다."""
+    value = str(summary or "")
+    if not value:
+        return value
+    terms = _highlight_terms(keyword, title)
+    paragraphs = value.split("<br><br>")
+    used_terms: set[str] = set()
+    result: list[str] = []
+    for paragraph in paragraphs:
+        if "<mark>" in paragraph:
+            result.append(paragraph)
+            continue
+        updated, added = _add_marks_to_paragraph(
+            paragraph, terms, used_terms, max_marks=2
+        )
+        if added == 0:
+            plain = re.sub(r"<[^>]+>", " ", paragraph)
+            tokens = [
+                token
+                for token in re.findall(r"[가-힣A-Za-z0-9]{2,}", plain)
+                if token not in _HIGHLIGHT_STOPWORDS
+            ]
+            tokens.sort(key=len, reverse=True)
+            updated, added = _add_marks_to_paragraph(
+                paragraph, tokens[:4], used_terms, max_marks=1
+            )
+        result.append(updated)
+    return "<br><br>".join(result)
+
+
+def _format_summary_paragraphs(summary: str) -> str:
+    """한 덩어리로 나온 요약을 읽기 좋은 2~3개 문단으로 정리한다."""
+    value = str(summary or "")
+    value = re.sub(r"(?:<br\s*/?>\s*)+", " ", value, flags=re.I)
+    value = re.sub(r"\s+", " ", value).strip()
+    if not value:
+        return ""
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?])\s+", value)
+        if part.strip()
+    ]
+    if len(sentences) <= 4:
+        return value
+    paragraph_count = 3 if len(sentences) >= 7 else 2
+    per_paragraph = math.ceil(len(sentences) / paragraph_count)
+    paragraphs = [
+        " ".join(sentences[index : index + per_paragraph])
+        for index in range(0, len(sentences), per_paragraph)
+    ]
+    return "<br><br>".join(paragraphs)
 
 
 def _apply_ai_summaries(
@@ -1625,11 +1710,13 @@ def _apply_ai_summaries(
         summary = str(entry.get("summary") or "").strip()
         ai_title = str(entry.get("title") or "").strip()
         obj["aiTitle"] = ai_title or str(obj.get("title") or obj.get("keyword") or "").strip()
-        obj["aiSummary"] = _ensure_summary_highlights(
-            summary,
+        formatted = _format_summary_paragraphs(summary)
+        highlighted = _ensure_summary_highlights(
+            formatted,
             str(obj.get("keyword") or ""),
             str(obj.get("title") or ""),
         )
+        obj["aiSummary"] = highlighted
         obj["aiSummaryVersion"] = SUMMARY_CACHE_VERSION
         obj["aiSummaryModel"] = str(entry.get("model") or "")
         obj["aiSummaryAt"] = str(entry.get("updatedAt") or iso_now)
