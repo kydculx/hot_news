@@ -20,6 +20,7 @@ export interface Item {
   content?: string;
   aiTitle?: string;
   aiSummary?: string;
+  aiSummaryVersion?: number;
   aiSummaryModel?: string;
   aiSummaryAt?: string;
   state?: string;

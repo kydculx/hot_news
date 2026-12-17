@@ -43,11 +43,11 @@ CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 2
-SUMMARY_MAX_CHARS = 800
-SUMMARY_BUDGET_SECONDS = 90
+SUMMARY_CACHE_VERSION = 3
+SUMMARY_MAX_CHARS = 1400
+SUMMARY_BUDGET_SECONDS = 180
 SUMMARY_MAX_WORKERS = 3
-SUMMARY_TIMEOUT_SECONDS = 45
+SUMMARY_TIMEOUT_SECONDS = 60
 DEFAULT_SUMMARY_MODELS = (
     ("opencode-go", "beam-contributor"),
     ("opencode-go", "iceman-contributor-free"),
@@ -1291,9 +1291,10 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
         "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
         "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
-        "- 요약은 2~3문장의 쉬운 한국어로 작성하고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
+        "- 요약은 기사 내용을 어려운 용어 없이 누구나 이해할 수 있게 쉽게 풀어서 설명해라.\n"
+        "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
+        "- 요약은 2~3개의 <p> 문단으로 나누고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
         "- 요약 HTML 태그는 <p>, <strong>, <mark>, <br>만 사용할 수 있다.\n"
-        "- 전체 요약 분량은 280자 이내로 해라.\n"
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
         "요약: <요약 HTML>\n\n"
@@ -1430,8 +1431,13 @@ def _apply_ai_summaries(
     for obj in targets:
         if not isinstance(obj, dict):
             continue
+        try:
+            obj_version = int(obj.get("aiSummaryVersion") or 0)
+        except (TypeError, ValueError):
+            obj_version = 0
         if (
-            str(obj.get("aiSummary") or "").strip()
+            obj_version >= SUMMARY_CACHE_VERSION
+            and str(obj.get("aiSummary") or "").strip()
             and str(obj.get("aiTitle") or "").strip()
         ):
             stats["items"] += 1
@@ -1521,6 +1527,7 @@ def _apply_ai_summaries(
         ai_title = str(entry.get("title") or "").strip()
         obj["aiTitle"] = ai_title or str(obj.get("title") or obj.get("keyword") or "").strip()
         obj["aiSummary"] = summary
+        obj["aiSummaryVersion"] = SUMMARY_CACHE_VERSION
         obj["aiSummaryModel"] = str(entry.get("model") or "")
         obj["aiSummaryAt"] = str(entry.get("updatedAt") or iso_now)
         stats["items"] += 1
@@ -1589,9 +1596,15 @@ def backfill_inventory_summaries(
         data = row.get("data")
         if not isinstance(data, dict):
             continue
-        if str(data.get("aiSummary") or "").strip() and str(
-            data.get("aiTitle") or ""
-        ).strip():
+        try:
+            data_version = int(data.get("aiSummaryVersion") or 0)
+        except (TypeError, ValueError):
+            data_version = 0
+        if (
+            data_version >= SUMMARY_CACHE_VERSION
+            and str(data.get("aiSummary") or "").strip()
+            and str(data.get("aiTitle") or "").strip()
+        ):
             existing += 1
             continue
         copied = dict(data)
@@ -1615,9 +1628,15 @@ def backfill_inventory_summaries(
     updated = 0
     patch_errors: list[str] = []
     for row, copied in pairs:
-        if not str(copied.get("aiSummary") or "").strip() or not str(
-            copied.get("aiTitle") or ""
-        ).strip():
+        try:
+            copied_version = int(copied.get("aiSummaryVersion") or 0)
+        except (TypeError, ValueError):
+            copied_version = 0
+        if (
+            copied_version < SUMMARY_CACHE_VERSION
+            or not str(copied.get("aiSummary") or "").strip()
+            or not str(copied.get("aiTitle") or "").strip()
+        ):
             continue
         mode = str(row.get("mode") or "news")
         keyword = str(row.get("keyword") or "").strip()
