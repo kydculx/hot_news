@@ -51,7 +51,7 @@ export default async function Page() {
             {
               "@type": "ItemList",
               "@id": `${SITE_URL}/#news`,
-              name: "쉬운 뉴스 실시간 핫뉴스",
+              name: "쉬운뉴스 실시간 핫뉴스",
               numberOfItems: newsItems.length,
               itemListOrder: "https://schema.org/ItemListOrderAscending",
               itemListElement: newsItems.slice(0, 30).map((item, index) => ({
