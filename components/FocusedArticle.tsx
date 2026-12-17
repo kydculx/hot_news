@@ -337,7 +337,7 @@ export default function FocusedArticle({
 
             {aiSummary ? (
               <div className="mb-2 inline-flex items-center rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.3px] text-[#7dd3fc]">
-                AI 요약
+                쉽게설명
               </div>
             ) : null}
 

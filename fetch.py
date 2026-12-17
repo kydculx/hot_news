@@ -43,7 +43,7 @@ CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 3
+SUMMARY_CACHE_VERSION = 5
 SUMMARY_MAX_CHARS = 1400
 SUMMARY_BUDGET_SECONDS = 180
 SUMMARY_MAX_WORKERS = 3
@@ -1291,10 +1291,13 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
         "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
         "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
-        "- 요약은 기사 내용을 어려운 용어 없이 누구나 이해할 수 있게 쉽게 풀어서 설명해라.\n"
+        "- 요약은 기사를 잘 아는 사람이 옆 사람에게 차분히 설명해주듯이 자연스러운 존댓말 설명체로 작성해라.\n"
+        "- 딱딱한 보도문이나 보고서 말투보다 대화하듯 쉽게 풀어서 설명해라.\n"
+        "- 기사 내용을 어려운 용어 없이 누구나 이해할 수 있게 설명해라.\n"
         "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
-        "- 요약은 2~3개의 <p> 문단으로 나누고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
-        "- 요약 HTML 태그는 <p>, <strong>, <mark>, <br>만 사용할 수 있다.\n"
+        "- 한 문장이 끝날 때마다 <br> 태그로 줄바꿈해서 한 줄에 한 문장씩 읽기 쉽게 정리해라.\n"
+        "- 문단이 바뀌는 곳에는 <br><br>를 넣어 빈 줄로 구분하고, 전체적으로 2~3개의 문단으로 나눠라.\n"
+        "- 요약 HTML 태그는 <strong>, <mark>, <br>만 사용할 수 있다. <p> 태그는 쓰지 마라.\n"
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
         "요약: <요약 HTML>\n\n"
