@@ -1443,7 +1443,7 @@ def _apply_ai_summaries(
             stats["items"] += 1
             continue
         text = str(obj.get("content") or obj.get("summary") or "").strip()
-        if len(text) < 20:
+        if not text:
             continue
         key = _summary_cache_key(text)
         entries.append((key, text, obj))
@@ -1589,6 +1589,7 @@ def backfill_inventory_summaries(
 
     targets: list[dict] = []
     pairs: list[tuple[dict, dict]] = []
+    content_fallbacks: list[dict] = []
     existing = 0
     for row in rows:
         if not isinstance(row, dict):
@@ -1608,8 +1609,27 @@ def backfill_inventory_summaries(
             existing += 1
             continue
         copied = dict(data)
+        if not str(copied.get("content") or copied.get("summary") or "").strip():
+            keyword = str(copied.get("keyword") or row.get("keyword") or "").strip()
+            hit = None
+            if keyword:
+                try:
+                    hit = _fetch_article_from_naver(keyword)
+                except Exception:
+                    hit = None
+            if hit and hit.get("url"):
+                copied["url"] = hit["url"]
+                copied["urlSource"] = hit.get("urlSource", "naver")
+                copied.pop("originalUrl", None)
+                content_fallbacks.append(copied)
         targets.append(copied)
         pairs.append((row, copied))
+
+    if content_fallbacks:
+        try:
+            enrich_contents(content_fallbacks, [], budget=15)
+        except Exception:
+            pass
 
     if not targets:
         return {
@@ -2951,26 +2971,35 @@ def build_data(debug: bool = False) -> dict:
         errors.append(f"contents: {exc}")
         content_count = 0
 
-    # 검색순위에서 본문이 비어 있는 항목은 네이버 뉴스 검색으로 기사를 찾아 보완
+    # 본문이 비어 있는 항목(MSN 등)은 네이버 뉴스 검색으로 기사를 찾아 보완
+    missing_news = [
+        it for it in items if not str(it.get("content") or "").strip()
+    ]
     missing_search = [
         it for it in sc_items if not str(it.get("content") or "").strip()
     ]
-    if missing_search:
-        for it in missing_search:
+    for label, missing in (("news", missing_news), ("search", missing_search)):
+        if not missing:
+            continue
+        for it in missing:
             hit = _fetch_article_from_naver(str(it.get("keyword") or ""))
             if not hit:
                 continue
             it["url"] = hit["url"]
             it["urlSource"] = hit.get("urlSource", "naver")
             it["title"] = hit["title"]
-            it["image"] = ""
+            if label == "search":
+                it["image"] = ""
+                it.pop("imageProvider", None)
             it.pop("originalUrl", None)
-            it.pop("imageProvider", None)
         try:
-            enrich_images([], missing_search, budget=12)
-            content_count += enrich_contents([], missing_search, budget=12)
+            if label == "search":
+                enrich_images([], missing, budget=12)
+                content_count += enrich_contents([], missing, budget=12)
+            else:
+                content_count += enrich_contents(missing, [], budget=12)
         except Exception as exc:
-            errors.append(f"search fallback: {exc}")
+            errors.append(f"{label} fallback: {exc}")
 
     # 이미지가 없는 항목은 네이버 뉴스 검색으로 기사를 찾아 대표 이미지 연결
     try:
