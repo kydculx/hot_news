@@ -259,7 +259,7 @@ export default function FocusedArticle({
     <>
       <div
         ref={backdropRef}
-        className="fixed inset-0 z-40 bg-[#04070d]/75 backdrop-blur-[3px]"
+        className="fixed inset-0 z-40 bg-[#04070d]"
         onClick={requestClose}
         aria-hidden="true"
       />
