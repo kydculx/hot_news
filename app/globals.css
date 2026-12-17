@@ -261,58 +261,51 @@ body.folding .tile.touch-hover .tile-photo {
   transition: none !important;
 }
 
-/* 랜덤 타일 shimmer: 유리 반사처럼 넓은 광택 + 얇은 하이라이트가 지나간다 */
+/* 랜덤 타일 shimmer: 실제 유리 반사처럼 넓고 부드러운 빛이 천천히 스며든다 */
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -30%;
+  bottom: -30%;
+  left: -45%;
+  width: 55%;
   z-index: 1;
   pointer-events: none;
-  background:
-    linear-gradient(
-      112deg,
-      transparent 28%,
-      rgba(125, 211, 252, 0.05) 38%,
-      rgba(255, 255, 255, 0.08) 43%,
-      rgba(255, 255, 255, 0.18) 46%,
-      rgba(255, 255, 255, 0.55) 50%,
-      rgba(255, 255, 255, 0.18) 54%,
-      rgba(255, 255, 255, 0.08) 57%,
-      rgba(125, 211, 252, 0.05) 62%,
-      transparent 72%
-    ),
-    linear-gradient(
-      112deg,
-      transparent 30%,
-      rgba(255, 255, 255, 0.05) 33%,
-      rgba(255, 255, 255, 0.24) 34.5%,
-      rgba(255, 255, 255, 0.05) 36%,
-      transparent 39%
-    );
-  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(214, 235, 255, 0.025) 18%,
+    rgba(232, 244, 255, 0.08) 38%,
+    rgba(255, 255, 255, 0.2) 52%,
+    rgba(232, 244, 255, 0.07) 66%,
+    rgba(214, 235, 255, 0.02) 84%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-170%) skewX(-18deg);
+  filter: blur(10px);
   opacity: 0;
-  animation: tileShimmer var(--shimmer-duration, 1.6s)
-    cubic-bezier(0.22, 0.61, 0.36, 1) var(--shimmer-delay, 0ms) forwards;
+  animation: tileShimmer var(--shimmer-duration, 2.8s)
+    cubic-bezier(0.37, 0, 0.63, 1) var(--shimmer-delay, 0ms) forwards;
   mix-blend-mode: screen;
   will-change: transform, opacity;
 }
 
 @keyframes tileShimmer {
   0% {
-    transform: translateX(-100%);
+    transform: translateX(-170%) skewX(-18deg);
     opacity: 0;
   }
-  14% {
-    opacity: 0.55;
+  18% {
+    opacity: 0.35;
   }
-  28% {
-    opacity: 1;
+  45% {
+    opacity: 0.9;
   }
   72% {
-    opacity: 1;
+    opacity: 0.55;
   }
   100% {
-    transform: translateX(100%);
+    transform: translateX(430%) skewX(-18deg);
     opacity: 0;
   }
 }

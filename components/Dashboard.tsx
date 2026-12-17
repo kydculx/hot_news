@@ -199,25 +199,27 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     let stopped = false;
     let nextTimer: number | null = null;
     let clearTimer: number | null = null;
+    let previousKeys = new Set<string>();
 
     const schedule = () => {
-      const delay = 2400 + Math.random() * 3200;
+      const delay = 3600 + Math.random() * 3600;
       nextTimer = window.setTimeout(() => {
         if (stopped) return;
         if (clearTimer !== null) {
           window.clearTimeout(clearTimer);
           clearTimer = null;
         }
-        const available = Array.from(
+        const allKeys = Array.from(
           document.querySelectorAll<HTMLElement>(".tile")
         )
           .map((tile) => tile.dataset.k || "")
           .filter(Boolean);
-        if (available.length) {
-          const roll = Math.random();
+        if (allKeys.length) {
+          const freshKeys = allKeys.filter((key) => !previousKeys.has(key));
+          const available = freshKeys.length ? freshKeys : allKeys;
           const count = Math.min(
             available.length,
-            roll < 0.62 ? 1 : roll < 0.9 ? 2 : 3
+            Math.random() < 0.78 ? 1 : 2
           );
           const chosen: string[] = [];
           while (chosen.length < count) {
@@ -225,15 +227,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               available[Math.floor(Math.random() * available.length)];
             if (pick && !chosen.includes(pick)) chosen.push(pick);
           }
+          previousKeys = new Set(chosen);
           const specs = new Map<string, ShimmerSpec>();
           let maxLife = 0;
           chosen.forEach((key, index) => {
             const spec: ShimmerSpec = {
-              delay: count > 1 ? index * 90 + Math.round(Math.random() * 90) : 0,
-              duration: Math.round(1400 + Math.random() * 450),
+              delay:
+                count > 1
+                  ? index * 180 + Math.round(Math.random() * 160)
+                  : 0,
+              duration: Math.round(2200 + Math.random() * 1100),
             };
             specs.set(key, spec);
-            maxLife = Math.max(maxLife, spec.delay + spec.duration + 120);
+            maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
           });
           setShimmerTiles(specs);
           clearTimer = window.setTimeout(() => {
