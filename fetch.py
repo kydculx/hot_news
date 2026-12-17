@@ -1113,12 +1113,16 @@ def enrich_contents(
     seen_fb: set[str] = set()
     for obj, url in targets:
         primary = clean(str((cache.get(url) or {}).get("content") or ""))
-        summary = clean(str(obj.get("summary") or ""))
-        if max(len(primary), len(summary)) >= 420:
+        if len(primary) >= 160:
             continue
+        obj_title = str(obj.get("title") or "")
         rel_urls: list[str] = []
         for rel in obj.get("related") or []:
             if not isinstance(rel, dict):
+                continue
+            # 제목이 다른 관련 기사의 본문을 가져오면 제목·요약·본문이 서로 달라진다.
+            # 같은 기사 제목을 가진 관련 기사만 본문 보완 후보로 사용한다.
+            if not titles_match(obj_title, str(rel.get("title") or "")):
                 continue
             rurl = str(rel.get("originalUrl") or rel.get("url") or "").strip()
             if not rurl.startswith(("http://", "https://")):
@@ -1927,6 +1931,22 @@ def backfill_inventory_summaries(
 
 def clean_title(text: str) -> str:
     return clean(text)[:160]
+
+
+def titles_match(a: str, b: str) -> bool:
+    """두 기사 제목이 같은 기사를 가리키는지 비교한다."""
+    ca = re.sub(r"[^가-힣A-Za-z0-9]", "", str(a or "")).lower()
+    cb = re.sub(r"[^가-힣A-Za-z0-9]", "", str(b or "")).lower()
+    if not ca or not cb:
+        return False
+    if ca == cb:
+        return True
+    if min(len(ca), len(cb)) >= 10 and (ca in cb or cb in ca):
+        return True
+    try:
+        return keyword_similarity(str(a), str(b)) >= 0.65
+    except Exception:
+        return False
 
 
 def extract_json_array(text: str, key: str):
@@ -2973,7 +2993,26 @@ def build_data(debug: bool = False) -> dict:
             related.append(entry)
             if len(related) >= 4:
                 break
-        url_doc = next((d for d in sorted_ds if d.get("url")), None)
+        url_docs = [d for d in sorted_ds if d.get("url")]
+        title_docs = [
+            d
+            for d in url_docs
+            if issue.get("title")
+            and titles_match(str(issue.get("title") or ""), str(d.get("title") or ""))
+        ]
+        primary_doc = (
+            title_docs[0]
+            if title_docs
+            else (url_docs[0] if url_docs else None)
+        )
+        item_title = ""
+        if primary_doc:
+            item_title = clean_title(str(primary_doc.get("title") or ""))
+        if not item_title:
+            item_title = (
+                clean_title(str(issue.get("title") or ""))
+                or (clean_title(str(related[0]["title"])) if related else issue["keyword"])
+            )
 
         category = categorize(
             issue["keyword"],
@@ -2986,11 +3025,11 @@ def build_data(debug: bool = False) -> dict:
                 "keyword": issue["keyword"],
                 "category": category,
                 "categoryLabel": CATEGORY_LABELS[category],
-                "title": issue["title"] or (related[0]["title"] if related else issue["keyword"]),
-                "url": url_doc.get("url", "") if url_doc else "",
-                "urlSource": url_doc.get("source", "") if url_doc else "",
-                "image": url_doc.get("image", "") if url_doc else "",
-                "imageProvider": url_doc.get("provider", "") if url_doc else "",
+                "title": item_title,
+                "url": primary_doc.get("url", "") if primary_doc else "",
+                "urlSource": primary_doc.get("source", "") if primary_doc else "",
+                "image": primary_doc.get("image", "") if primary_doc else "",
+                "imageProvider": primary_doc.get("provider", "") if primary_doc else "",
                 "summary": issue["summary"],
                 "state": issue["state"],
                 "delta": issue["delta"],
