@@ -265,31 +265,31 @@ body.folding .tile.touch-hover .tile-photo {
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
-  inset: -35% -55%;
+  inset: 0;
   z-index: 1;
   pointer-events: none;
   background:
     linear-gradient(
       112deg,
-      transparent 30%,
-      rgba(125, 211, 252, 0.04) 38%,
-      rgba(255, 255, 255, 0.07) 43%,
-      rgba(255, 255, 255, 0.16) 46%,
-      rgba(255, 255, 255, 0.5) 50%,
-      rgba(255, 255, 255, 0.16) 54%,
-      rgba(255, 255, 255, 0.07) 57%,
-      rgba(125, 211, 252, 0.04) 62%,
-      transparent 70%
+      transparent 28%,
+      rgba(125, 211, 252, 0.05) 38%,
+      rgba(255, 255, 255, 0.08) 43%,
+      rgba(255, 255, 255, 0.18) 46%,
+      rgba(255, 255, 255, 0.55) 50%,
+      rgba(255, 255, 255, 0.18) 54%,
+      rgba(255, 255, 255, 0.08) 57%,
+      rgba(125, 211, 252, 0.05) 62%,
+      transparent 72%
     ),
     linear-gradient(
       112deg,
-      transparent 33%,
-      rgba(255, 255, 255, 0.06) 35.5%,
-      rgba(255, 255, 255, 0.2) 36.5%,
-      rgba(255, 255, 255, 0.04) 37.5%,
-      transparent 40%
+      transparent 30%,
+      rgba(255, 255, 255, 0.05) 33%,
+      rgba(255, 255, 255, 0.24) 34.5%,
+      rgba(255, 255, 255, 0.05) 36%,
+      transparent 39%
     );
-  transform: translateX(-82%);
+  transform: translateX(-100%);
   opacity: 0;
   animation: tileShimmer var(--shimmer-duration, 1.6s)
     cubic-bezier(0.22, 0.61, 0.36, 1) var(--shimmer-delay, 0ms) forwards;
@@ -299,7 +299,7 @@ body.folding .tile.touch-hover .tile-photo {
 
 @keyframes tileShimmer {
   0% {
-    transform: translateX(-82%);
+    transform: translateX(-100%);
     opacity: 0;
   }
   14% {
@@ -312,7 +312,7 @@ body.folding .tile.touch-hover .tile-photo {
     opacity: 1;
   }
   100% {
-    transform: translateX(82%);
+    transform: translateX(100%);
     opacity: 0;
   }
 }
