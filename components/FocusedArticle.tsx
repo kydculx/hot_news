@@ -36,7 +36,8 @@ export default function FocusedArticle({
   const closingRef = useRef(false);
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
-  const title = item.title || item.keyword;
+  const aiTitle = item.aiTitle?.trim() || "";
+  const title = aiTitle || item.title || item.keyword;
   const aiSummary = item.aiSummary?.trim() || "";
   const body = aiSummary || item.content || item.summary;
   const htmlBody = useMemo(() => {
@@ -330,7 +331,7 @@ export default function FocusedArticle({
           >
             {isSearch ? (
               <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
-                {item.title || item.keyword}
+                {aiTitle || item.title || item.keyword}
               </div>
             ) : null}
 

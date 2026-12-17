@@ -43,7 +43,7 @@ CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 1
+SUMMARY_CACHE_VERSION = 2
 SUMMARY_MAX_CHARS = 800
 SUMMARY_BUDGET_SECONDS = 90
 SUMMARY_MAX_WORKERS = 3
@@ -1286,14 +1286,17 @@ def _build_summary_prompt(title: str, text: str) -> str:
     safe_title = re.sub(r"\s+", " ", str(title or "")).strip()[:160]
     body = str(text or "").strip()[:1800]
     return (
-        "너는 '쉬운뉴스'의 뉴스 요약 편집자다. 아래 기사 제목과 본문만 근거로 핵심 내용을 쉬운 한국어로 요약해라.\n"
+        "너는 '쉬운뉴스'의 뉴스 편집자다. 아래 기사 제목과 본문만 근거로 자극적인 제목과 쉬운 요약을 만들어라.\n"
         "규칙:\n"
-        "- 본문에 없는 사실은 추측하거나 추가하지 마라.\n"
-        "- 중립적이고 담백하게 작성해라.\n"
-        "- 2~3문장으로 요약하고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
-        "- HTML 태그는 <p>, <strong>, <mark>, <br>만 사용할 수 있다.\n"
-        "- 출력은 요약 본문만 작성하고 제목, 머리말, 설명, 코드블록을 붙이지 마라.\n"
-        "- 전체 분량은 280자 이내로 해라.\n\n"
+        "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
+        "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
+        "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
+        "- 요약은 2~3문장의 쉬운 한국어로 작성하고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
+        "- 요약 HTML 태그는 <p>, <strong>, <mark>, <br>만 사용할 수 있다.\n"
+        "- 전체 요약 분량은 280자 이내로 해라.\n"
+        "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
+        "제목: <자극적인 제목>\n"
+        "요약: <요약 HTML>\n\n"
         f"제목: {safe_title}\n본문: {body}"
     )
 
@@ -1365,17 +1368,39 @@ def _normalize_ai_summary(text: str) -> str:
     return value
 
 
+def _parse_ai_summary_payload(raw: str, fallback_title: str) -> tuple[str, str]:
+    value = str(raw or "").strip()
+    value = re.sub(r"^```(?:html|text)?\s*", "", value, flags=re.I)
+    value = re.sub(r"\s*```$", "", value)
+
+    title = ""
+    title_match = re.search(r"(?:^|\n)\s*(?:제목|타이틀)\s*[:：]\s*([^\n]+)", value)
+    if title_match:
+        title = title_match.group(1).strip()
+        value = value[: title_match.start()] + value[title_match.end() :]
+    summary_match = re.search(r"(?:^|\n)\s*(?:요약|본문)\s*[:：]\s*", value)
+    if summary_match:
+        value = value[summary_match.end() :]
+
+    title = re.sub(r"\s+", " ", title).strip().strip('"').strip("'").strip()
+    title = re.sub(r"^[*_`]+|[*_`]+$", "", title).strip()[:80]
+    if not title:
+        title = re.sub(r"\s+", " ", str(fallback_title or "")).strip()[:80]
+    summary = _normalize_ai_summary(value)
+    return title, summary
+
+
 def _generate_summary_with_fallback(
     title: str, text: str, timeout: float
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     prompt = _build_summary_prompt(title, text)
     failures: list[str] = []
     for provider, model_id in _summary_models():
         try:
             raw = _call_opencode_generate(prompt, provider, model_id, timeout)
-            summary = _normalize_ai_summary(raw)
+            ai_title, summary = _parse_ai_summary_payload(raw, title)
             if summary:
-                return summary, f"{provider}/{model_id}"
+                return ai_title, summary, f"{provider}/{model_id}"
             failures.append(f"{provider}/{model_id}: 빈 응답")
         except Exception as exc:
             failures.append(f"{provider}/{model_id}: {str(exc)[:180]}")
@@ -1405,7 +1430,10 @@ def _apply_ai_summaries(
     for obj in targets:
         if not isinstance(obj, dict):
             continue
-        if str(obj.get("aiSummary") or "").strip():
+        if (
+            str(obj.get("aiSummary") or "").strip()
+            and str(obj.get("aiTitle") or "").strip()
+        ):
             stats["items"] += 1
             continue
         text = str(obj.get("content") or obj.get("summary") or "").strip()
@@ -1423,6 +1451,7 @@ def _apply_ai_summaries(
             isinstance(entry, dict)
             and entry.get("version") == SUMMARY_CACHE_VERSION
             and bool(str(entry.get("summary") or "").strip())
+            and bool(str(entry.get("title") or "").strip())
         )
         if usable:
             continue
@@ -1448,8 +1477,9 @@ def _apply_ai_summaries(
             for future in as_completed(futures, timeout=max(0.1, deadline - time.time())):
                 key = futures[future]
                 try:
-                    summary, model_used = future.result()
+                    ai_title, summary, model_used = future.result()
                     cache[key] = {
+                        "title": ai_title,
                         "summary": summary,
                         "model": model_used,
                         "version": SUMMARY_CACHE_VERSION,
@@ -1484,9 +1514,12 @@ def _apply_ai_summaries(
             isinstance(entry, dict)
             and entry.get("version") == SUMMARY_CACHE_VERSION
             and str(entry.get("summary") or "").strip()
+            and str(entry.get("title") or "").strip()
         ):
             continue
         summary = str(entry.get("summary") or "").strip()
+        ai_title = str(entry.get("title") or "").strip()
+        obj["aiTitle"] = ai_title or str(obj.get("title") or obj.get("keyword") or "").strip()
         obj["aiSummary"] = summary
         obj["aiSummaryModel"] = str(entry.get("model") or "")
         obj["aiSummaryAt"] = str(entry.get("updatedAt") or iso_now)
@@ -1556,7 +1589,9 @@ def backfill_inventory_summaries(
         data = row.get("data")
         if not isinstance(data, dict):
             continue
-        if str(data.get("aiSummary") or "").strip():
+        if str(data.get("aiSummary") or "").strip() and str(
+            data.get("aiTitle") or ""
+        ).strip():
             existing += 1
             continue
         copied = dict(data)
@@ -1580,7 +1615,9 @@ def backfill_inventory_summaries(
     updated = 0
     patch_errors: list[str] = []
     for row, copied in pairs:
-        if not str(copied.get("aiSummary") or "").strip():
+        if not str(copied.get("aiSummary") or "").strip() or not str(
+            copied.get("aiTitle") or ""
+        ).strip():
             continue
         mode = str(row.get("mode") or "news")
         keyword = str(row.get("keyword") or "").strip()
