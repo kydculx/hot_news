@@ -265,23 +265,20 @@ body.folding .tile.touch-hover .tile-photo {
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: -45%;
-  width: 55%;
+  inset: 0;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(214, 235, 255, 0.025) 18%,
-    rgba(232, 244, 255, 0.08) 38%,
-    rgba(255, 255, 255, 0.2) 52%,
-    rgba(232, 244, 255, 0.07) 66%,
-    rgba(214, 235, 255, 0.02) 84%,
+    rgba(214, 235, 255, 0.02) 18%,
+    rgba(232, 244, 255, 0.07) 36%,
+    rgba(255, 255, 255, 0.18) 50%,
+    rgba(232, 244, 255, 0.07) 64%,
+    rgba(214, 235, 255, 0.015) 82%,
     rgba(255, 255, 255, 0) 100%
   );
-  transform: translateX(-170%) skewX(-18deg);
+  transform: translateX(-100%) skewX(-18deg);
   filter: blur(10px);
   opacity: 0;
   animation: tileShimmer var(--shimmer-duration, 2.8s)
@@ -292,20 +289,20 @@ body.folding .tile.touch-hover .tile-photo {
 
 @keyframes tileShimmer {
   0% {
-    transform: translateX(-170%) skewX(-18deg);
+    transform: translateX(-100%) skewX(-18deg);
     opacity: 0;
   }
-  18% {
+  20% {
     opacity: 0.35;
   }
-  45% {
+  50% {
     opacity: 0.9;
   }
-  72% {
-    opacity: 0.55;
+  80% {
+    opacity: 0.35;
   }
   100% {
-    transform: translateX(430%) skewX(-18deg);
+    transform: translateX(100%) skewX(-18deg);
     opacity: 0;
   }
 }
