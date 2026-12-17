@@ -32,7 +32,8 @@ export const metadata: Metadata = {
     "이슈 키워드",
     "네이버 실시간 검색",
     "줌 실시간 검색어",
-    "이지뉴스",
+    "쉬운 뉴스",
+    "쉬운뉴스",
   ],
   alternates: {
     canonical: "/",

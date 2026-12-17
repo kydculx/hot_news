@@ -12,6 +12,7 @@ import {
   DEFAULT_SETTINGS,
   FOLD_DURATION_MIN,
 } from "@/lib/inventory-limits";
+import { SITE_NAME } from "@/lib/site";
 
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
@@ -158,8 +159,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   /* 문서 제목/모드 클래스 */
   useEffect(() => {
-    document.title =
-      mode === "search" ? "대한민국 실시간 검색" : "대한민국 실시간 핫뉴스";
+    document.title = SITE_NAME;
     document.body.classList.toggle("mode-search", mode === "search");
   }, [mode]);
 
@@ -563,15 +563,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       DEFAULT_SETTINGS.foldDurationSec * 1000
   );
 
-  const pageTitle =
-    mode === "search" ? "대한민국 실시간 검색" : "대한민국 실시간 핫뉴스";
-
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
       <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-[14px] max-[860px]:px-3 max-[860px]:pb-[9px] max-[860px]:pt-2.5">
         <div className="flex items-center justify-between gap-3">
           <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
-            {pageTitle}
+            {SITE_NAME}
           </h1>
 
           <button
