@@ -38,7 +38,7 @@ OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
 CONTENT_MAX_CHARS = 1000
 CONTENT_CACHE_CHARS = 3000
-CONTENT_CACHE_VERSION = 2
+CONTENT_CACHE_VERSION = 3
 CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
@@ -679,7 +679,15 @@ _NOISE_TEXT_RE = re.compile(
     r"회원가입|구독하기|앱\s*다운로드|카카오톡|텔레그램|"
     r"브라우저를\s*사용|요약\s*내용은|AI\s*서비스를\s*통해|"
     r"기사의\s*내용을\s*올바르게|KBS\s*뉴스\s*사이트|동영상을\s*퍼가면|"
-    r"서비스\s*이용정책)",
+    r"서비스\s*이용정책|"
+    r"이동\s*통신망을\s*이용|기사의\s*섹션\s*정보|언론사는\s*개별\s*기사를|"
+    r"구독하고\s*메인에서|주요\s*뉴스를\s*메인에서|기사\s*추천은\s*24시간|"
+    r"네이버\s*AI\s*뉴스|이\s*기사를\s*본\s*이용자들이|함께\s*많이\s*본\s*기사|"
+    r"해당\s*기사와\s*유사한\s*기사|자동\s*추출\s*기술로\s*요약|"
+    r"기사의\s*본문\s*내용은\s*이\s*글자크기|기사\s*이해를\s*돕기\s*위한|"
+    r"요약\s*기술의\s*특성상|전체\s*맥락을\s*이해하기\s*위해서는|"
+    r"기사\s*본문\s*전체보기를\s*권장|해당\s*언론사의\s*분류를|"
+    r"글자\s*크기\s*설정\s*시|현재\s*관심이\s*높아지고\s*있는\s*키워드)",
     re.I,
 )
 _NOISE_LINE_RE = re.compile(
@@ -724,6 +732,7 @@ class _ArticleHTMLParser(HTMLParser):
         self.container_texts: list[str] = []
         self.paragraph_texts: list[str] = []
         self.skip_depth = 0
+        self.saw_container = False
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
@@ -745,6 +754,7 @@ class _ArticleHTMLParser(HTMLParser):
         frame = None
         has_container = any(f["kind"] == "container" for f in self.frames)
         if _BODY_ATTR_RE.search(attr_text) and not has_container:
+            self.saw_container = True
             frame = {"kind": "container", "parts": []}
             self.frames.append(frame)
         elif tag == "p" and not has_container:
@@ -828,6 +838,43 @@ class _ArticleHTMLParser(HTMLParser):
             self._finish(self.frames.pop())
 
 
+def _script_article_texts(html: str) -> list[str]:
+    """본문이 JS 문자열(messageText 등)로 들어있는 기사 페이지의 본문을 추출한다."""
+    texts: list[str] = []
+    for match in re.finditer(
+        r"(?:var\s+)?messageText\s*=\s*\"((?:[^\"\\]|\\.)*)\"",
+        html,
+        re.S,
+    ):
+        raw = match.group(1)
+        try:
+            decoded = json.loads('"' + raw.replace("\\'", "'") + '"')
+        except Exception:
+            decoded = (
+                raw.replace('\\"', '"')
+                .replace("\\'", "'")
+                .replace("\\/", "/")
+                .replace("\\n", "\n")
+            )
+        text = H.unescape(decoded)
+        text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+        text = re.sub(r"<[^>]+>", " ", text)
+        lines: list[str] = []
+        for line in re.split(r"\n+", text):
+            value = clean(line)
+            if len(value) < 8:
+                continue
+            if value in ("[앵커]", "[리포트]"):
+                continue
+            if _NOISE_TEXT_RE.search(value) or _NOISE_LINE_RE.search(value):
+                continue
+            lines.append(value)
+        combined = " ".join(lines).strip()
+        if len(combined) >= 100:
+            texts.append(combined)
+    return texts
+
+
 def _meta_description(html: str) -> str:
     for tag in re.findall(r"<meta\b[^>]*>", html, re.I | re.S):
         attrs = _meta_attrs(tag)
@@ -908,6 +955,7 @@ def _extract_article_content(html: str) -> str:
         key=len,
         reverse=True,
     )
+    script_texts = _script_article_texts(html)
     paragraphs = []
     seen = set()
     for p in parser.paragraph_texts:
@@ -925,7 +973,11 @@ def _extract_article_content(html: str) -> str:
     parts: list[str] = []
     if containers:
         parts.append(containers[0])
-    elif paragraphs:
+    elif script_texts:
+        parts.append(script_texts[0])
+    elif paragraphs and not parser.saw_container:
+        # 본문 컨테이너가 있었는데 비어 있다면 페이지 하단의 추천기사/안내 문구를
+        # 본문으로 오인하지 않도록 paragraph fallback을 하지 않는다.
         parts.append(" ".join(paragraphs))
 
     combined = " ".join(parts).strip()
@@ -1227,9 +1279,11 @@ def _save_summary_cache(cache: dict) -> None:
         pass
 
 
-def _summary_cache_key(text: str) -> str:
-    normalized = re.sub(r"\s+", " ", text).strip()
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+def _summary_cache_key(text: str, title: str = "") -> str:
+    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
+    normalized_title = re.sub(r"\s+", " ", str(title or "")).strip()
+    value = f"{normalized_title}\n{normalized}" if normalized_title else normalized
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _summary_enabled() -> bool:
@@ -1293,6 +1347,7 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "너는 '쉬운뉴스'의 뉴스 편집자다. 아래 기사 제목과 본문만 근거로 자극적인 제목과 쉬운 요약을 만들어라.\n"
         "규칙:\n"
         "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
+        "- 제목은 반드시 기사 원래 제목과 본문의 핵심 사건·주제를 유지해야 한다. 본문 일부 세부 내용만 따로 떼어 전혀 다른 기사처럼 보이는 제목은 만들지 마라.\n"
         "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
         "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
         "- 요약은 기사를 처음 접하는 사람에게 옆에서 차분히 설명해주듯이 자연스러운 말투로 작성해라.\n"
@@ -1676,7 +1731,8 @@ def _apply_ai_summaries(
         text = str(obj.get("content") or obj.get("summary") or "").strip()
         if not text:
             continue
-        key = _summary_cache_key(text)
+        obj_title = str(obj.get("title") or obj.get("keyword") or "").strip()
+        key = _summary_cache_key(text, obj_title)
         entries.append((key, text, obj))
         valid_keys.add(key)
 
@@ -3245,10 +3301,14 @@ def build_data(debug: bool = False) -> dict:
 
     # 본문이 비어 있는 항목(MSN 등)은 네이버 뉴스 검색으로 기사를 찾아 보완
     missing_news = [
-        it for it in items if not str(it.get("content") or "").strip()
+        it
+        for it in items
+        if len(clean(str(it.get("content") or ""))) < 120
     ]
     missing_search = [
-        it for it in sc_items if not str(it.get("content") or "").strip()
+        it
+        for it in sc_items
+        if len(clean(str(it.get("content") or ""))) < 120
     ]
     for label, missing in (("news", missing_news), ("search", missing_search)):
         if not missing:
