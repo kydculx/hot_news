@@ -1297,7 +1297,8 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
         "- 한 문장이 끝날 때마다 <br> 태그로 줄바꿈해서 한 줄에 한 문장씩 읽기 쉽게 정리해라.\n"
         "- 문단이 바뀌는 곳에는 <br><br>를 넣어 빈 줄로 구분하고, 전체적으로 2~3개의 문단으로 나눠라.\n"
-        "- 요약 HTML 태그는 <strong>, <mark>, <br>만 사용할 수 있다. <p> 태그는 쓰지 마라.\n"
+        "- 요약에서 핵심 키워드나 중요한 구절 2~4개를 반드시 <mark> 태그로 감싸서 강조해라. <mark> 태그는 최소 2개 이상 넣어라.\n"
+        "- 요약 HTML 태그는 <mark>, <br>만 사용할 수 있다. <p>, <strong> 태그는 쓰지 마라.\n"
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
         "요약: <요약 HTML>\n\n"
@@ -1409,6 +1410,101 @@ def _generate_summary_with_fallback(
         except Exception as exc:
             failures.append(f"{provider}/{model_id}: {str(exc)[:180]}")
     raise RuntimeError(" | ".join(failures)[:600] or "사용 가능한 무료 요약 모델 없음")
+
+
+_HIGHLIGHT_STOPWORDS = {
+    "그리고", "하지만", "그러나", "또는", "때문", "관련", "대한", "오늘", "내일",
+    "이번", "지난", "현재", "정부", "국민", "기자", "사진", "영상", "뉴스",
+    "기사", "내용", "발표", "결정", "상황", "가능", "예정", "최근", "모두",
+    "다시", "이후", "앞서", "대해", "위해", "통해", "에서", "으로", "라고",
+}
+
+
+def _highlight_terms(keyword: str, title: str) -> list[str]:
+    source = f"{keyword or ''} {title or ''}"
+    tokens = re.findall(r"[가-힣A-Za-z0-9]{2,}", source)
+    terms: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if token in _HIGHLIGHT_STOPWORDS:
+            continue
+        key = token.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append(token)
+    # 너무 긴 문장형 제목 토큰은 제외하고 핵심어 위주로 사용
+    return [term for term in terms if len(term) <= 14][:10]
+
+
+def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
+    """요약에 <mark> 강조가 없으면 키워드/제목 핵심어로 자동 강조를 넣는다."""
+    value = str(summary or "")
+    if not value or "<mark>" in value:
+        return value
+    terms = _highlight_terms(keyword, title)
+    if not terms:
+        return value
+    highlight_count = 0
+    used_terms: set[str] = set()
+    segments = re.split(r"(<[^>]+>)", value)
+    inside_emphasis = False
+    for index, segment in enumerate(segments):
+        if index % 2 == 1:
+            lower = segment.lower()
+            if re.match(r"</?(?:mark|strong)\b", lower):
+                if lower.startswith("</"):
+                    inside_emphasis = False
+                elif not lower.endswith("/>"):
+                    inside_emphasis = True
+            continue
+        if inside_emphasis or not segment.strip():
+            continue
+        candidates: list[tuple[int, int, str, int, int]] = []
+        for term in terms:
+            if term in used_terms:
+                continue
+            chars = [re.escape(ch) for ch in term if not ch.isspace()]
+            if not chars:
+                continue
+            pattern = re.compile(
+                r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(chars), re.I
+            )
+            for match in pattern.finditer(segment):
+                matched = match.group(0).strip()
+                if len(matched) < 2:
+                    continue
+                candidates.append(
+                    (match.start(), -(match.end() - match.start()), term, match.start(), match.end())
+                )
+                break
+        selected: list[tuple[int, int, str]] = []
+        occupied: list[tuple[int, int]] = []
+        for start, _neg_len, term, seg_start, seg_end in sorted(candidates):
+            if term in {item[2] for item in selected}:
+                continue
+            if any(not (seg_end <= a or seg_start >= b) for a, b in occupied):
+                continue
+            selected.append((seg_start, seg_end, term))
+            occupied.append((seg_start, seg_end))
+            if len(selected) >= max(1, 4 - highlight_count):
+                break
+        if not selected:
+            continue
+        selected.sort(key=lambda item: item[0])
+        parts: list[str] = []
+        last = 0
+        for seg_start, seg_end, term in selected:
+            parts.append(segment[last:seg_start])
+            parts.append(f"<mark>{segment[seg_start:seg_end]}</mark>")
+            last = seg_end
+            used_terms.add(term)
+            highlight_count += 1
+        parts.append(segment[last:])
+        segments[index] = "".join(parts)
+        if highlight_count >= 4:
+            break
+    return "".join(segments)
 
 
 def _apply_ai_summaries(
@@ -1529,7 +1625,11 @@ def _apply_ai_summaries(
         summary = str(entry.get("summary") or "").strip()
         ai_title = str(entry.get("title") or "").strip()
         obj["aiTitle"] = ai_title or str(obj.get("title") or obj.get("keyword") or "").strip()
-        obj["aiSummary"] = summary
+        obj["aiSummary"] = _ensure_summary_highlights(
+            summary,
+            str(obj.get("keyword") or ""),
+            str(obj.get("title") or ""),
+        )
         obj["aiSummaryVersion"] = SUMMARY_CACHE_VERSION
         obj["aiSummaryModel"] = str(entry.get("model") or "")
         obj["aiSummaryAt"] = str(entry.get("updatedAt") or iso_now)
