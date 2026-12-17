@@ -1087,6 +1087,7 @@ class OpsToolApp:
                         f"검색 신호 {stats.get('search', '-')}",
                         f"이미지 {stats.get('images', '-')}",
                         f"본문 {stats.get('contents', '-')}",
+                        f"AI 요약 {stats.get('summaries', '-')}",
                     ]
                 )
             )
@@ -1273,6 +1274,12 @@ class OpsToolApp:
                 fetch.get_inventory_limits()  # _RUNTIME_LIMITS 확인
                 data = fetch.build_data(debug=False)
                 sync_result = fetch.save_data(data)
+                try:
+                    summary_backfill = fetch.backfill_inventory_summaries()
+                except Exception as exc:
+                    summary_backfill = {"ok": False, "error": str(exc)}
+                if isinstance(sync_result, dict):
+                    sync_result = {**sync_result, "summary_backfill": summary_backfill}
             out_stream.flush()
             err_stream.flush()
             elapsed = time.time() - started
@@ -1316,6 +1323,20 @@ class OpsToolApp:
                 f"핫뉴스 +{result.get('news_upsert', 0)} ~{result.get('news_delete', 0)} / "
                 f"실시간 검색 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
             )
+            summary_backfill = result.get("summary_backfill")
+            if isinstance(summary_backfill, dict):
+                if summary_backfill.get("ok"):
+                    self._log(
+                        "info",
+                        "AI 요약 백필: "
+                        f"{summary_backfill.get('updated', 0)}개 갱신 · "
+                        f"실패 {summary_backfill.get('failed', 0)}개",
+                    )
+                elif summary_backfill.get("error"):
+                    self._log(
+                        "warn",
+                        f"AI 요약 백필 실패: {summary_backfill.get('error')}",
+                    )
             self.var_footer.set(f"수집 완료 · {self.last_crawl_text}")
         else:
             reason = result.get("error", "알 수 없는 오류")

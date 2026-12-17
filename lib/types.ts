@@ -18,6 +18,9 @@ export interface Item {
   originalUrl?: string;
   summary?: string;
   content?: string;
+  aiSummary?: string;
+  aiSummaryModel?: string;
+  aiSummaryAt?: string;
   state?: string;
   delta?: number;
   traffic?: string;

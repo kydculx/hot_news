@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import datetime
 import base64
+import hashlib
 import html as H
 import json
 import math
 import os
 import re
+import shutil
 import signal
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -39,6 +42,17 @@ CONTENT_CACHE_VERSION = 2
 CONTENT_BUDGET_SECONDS = 12
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
+SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
+SUMMARY_CACHE_VERSION = 1
+SUMMARY_MAX_CHARS = 800
+SUMMARY_BUDGET_SECONDS = 90
+SUMMARY_MAX_WORKERS = 3
+SUMMARY_TIMEOUT_SECONDS = 45
+DEFAULT_SUMMARY_MODELS = (
+    ("opencode-go", "beam-contributor"),
+    ("opencode-go", "iceman-contributor-free"),
+    ("opencode", "deepseek-v4.1-flash-free"),
+)
 INVENTORY_MIN = 10
 INVENTORY_MAX = 30
 DEFAULT_NEWS_LIMIT = 15
@@ -1184,6 +1198,422 @@ def enrich_contents(
         else:
             obj.pop("content", None)
     return count
+
+
+# ---------------------------------------------------------------- AI article summary
+# 로컬 OpenCode API로 기사 본문을 쉬운 말 요약(aiSummary)으로 만든다.
+# 웹사이트는 OpenCode를 호출하지 않고 Supabase에 저장된 결과만 표시한다.
+def _load_summary_cache() -> dict:
+    if not SUMMARY_CACHE_FILE.exists():
+        return {}
+    try:
+        cache = json.loads(SUMMARY_CACHE_FILE.read_text(encoding="utf-8"))
+        return cache if isinstance(cache, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_summary_cache(cache: dict) -> None:
+    try:
+        SUMMARY_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SUMMARY_CACHE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(SUMMARY_CACHE_FILE)
+    except Exception:
+        pass
+
+
+def _summary_cache_key(text: str) -> str:
+    normalized = re.sub(r"\s+", " ", text).strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _summary_enabled() -> bool:
+    _load_local_env()
+    raw = os.environ.get("OPENCODE_SUMMARY_ENABLED", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _summary_models() -> list[tuple[str, str]]:
+    _load_local_env()
+    tokens: list[str] = []
+    configured = os.environ.get("OPENCODE_SUMMARY_MODEL", "").strip()
+    if configured:
+        tokens.append(configured)
+    else:
+        tokens.extend(f"{provider}/{model}" for provider, model in DEFAULT_SUMMARY_MODELS)
+    fallback = os.environ.get("OPENCODE_SUMMARY_FALLBACK_MODELS", "").strip()
+    if fallback:
+        tokens.extend(token.strip() for token in fallback.split(",") if token.strip())
+
+    models: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if "/" not in token:
+            continue
+        provider, model_id = token.split("/", 1)
+        provider = provider.strip()
+        model_id = model_id.strip()
+        label = f"{provider}/{model_id}"
+        if provider and model_id and label not in seen:
+            seen.add(label)
+            models.append((provider, model_id))
+    return models
+
+
+def _summary_env_float(name: str, default: float, minimum: float, maximum: float) -> float:
+    _load_local_env()
+    try:
+        value = float(os.environ.get(name, "") or default)
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
+
+def _summary_budget() -> float:
+    return _summary_env_float("OPENCODE_SUMMARY_BUDGET", SUMMARY_BUDGET_SECONDS, 5.0, 240.0)
+
+
+def _summary_workers() -> int:
+    return int(_summary_env_float("OPENCODE_SUMMARY_WORKERS", SUMMARY_MAX_WORKERS, 1.0, 8.0))
+
+
+def _summary_timeout() -> float:
+    return _summary_env_float("OPENCODE_SUMMARY_TIMEOUT", SUMMARY_TIMEOUT_SECONDS, 5.0, 120.0)
+
+
+def _build_summary_prompt(title: str, text: str) -> str:
+    safe_title = re.sub(r"\s+", " ", str(title or "")).strip()[:160]
+    body = str(text or "").strip()[:1800]
+    return (
+        "너는 '쉬운뉴스'의 뉴스 요약 편집자다. 아래 기사 제목과 본문만 근거로 핵심 내용을 쉬운 한국어로 요약해라.\n"
+        "규칙:\n"
+        "- 본문에 없는 사실은 추측하거나 추가하지 마라.\n"
+        "- 중립적이고 담백하게 작성해라.\n"
+        "- 2~3문장으로 요약하고, 꼭 필요한 경우에만 <strong> 태그로 핵심어를 강조해라.\n"
+        "- HTML 태그는 <p>, <strong>, <mark>, <br>만 사용할 수 있다.\n"
+        "- 출력은 요약 본문만 작성하고 제목, 머리말, 설명, 코드블록을 붙이지 마라.\n"
+        "- 전체 분량은 280자 이내로 해라.\n\n"
+        f"제목: {safe_title}\n본문: {body}"
+    )
+
+
+def _error_text(raw: str) -> str:
+    value = str(raw or "").strip()
+    try:
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return str(parsed.get("message") or parsed.get("_tag") or value)[:240]
+    except Exception:
+        pass
+    return value[:240]
+
+
+def _call_opencode_generate(
+    prompt: str, provider: str, model_id: str, timeout: float
+) -> str:
+    _load_local_env()
+    binary = os.environ.get("OPENCODE_BIN") or shutil.which("opencode") or "opencode"
+    payload = json.dumps(
+        {
+            "prompt": prompt,
+            "model": {"providerID": provider, "id": model_id},
+        },
+        ensure_ascii=False,
+    )
+    command = [
+        binary,
+        "api",
+        "post",
+        "/api/experimental/generate/text",
+        "--data",
+        payload,
+    ]
+    try:
+        proc = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("opencode CLI를 찾지 못했습니다") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("OpenCode 응답 시간 초과") from exc
+    stdout = (proc.stdout or "").strip()
+    stderr = (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        raise RuntimeError(_error_text(stdout or stderr) or f"HTTP {proc.returncode}")
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"OpenCode 응답 JSON 파싱 실패: {stdout[:160]}") from exc
+    text = str((parsed.get("data") or {}).get("text") or "").strip()
+    if not text:
+        raise RuntimeError("OpenCode 빈 응답")
+    return text
+
+
+def _normalize_ai_summary(text: str) -> str:
+    value = str(text or "").strip()
+    value = re.sub(r"^```(?:html)?\s*", "", value, flags=re.I)
+    value = re.sub(r"\s*```$", "", value)
+    value = re.sub(r"^(?:AI\s*)?요약\s*[:：]\s*", "", value, flags=re.I)
+    value = value.strip().strip('"').strip("'").strip()
+    if len(value) > SUMMARY_MAX_CHARS:
+        value = value[:SUMMARY_MAX_CHARS].rstrip()
+    return value
+
+
+def _generate_summary_with_fallback(
+    title: str, text: str, timeout: float
+) -> tuple[str, str]:
+    prompt = _build_summary_prompt(title, text)
+    failures: list[str] = []
+    for provider, model_id in _summary_models():
+        try:
+            raw = _call_opencode_generate(prompt, provider, model_id, timeout)
+            summary = _normalize_ai_summary(raw)
+            if summary:
+                return summary, f"{provider}/{model_id}"
+            failures.append(f"{provider}/{model_id}: 빈 응답")
+        except Exception as exc:
+            failures.append(f"{provider}/{model_id}: {str(exc)[:180]}")
+    raise RuntimeError(" | ".join(failures)[:600] or "사용 가능한 무료 요약 모델 없음")
+
+
+def _apply_ai_summaries(
+    targets: list[dict],
+    budget: float | None = None,
+    max_workers: int | None = None,
+) -> dict:
+    stats = {
+        "items": 0,
+        "unique": 0,
+        "generated": 0,
+        "cached": 0,
+        "failed": 0,
+        "errors": [],
+    }
+    if not _summary_enabled():
+        stats["disabled"] = True
+        return stats
+
+    cache = _load_summary_cache()
+    entries: list[tuple[str, str, dict]] = []
+    valid_keys: set[str] = set()
+    for obj in targets:
+        if not isinstance(obj, dict):
+            continue
+        if str(obj.get("aiSummary") or "").strip():
+            stats["items"] += 1
+            continue
+        text = str(obj.get("content") or obj.get("summary") or "").strip()
+        if len(text) < 20:
+            continue
+        key = _summary_cache_key(text)
+        entries.append((key, text, obj))
+        valid_keys.add(key)
+
+    models = _summary_models()
+    pending: dict[str, tuple[str, str]] = {}
+    for key, text, obj in entries:
+        entry = cache.get(key)
+        usable = (
+            isinstance(entry, dict)
+            and entry.get("version") == SUMMARY_CACHE_VERSION
+            and bool(str(entry.get("summary") or "").strip())
+        )
+        if usable:
+            continue
+        if key not in pending:
+            title = str(obj.get("title") or obj.get("keyword") or "").strip()
+            pending[key] = (title, text)
+
+    errors: list[str] = []
+    generated_keys: set[str] = set()
+    if pending and models:
+        deadline = time.time() + max(1.0, float(budget if budget is not None else _summary_budget()))
+        worker_count = max(
+            1,
+            min(8, int(max_workers if max_workers is not None else _summary_workers()), len(pending)),
+        )
+        timeout = _summary_timeout()
+        executor = ThreadPoolExecutor(max_workers=worker_count)
+        futures = {
+            executor.submit(_generate_summary_with_fallback, title, text, timeout): key
+            for key, (title, text) in pending.items()
+        }
+        try:
+            for future in as_completed(futures, timeout=max(0.1, deadline - time.time())):
+                key = futures[future]
+                try:
+                    summary, model_used = future.result()
+                    cache[key] = {
+                        "summary": summary,
+                        "model": model_used,
+                        "version": SUMMARY_CACHE_VERSION,
+                        "at": time.time(),
+                        "updatedAt": now_kst().isoformat(timespec="seconds"),
+                    }
+                    generated_keys.add(key)
+                except Exception as exc:
+                    errors.append(str(exc)[:220])
+        except FutureTimeoutError:
+            errors.append("요약 생성 시간 초과")
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+    elif pending and not models:
+        errors.append("사용 가능한 무료 요약 모델이 없습니다")
+
+    if generated_keys:
+        if len(cache) > 2000:
+            recent = sorted(
+                cache.items(),
+                key=lambda pair: float((pair[1] or {}).get("at") or 0),
+                reverse=True,
+            )[:2000]
+            cache = dict(recent)
+        _save_summary_cache(cache)
+
+    iso_now = now_kst().isoformat(timespec="seconds")
+    applied_keys: set[str] = set()
+    for key, _text, obj in entries:
+        entry = cache.get(key)
+        if not (
+            isinstance(entry, dict)
+            and entry.get("version") == SUMMARY_CACHE_VERSION
+            and str(entry.get("summary") or "").strip()
+        ):
+            continue
+        summary = str(entry.get("summary") or "").strip()
+        obj["aiSummary"] = summary
+        obj["aiSummaryModel"] = str(entry.get("model") or "")
+        obj["aiSummaryAt"] = str(entry.get("updatedAt") or iso_now)
+        stats["items"] += 1
+        applied_keys.add(key)
+
+    stats["unique"] = len(valid_keys)
+    stats["generated"] = len(generated_keys & applied_keys)
+    stats["cached"] = len(applied_keys - generated_keys)
+    stats["failed"] = len(valid_keys - applied_keys)
+    stats["errors"] = errors[:5]
+    return stats
+
+
+def summarize_contents(
+    items: list[dict],
+    search_items: list[dict],
+    budget: float = SUMMARY_BUDGET_SECONDS,
+    max_workers: int = SUMMARY_MAX_WORKERS,
+) -> int:
+    """기사 본문을 로컬 OpenCode API로 요약해 aiSummary 필드에 저장한다."""
+    targets = [
+        obj
+        for obj in list(items or []) + list(search_items or [])
+        if isinstance(obj, dict)
+    ]
+    if not targets:
+        return 0
+    stats = _apply_ai_summaries(targets, budget=budget, max_workers=max_workers)
+    if stats.get("disabled"):
+        return sum(1 for obj in targets if str(obj.get("aiSummary") or "").strip())
+    print(
+        "[summaries] "
+        f"{stats['items']}개 준비 (신규 {stats['generated']} / 캐시 {stats['cached']} / 실패 {stats['failed']})",
+        flush=True,
+    )
+    for error in list(stats.get("errors") or [])[:2]:
+        print(f"[summaries] 실패: {error}", file=sys.stderr, flush=True)
+    return int(stats["items"])
+
+
+def backfill_inventory_summaries(
+    budget: float = SUMMARY_BUDGET_SECONDS,
+    max_workers: int = SUMMARY_MAX_WORKERS,
+) -> dict:
+    """이미 저장된 Supabase 인벤토리 행 중 aiSummary가 없는 항목을 백필한다."""
+    url, key = _supabase_config()
+    if not url or not key:
+        return {"ok": False, "error": "Supabase 설정(.env.local) 없음"}
+    try:
+        rows = _supabase_request(
+            url,
+            key,
+            "/rest/v1/inventory_items?select=mode,keyword,data",
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"인벤토리 조회 실패: {exc}"}
+    if not isinstance(rows, list):
+        return {"ok": False, "error": "인벤토리 조회 실패"}
+
+    targets: list[dict] = []
+    pairs: list[tuple[dict, dict]] = []
+    existing = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        data = row.get("data")
+        if not isinstance(data, dict):
+            continue
+        if str(data.get("aiSummary") or "").strip():
+            existing += 1
+            continue
+        copied = dict(data)
+        targets.append(copied)
+        pairs.append((row, copied))
+
+    if not targets:
+        return {
+            "ok": True,
+            "total": len(rows),
+            "existing": existing,
+            "updated": 0,
+            "generated": 0,
+            "cached": 0,
+            "failed": 0,
+            "errors": [],
+        }
+
+    stats = _apply_ai_summaries(targets, budget=budget, max_workers=max_workers)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    updated = 0
+    patch_errors: list[str] = []
+    for row, copied in pairs:
+        if not str(copied.get("aiSummary") or "").strip():
+            continue
+        mode = str(row.get("mode") or "news")
+        keyword = str(row.get("keyword") or "").strip()
+        if not keyword:
+            continue
+        encoded = urllib.parse.quote(keyword, safe="")
+        try:
+            _supabase_request(
+                url,
+                key,
+                f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
+                method="PATCH",
+                payload={"data": copied, "updated_at": now_iso},
+            )
+            updated += 1
+        except Exception as exc:
+            patch_errors.append(f"{keyword}: {str(exc)[:120]}")
+    print(
+        "[summaries] 백필 "
+        f"{updated}개 갱신 (신규 {stats['generated']} / 캐시 {stats['cached']} / 실패 {stats['failed']})",
+        flush=True,
+    )
+    errors = list(stats.get("errors") or []) + patch_errors
+    return {
+        "ok": True,
+        "total": len(rows),
+        "existing": existing,
+        "updated": updated,
+        "generated": stats["generated"],
+        "cached": stats["cached"],
+        "failed": int(stats["failed"]) + len(patch_errors),
+        "errors": errors[:5],
+    }
 
 
 def clean_title(text: str) -> str:
@@ -2492,6 +2922,13 @@ def build_data(debug: bool = False) -> dict:
     except Exception as exc:
         errors.append(f"naver image fallback: {exc}")
 
+    # 로컬 OpenCode API로 기사 본문을 쉬운 말 요약(aiSummary)으로 만든다.
+    try:
+        summary_count = summarize_contents(items, sc_items)
+    except Exception as exc:
+        errors.append(f"summaries: {exc}")
+        summary_count = 0
+
     total_docs = len(docs) + sum(len(i["news"]) for i in issues)
     search_total = (
         len(search.get("items", []))
@@ -2517,6 +2954,7 @@ def build_data(debug: bool = False) -> dict:
             "search": search_total,
             "images": image_count,
             "contents": content_count,
+            "summaries": summary_count,
         },
         "sourceStatus": status,
         "errors": errors,
@@ -2929,6 +3367,10 @@ def save_data(data: dict, path: Path = OUT_FILE) -> dict:
 
 
 def main() -> int:
+    if "--backfill-summaries" in sys.argv:
+        result = backfill_inventory_summaries()
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result.get("ok") else 1
     debug = "--debug" in sys.argv
     if hasattr(signal, "SIGALRM"):
         def _deadline(signum, frame):
@@ -2947,6 +3389,8 @@ def main() -> int:
         except Exception:
             pass
     save_data(data)
+    backfill_result = backfill_inventory_summaries()
+    print(f"AI 요약 백필: {json.dumps(backfill_result, ensure_ascii=False)}")
     print(
         f"saved {data['stats']['topics']} topics + "
         f"{data['stats'].get('search', 0)} search ranks from {data['stats']['docs']} docs"

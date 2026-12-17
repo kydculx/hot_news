@@ -37,7 +37,8 @@ export default function FocusedArticle({
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const title = item.title || item.keyword;
-  const body = item.content || item.summary;
+  const aiSummary = item.aiSummary?.trim() || "";
+  const body = aiSummary || item.content || item.summary;
   const htmlBody = useMemo(() => {
     if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
     const sanitized = sanitizeArticleHtml(body);
@@ -330,6 +331,12 @@ export default function FocusedArticle({
             {isSearch ? (
               <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
                 {item.title || item.keyword}
+              </div>
+            ) : null}
+
+            {aiSummary ? (
+              <div className="mb-2 inline-flex items-center rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.3px] text-[#7dd3fc]">
+                AI 요약
               </div>
             ) : null}
 
