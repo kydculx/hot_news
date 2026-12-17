@@ -1,10 +1,71 @@
 import type { Metadata, Viewport } from "next";
 
+import {
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+} from "@/lib/site";
+
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "대한민국 실시간 핫뉴스 · 실시간 검색",
-  description: "대한민국 실시간 핫뉴스 히트맵과 실시간 검색",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: SITE_TITLE,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME, url: SITE_URL }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
+  category: "뉴스",
+  keywords: [
+    "실시간 핫뉴스",
+    "실시간 검색어",
+    "실시간 검색",
+    "오늘의 이슈",
+    "뉴스 히트맵",
+    "대한민국 실시간 뉴스",
+    "핫뉴스",
+    "이슈 키워드",
+    "네이버 실시간 검색",
+    "줌 실시간 검색어",
+    "이지뉴스",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
+  openGraph: {
+    type: "website",
+    locale: "ko_KR",
+    url: "/",
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  formatDetection: {
+    telephone: false,
+    address: false,
+    email: false,
+  },
 };
 
 export const viewport: Viewport = {
