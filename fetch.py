@@ -1298,7 +1298,7 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 뉴스 보도문처럼 사실만 나열하지 말고, 왜 중요한 일인지 어떤 의미인지 옆 사람에게 알려주듯 풀어서 설명해라.\n"
         "- 어려운 용어가 나오면 '쉽게 말하면 ~예요'처럼 쉬운 말로 바꿔서 설명해라.\n"
         "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
-        "- 문단은 2~3개로 나누고, 문단 사이에는 <br><br>를 넣어 빈 줄로 구분해라. 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
+        "- 문단은 4~5개로 나누고, 각 문단은 2문장 내외로 짧게 구성해라. 문단이 바뀔 때마다 <br><br>를 넣어 빈 줄로 구분해라. 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
         "- 요약에서 핵심 키워드나 중요한 구절을 각 문단마다 최소 1개 이상, 전체 4~6개를 <mark> 태그로 감싸서 강조해라.\n"
         "- 강조가 앞부분에만 몰리지 않도록 시작·중간·끝 문단에 고르게 배치해라.\n"
         "- 요약 HTML 태그는 <mark>, <br>만 사용할 수 있다. <p>, <strong> 태그는 쓰지 마라.\n"
@@ -1552,7 +1552,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             result.append(paragraph)
             continue
         updated, added = _add_marks_to_paragraph(
-            paragraph, terms, used_terms, max_marks=2
+            paragraph, terms, used_terms, max_marks=1
         )
         if added == 0:
             plain = re.sub(r"<[^>]+>", " ", paragraph)
@@ -1570,7 +1570,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
 
 
 def _format_summary_paragraphs(summary: str) -> str:
-    """한 덩어리로 나온 요약을 읽기 좋은 2~3개 문단으로 정리한다."""
+    """한 덩어리로 나온 요약을 2문장 내외의 짧은 문단 4~5개로 정리한다."""
     value = str(summary or "")
     value = re.sub(r"(?:<br\s*/?>\s*)+", " ", value, flags=re.I)
     value = re.sub(r"\s+", " ", value).strip()
@@ -1581,9 +1581,9 @@ def _format_summary_paragraphs(summary: str) -> str:
         for part in re.split(r"(?<=[.!?])\s+", value)
         if part.strip()
     ]
-    if len(sentences) <= 4:
+    if len(sentences) <= 2:
         return value
-    paragraph_count = 3 if len(sentences) >= 7 else 2
+    paragraph_count = min(5, max(2, math.ceil(len(sentences) / 2)))
     per_paragraph = math.ceil(len(sentences) / paragraph_count)
     paragraphs = [
         " ".join(sentences[index : index + per_paragraph])
