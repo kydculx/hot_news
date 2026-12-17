@@ -119,7 +119,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const modeRef = useRef<Mode>("news");
 
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
-  const [selectedSearchRank, setSelectedSearchRank] = useState<number | null>(null);
+  const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -284,10 +284,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           : null
       );
     } else {
-      setSelectedSearchRank((prevRank) =>
-        prevRank != null &&
-        nextItems.some((item) => Number(item.rank) === Number(prevRank))
-          ? prevRank
+      setSelectedSearchKeyword((prevKeyword) =>
+        prevKeyword && nextItems.some((item) => item.keyword === prevKeyword)
+          ? prevKeyword
           : null
       );
     }
@@ -501,17 +500,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         setSelectedKeyword(null);
         setFocusOrigin(null);
       }
-    } else if (selectedSearchRank != null) {
-      if (
-        !activeList.some(
-          (item) => Number(item.rank) === Number(selectedSearchRank)
-        )
-      ) {
-        setSelectedSearchRank(null);
+    } else if (selectedSearchKeyword != null) {
+      if (!activeList.some((item) => item.keyword === selectedSearchKeyword)) {
+        setSelectedSearchKeyword(null);
         setFocusOrigin(null);
       }
     }
-  }, [data, mode, selectedKeyword, selectedSearchRank]);
+  }, [data, mode, selectedKeyword, selectedSearchKeyword]);
 
   const switchMode = (next: Mode) => {
     if (next === modeRef.current) return;
@@ -550,15 +545,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ? selectedKeyword
         ? list.find((item) => item.keyword === selectedKeyword)
         : undefined
-      : selectedSearchRank != null
-        ? list.find(
-            (item) => Number(item.rank) === Number(selectedSearchRank)
-          )
+      : selectedSearchKeyword
+        ? list.find((item) => item.keyword === selectedSearchKeyword)
         : undefined;
 
   const closeFocused = () => {
     if (mode === "search") {
-      setSelectedSearchRank(null);
+      setSelectedSearchKeyword(null);
     } else {
       setSelectedKeyword(null);
     }
@@ -568,8 +561,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const activateTile = (item: Item, element: HTMLElement) => {
     const isSearch = mode === "search";
     const alreadySelected = isSearch
-      ? selectedSearchRank != null &&
-        Number(selectedSearchRank) === Number(item.rank)
+      ? selectedSearchKeyword === item.keyword
       : selectedKeyword === item.keyword;
     if (alreadySelected) {
       closeFocused();
@@ -583,7 +575,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       height: box.height,
     });
     if (isSearch) {
-      setSelectedSearchRank(item.rank);
+      setSelectedSearchKeyword(item.keyword);
     } else {
       setSelectedKeyword(item.keyword);
     }
@@ -736,8 +728,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 const th = Math.max(1, rect.h);
                 const isSearch = mode === "search";
                 const selected = isSearch
-                  ? selectedSearchRank != null &&
-                    Number(selectedSearchRank) === Number(item.rank)
+                  ? selectedSearchKeyword === item.keyword
                   : selectedKeyword === item.keyword;
                 const dir = movementDir(item);
                 const locked = lockedKeys.has(item.keyword);

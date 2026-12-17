@@ -2622,6 +2622,9 @@ def combine_search(sources: list[dict]) -> dict:
         url_entry = next((e for e in members if e.get("url") and e["source"] == "naver"), None)
         if url_entry is None:
             url_entry = next((e for e in members if e.get("url")), None)
+        # 제목과 URL은 반드시 같은 기사 항목에서 함께 가져온다.
+        if url_entry is not None and url_entry.get("title"):
+            title_entry = url_entry
         base = sum(
             (11 - entry["rank"]) * SEARCH_SOURCE_WEIGHTS.get(src, 1.0)
             for src, entry in by_source.items()
@@ -3203,6 +3206,8 @@ def build_data(debug: bool = False) -> dict:
         failures = 0
         item["url"] = hit["url"]
         item["urlSource"] = hit.get("urlSource", "gnews")
+        if hit.get("title"):
+            item["title"] = clean_title(str(hit["title"]))
         if not any(r.get("url") == hit["url"] for r in item.get("related", [])):
             item.setdefault("related", []).append(
                 {
@@ -3217,7 +3222,9 @@ def build_data(debug: bool = False) -> dict:
             break
         if item.get("url"):
             continue
-        hit = fetch_article_for_keyword(item["keyword"])
+        hit = _fetch_article_from_naver(item["keyword"]) or fetch_article_for_keyword(
+            item["keyword"]
+        )
         budget -= 1
         if not hit:
             failures += 1
@@ -3225,8 +3232,8 @@ def build_data(debug: bool = False) -> dict:
         failures = 0
         item["url"] = hit["url"]
         item["urlSource"] = hit.get("urlSource", "gnews")
-        if not item.get("title") or item["title"] == item["keyword"]:
-            item["title"] = hit["title"]
+        if hit.get("title"):
+            item["title"] = clean_title(str(hit["title"]))
 
     # URL이 없는 관련기사는 제목으로 원문을 찾아 사진까지 붙일 수 있게 한다.
     related_deadline = time.time() + 10
