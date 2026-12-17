@@ -261,6 +261,50 @@ body.folding .tile.touch-hover .tile-photo {
   transition: none !important;
 }
 
+/* 랜덤 타일 shimmer */
+.tile.tile-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.05) 46%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0.05) 54%,
+    transparent 62%
+  );
+  transform: translateX(-75%);
+  animation: tileShimmer 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes tileShimmer {
+  0% {
+    transform: translateX(-75%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(75%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile.tile-shimmer::after {
+    animation: none;
+    display: none;
+  }
+}
+
 .tile.sel {
   z-index: 4;
 }

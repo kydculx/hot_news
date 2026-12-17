@@ -122,6 +122,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const sizeRef = useRef({ w: 0, h: 0 });
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
+  const [shimmerKeys, setShimmerKeys] = useState<Set<string>>(() => new Set());
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
   const [fxNew, setFxNew] = useState<Set<string>>(() => new Set());
   const [fxReveal, setFxReveal] = useState<Set<string>>(() => new Set());
@@ -176,6 +177,56 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       foldRunRef.current += 1;
       document.body.classList.remove("folding");
       document.body.classList.remove("mode-search");
+    };
+  }, []);
+
+  /* 랜덤 타일 shimmer 효과 */
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    let stopped = false;
+    let nextTimer: number | null = null;
+    let clearTimer: number | null = null;
+
+    const schedule = () => {
+      const delay = 1800 + Math.random() * 3000;
+      nextTimer = window.setTimeout(() => {
+        if (stopped) return;
+        const available = Array.from(
+          document.querySelectorAll<HTMLElement>(".tile")
+        )
+          .map((tile) => tile.dataset.k || "")
+          .filter(Boolean);
+        if (available.length) {
+          const count = Math.min(
+            available.length,
+            Math.random() < 0.55 ? 1 : Math.random() < 0.8 ? 2 : 3
+          );
+          const chosen: string[] = [];
+          while (chosen.length < count) {
+            const pick =
+              available[Math.floor(Math.random() * available.length)];
+            if (pick && !chosen.includes(pick)) chosen.push(pick);
+          }
+          setShimmerKeys(new Set(chosen));
+          clearTimer = window.setTimeout(() => {
+            if (!stopped) setShimmerKeys(new Set());
+          }, 1400);
+        }
+        schedule();
+      }, delay);
+    };
+
+    schedule();
+    return () => {
+      stopped = true;
+      if (nextTimer !== null) window.clearTimeout(nextTimer);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
   }, []);
 
@@ -680,6 +731,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   fxNew.has(item.keyword) ? "tile-new" : "",
                   fxReveal.has(item.keyword) ? "page-reveal" : "",
                   fxGlow.has(item.keyword) ? "tile-text-glow" : "",
+                  shimmerKeys.has(item.keyword) ? "tile-shimmer" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");
