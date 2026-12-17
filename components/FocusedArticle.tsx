@@ -336,12 +336,12 @@ export default function FocusedArticle({
                   dangerouslySetInnerHTML={{ __html: htmlBody }}
                 />
               ) : (
-                <p className="m-0 whitespace-pre-line text-[13px] leading-[1.78] text-[#cbd5e1] [word-break:keep-all]">
+                <p className="m-0 whitespace-pre-line text-[16px] leading-[1.72] text-[#cbd5e1] [word-break:keep-all]">
                   {body}
                 </p>
               )
             ) : (
-              <p className="m-0 text-[13px] leading-[1.7] text-[#94a3b8]">
+              <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
                 본문 요약이 없습니다. 원문 기사에서 확인하세요.
               </p>
             )}

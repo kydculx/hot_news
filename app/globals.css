@@ -285,8 +285,8 @@ body.folding .tile.touch-hover .tile-photo {
 /* 기사 본문 HTML 서식 */
 .article-content {
   color: #cbd5e1;
-  font-size: 13px;
-  line-height: 1.78;
+  font-size: 16px;
+  line-height: 1.72;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
