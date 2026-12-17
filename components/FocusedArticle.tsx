@@ -309,10 +309,14 @@ export default function FocusedArticle({
               ref={heroTextRef}
               className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
             >
-              <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
-                {isSearch && item.rank ? `${item.rank}위` : item.keyword}
-              </div>
-              <h2 className="mt-1 line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]">
+              {!isSearch ? (
+                <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
+                  {item.keyword}
+                </div>
+              ) : null}
+              <h2
+                className={`${isSearch ? "" : "mt-1 "}line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]`}
+              >
                 {isSearch ? item.keyword : title}
               </h2>
             </div>
