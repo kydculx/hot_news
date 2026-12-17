@@ -573,12 +573,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             </h1>
             <span
               aria-label={`LIVE 업데이트 ${when}`}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:px-1.5 max-[860px]:py-[2px] max-[860px]:text-[10px]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] py-[2px] pl-[3px] pr-2 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:py-[2px] max-[860px]:pl-[2px] max-[860px]:pr-1.5 max-[860px]:text-[10px]"
             >
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.65)]"
-              />
+              <span className="rounded-full bg-[#123426] px-1.5 py-[3px] text-[8.5px] font-extrabold leading-none tracking-[0.4px] text-[#34d399] max-[860px]:px-1 max-[860px]:py-[2.5px] max-[860px]:text-[8px]">
+                LIVE
+              </span>
               <span>{when}</span>
             </span>
           </div>
