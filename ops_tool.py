@@ -288,6 +288,7 @@ class OpsToolApp:
         self.settings = Settings()
         self.news_items: list[dict] = []
         self.search_items: list[dict] = []
+        self.breaking_items: list[dict] = []
         self.state: dict = {}
 
         self.crawling = False
@@ -696,10 +697,12 @@ class OpsToolApp:
 
         self.tab_news = ttk.Frame(self.notebook, padding=8)
         self.tab_search = ttk.Frame(self.notebook, padding=8)
+        self.tab_breaking = ttk.Frame(self.notebook, padding=8)
         self.tab_sources = ttk.Frame(self.notebook, padding=8)
         self.tab_log = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.tab_news, text="핫뉴스 (0)")
         self.notebook.add(self.tab_search, text="실시간 검색 (0)")
+        self.notebook.add(self.tab_breaking, text="속보 (0)")
         self.notebook.add(self.tab_sources, text="소스 상태")
         self.notebook.add(self.tab_log, text="로그")
 
@@ -718,6 +721,14 @@ class OpsToolApp:
             widths=(50, 200, 460, 58, 60, 160),
             stretch_col="title",
             on_open=self._open_search_row,
+        )
+        self.tree_breaking = self._build_inventory_tab(
+            self.tab_breaking,
+            columns=("num", "title", "source", "published", "link"),
+            headings=("순번", "속보 헤드라인", "언론사", "발행 시각", "원문 링크"),
+            widths=(50, 430, 120, 135, 320),
+            stretch_col="title",
+            on_open=self._open_breaking_row,
         )
         self._build_sources_tab()
         self._build_log_tab()
@@ -749,7 +760,9 @@ class OpsToolApp:
         tree = ttk.Treeview(parent, columns=columns, show="headings")
         for col, heading, width in zip(columns, headings, widths):
             tree.heading(col, text=heading)
-            anchor = "w" if col in ("title", "keyword", "sources") else "center"
+            anchor = (
+                "w" if col in ("title", "keyword", "sources", "link") else "center"
+            )
             tree.column(
                 col,
                 width=width,
@@ -1008,8 +1021,46 @@ class OpsToolApp:
         self.state = state
         self._set_connection(True)
 
+        meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
+        raw_breaking = meta.get("breaking") if isinstance(meta.get("breaking"), list) else []
+        breaking: list[dict] = []
+        for entry in raw_breaking:
+            if not isinstance(entry, dict):
+                continue
+            title = str(entry.get("title") or "").strip()
+            url = str(entry.get("url") or "").strip()
+            if not title or not url:
+                continue
+            breaking.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "source": str(entry.get("source") or "").strip(),
+                    "publishedAt": str(entry.get("publishedAt") or "").strip(),
+                }
+            )
+            if len(breaking) >= fetch.BREAKING_MAX_ITEMS:
+                break
+        self.breaking_items = breaking
+
         self.notebook.tab(0, text=f"핫뉴스 ({len(news)})")
         self.notebook.tab(1, text=f"실시간 검색 ({len(search)})")
+        self.notebook.tab(2, text=f"속보 ({len(breaking)})")
+
+        self.tree_breaking.delete(*self.tree_breaking.get_children())
+        for index, item in enumerate(breaking, 1):
+            published = self._format_iso(item.get("publishedAt"))
+            self.tree_breaking.insert(
+                "",
+                "end",
+                values=(
+                    index,
+                    item["title"],
+                    item.get("source") or "—",
+                    published,
+                    item["url"],
+                ),
+            )
 
         self.tree_news.delete(*self.tree_news.get_children())
         for item in news:
@@ -1073,7 +1124,8 @@ class OpsToolApp:
         self._render_state(state)
         self._log(
             "info",
-            f"인벤토리 로드: 핫뉴스 {len(news)}개 / 실시간 검색 {len(search)}개",
+            f"인벤토리 로드: 핫뉴스 {len(news)}개 / 실시간 검색 {len(search)}개 / "
+            f"속보 {len(breaking)}개",
         )
 
     def _render_state(self, state: dict) -> None:
@@ -1088,6 +1140,7 @@ class OpsToolApp:
                         f"토픽 {stats.get('topics', '-')}",
                         f"교차 매칭 {stats.get('matched', '-')}",
                         f"검색 신호 {stats.get('search', '-')}",
+                        f"속보 {stats.get('breaking', '-')}",
                         f"이미지 {stats.get('images', '-')}",
                         f"본문 {stats.get('contents', '-')}",
                         f"AI 요약 {stats.get('summaries', '-')}",
@@ -1425,6 +1478,24 @@ class OpsToolApp:
         idx = self.tree_search.index(row_id)
         if 0 <= idx < len(self.search_items):
             self._open_item(self.search_items[idx])
+
+    def _open_breaking_row(self, event) -> None:
+        row_id = self.tree_breaking.identify_row(event.y)
+        if not row_id:
+            return
+        idx = self.tree_breaking.index(row_id)
+        if not (0 <= idx < len(self.breaking_items)):
+            return
+        item = self.breaking_items[idx]
+        url = str(item.get("url") or "").strip()
+        if not url:
+            self._log("warn", "속보 항목에 원문 URL이 없습니다.")
+            return
+        try:
+            webbrowser.open(url, new=2)
+            self._log("info", f"속보 원문 열기: {item.get('title', '')} → {url}")
+        except Exception as exc:
+            self._log("error", f"브라우저 열기 실패: {exc}")
 
     def _open_item(self, item: dict) -> None:
         url = item.get("originalUrl") or item.get("url")
