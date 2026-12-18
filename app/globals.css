@@ -295,7 +295,7 @@ body.folding .tile.touch-hover .tile-photo img {
   transition: none !important;
 }
 
-/* 랜덤 타일 shimmer: 실제 유리 반사처럼 넓고 부드러운 빛이 천천히 스며든다 */
+/* 랜덤 타일 shimmer: 선명하고 쨍한 유리 반사 빛이 타일을 가로지른다 */
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
@@ -305,15 +305,15 @@ body.folding .tile.touch-hover .tile-photo img {
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(214, 235, 255, 0.02) 18%,
-    rgba(232, 244, 255, 0.07) 36%,
-    rgba(255, 255, 255, 0.18) 50%,
-    rgba(232, 244, 255, 0.07) 64%,
-    rgba(214, 235, 255, 0.015) 82%,
+    rgba(125, 211, 252, 0.06) 18%,
+    rgba(186, 230, 253, 0.32) 40%,
+    rgba(255, 255, 255, 0.82) 50%,
+    rgba(186, 230, 253, 0.32) 60%,
+    rgba(125, 211, 252, 0.06) 82%,
     rgba(255, 255, 255, 0) 100%
   );
   transform: translateX(-100%) skewX(-18deg);
-  filter: blur(10px);
+  filter: blur(3px);
   opacity: 0;
   animation: tileShimmer var(--shimmer-duration, 2.8s)
     cubic-bezier(0.37, 0, 0.63, 1) var(--shimmer-delay, 0ms) forwards;
@@ -326,14 +326,14 @@ body.folding .tile.touch-hover .tile-photo img {
     transform: translateX(-100%) skewX(-18deg);
     opacity: 0;
   }
-  20% {
-    opacity: 0.35;
+  14% {
+    opacity: 0.55;
   }
   50% {
-    opacity: 0.9;
+    opacity: 1;
   }
-  80% {
-    opacity: 0.35;
+  86% {
+    opacity: 0.55;
   }
   100% {
     transform: translateX(100%) skewX(-18deg);
