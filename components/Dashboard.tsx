@@ -18,6 +18,7 @@ import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
+import TileLoadingGrid from "./TileLoadingGrid";
 
 // 같은 타일(키워드)이라도 제목·요약·본문·대표 이미지 중 하나라도 바뀌면
 // 다른 기사로 보고 책 넘김 효과를 실행한다.
@@ -652,6 +653,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     Number(data?.foldDurationMs) ||
       DEFAULT_SETTINGS.foldDurationSec * 1000
   );
+  const loading = !data || size.w === 0 || size.h === 0;
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
@@ -733,13 +735,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onPointerLeave={handleMapPointerEnd}
           onContextMenu={(event) => event.preventDefault()}
         >
-          {!data ? (
-            <div className="p-5 text-xs leading-relaxed text-[#94a3b8]">
-              데이터를 불러오는 중…
-              <br />
-              연결에 실패하면 프로젝트 폴더에서 서버가 실행 중인지 확인하세요.
-            </div>
-          ) : null}
+          {loading ? <TileLoadingGrid /> : null}
 
           {data && size.w > 0 && size.h > 0 && list.length === 0 ? (
             <div className="p-5 text-xs text-[#94a3b8]">
