@@ -76,6 +76,16 @@ const ALLOWED_STYLE_PROPERTIES = new Set([
   "text-decoration-line",
   "text-decoration-style",
   "text-decoration-color",
+  "padding",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "border-radius",
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-bottom-right-radius",
+  "border-bottom-left-radius",
 ]);
 
 const UNSAFE_CSS_VALUE_RE =
@@ -106,6 +116,22 @@ const SAFE_LINE_HEIGHT_RE =
 const SAFE_LETTER_SPACING_RE =
   /^(?:normal|0|-?\d+(?:\.\d+)?(?:px|em|rem))$/i;
 
+const SAFE_BOX_VALUE_RE =
+  /^(?:0|\d+(?:\.\d+)?(?:px|em|rem|%))(?:\s+(?:0|\d+(?:\.\d+)?(?:px|em|rem|%))){0,3}$/i;
+
+function isSafeBoxValue(value: string, maxPx: number): boolean {
+  if (!SAFE_BOX_VALUE_RE.test(value.trim())) return false;
+  for (const token of value.trim().split(/\s+/)) {
+    const match = token.match(/^(\d+(?:\.\d+)?)(px|em|rem|%)$/i);
+    if (!match) continue;
+    const size = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    const limitUnit = unit === "px" ? maxPx : unit === "%" ? 100 : 4;
+    if (size > limitUnit) return false;
+  }
+  return true;
+}
+
 function sanitizeInlineStyle(
   doc: Document,
   raw: string
@@ -125,6 +151,21 @@ function sanitizeInlineStyle(
     if (
       property === "letter-spacing" &&
       !SAFE_LETTER_SPACING_RE.test(value)
+    ) {
+      continue;
+    }
+    if (
+      (property === "padding" ||
+        property === "padding-top" ||
+        property === "padding-right" ||
+        property === "padding-bottom" ||
+        property === "padding-left" ||
+        property === "border-radius" ||
+        property === "border-top-left-radius" ||
+        property === "border-top-right-radius" ||
+        property === "border-bottom-right-radius" ||
+        property === "border-bottom-left-radius") &&
+      !isSafeBoxValue(value, 24)
     ) {
       continue;
     }

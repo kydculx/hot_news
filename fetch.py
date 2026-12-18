@@ -2,9 +2,11 @@
 """
 대한민국 실시간 핫이슈 수집기.
 
-줌(Zum) 실시간 이슈 30개를 기준 토픽으로 잡고,
-네이버·네이트·구글뉴스·MSN·다음의 기사 제목을 대조해
-여러 매체가 동시에 다룬 토픽을 상위로 올린다.
+네이트 관심뉴스·네이버 언론사별 랭킹·구글 뉴스 KR RSS·시그널 실시간 검색어·
+구글 트렌드 KR RSS 5개 소스를 병렬 수집해 핵심어로 클러스터링하고,
+점수화한 핫뉴스 18개와 실시간 검색 18개를 만든다.
+기사 본문·이미지를 검증해 붙이고, 로컬 OpenCode API로 쉬운 기사(aiSummary)를
+작성한 뒤 Supabase 고정 슬롯 인벤토리에 동기화한다.
 
 결과: keywords.json
 """
@@ -36,18 +38,18 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
-CONTENT_MAX_CHARS = 1000
-CONTENT_CACHE_CHARS = 3000
-CONTENT_CACHE_VERSION = 3
-CONTENT_BUDGET_SECONDS = 12
+CONTENT_MAX_CHARS = 8000
+CONTENT_CACHE_CHARS = 12000
+CONTENT_CACHE_VERSION = 5
+CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 6
-SUMMARY_MAX_CHARS = 1400
-SUMMARY_BUDGET_SECONDS = 180
+SUMMARY_CACHE_VERSION = 7
+SUMMARY_MAX_CHARS = 12000
+SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
-SUMMARY_TIMEOUT_SECONDS = 60
+SUMMARY_TIMEOUT_SECONDS = 120
 DEFAULT_SUMMARY_MODELS = (
     ("opencode-go", "beam-contributor"),
     ("opencode-go", "iceman-contributor-free"),
@@ -55,23 +57,25 @@ DEFAULT_SUMMARY_MODELS = (
 )
 INVENTORY_MIN = 10
 INVENTORY_MAX = 30
-DEFAULT_NEWS_LIMIT = 15
-DEFAULT_SEARCH_LIMIT = 15
+DEFAULT_NEWS_LIMIT = 18
+DEFAULT_SEARCH_LIMIT = 18
 _RUNTIME_LIMITS: tuple[int, int] | None = None
 IMAGE_CACHE_FILE = BASE_DIR / "image_cache.json"
+IMAGE_CACHE_VERSION = 2
 IMAGE_BUDGET_SECONDS = 10
 IMAGE_NEGATIVE_TTL = 6 * 60 * 60
 IMAGE_MAX_BYTES = 8_000_000
 
 BLOCKED_DOMAINS = ("investing.com",)
-SOURCE_ORDER = ["zum", "naver", "nate", "gnews", "msn", "daum"]
+SOURCE_ORDER = ["nate", "naver", "gnews", "signal", "gtrends"]
+NEWS_SOURCE_ORDER = ["nate", "naver", "gnews"]
+TREND_SOURCE_ORDER = ["signal", "gtrends"]
 SOURCE_NAMES = {
-    "zum": "Zum 실시간",
-    "naver": "네이버 랭킹",
-    "nate": "네이트 랭킹",
-    "gnews": "구글뉴스 KR",
-    "msn": "MSN 뉴스",
-    "daum": "다음 뉴스",
+    "nate": "네이트 관심뉴스",
+    "naver": "네이버 언론사별 랭킹",
+    "gnews": "구글 뉴스 KR",
+    "signal": "시그널 실시간 검색어",
+    "gtrends": "구글 트렌드 KR",
 }
 
 CATEGORY_LABELS = {
@@ -137,10 +141,12 @@ NATE_HOME_URL = "https://www.nate.com/"
 NATE_KEYWORD_URL = "https://www.nate.com/js/data/jsonLiveKeywordDataV1.js?v={version}"
 GNEWS_URL = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko"
 GNEWS_SEARCH_URL = "https://news.google.com/rss/search?q={query}&hl=ko&gl=KR&ceid=KR:ko"
+SIGNAL_URL = "https://api.signal.bz/news/realtime"
+NATE_INTEREST_URL = "https://news.nate.com/rank/interest?sc=all"
 NAVER_NEWS_SEARCH_URL = "https://m.search.naver.com/search.naver?where=m_news&query={query}"
 MSN_FEED_URL = "https://assets.msn.com/service/news/feed"
 MSN_FEED_APIKEY = "0QfOX3Vn51YCzitbLaRkTTBadtWpgTN8NZLW0C1SEM"
-GOOGLE_TRENDS_URL = "https://trends.google.com/trending/rss?geo=KR&hl=ko"
+GOOGLE_TRENDS_URL = "https://trends.google.com/trending/rss?geo=KR"
 NAVER_PROXY_URL = "https://ai-keyword-master.com/realtime-keywords"
 DAUM_URL = "https://m.daum.net/"
 DAUM_TREND_URL = "https://www.daum.net/"
@@ -428,21 +434,25 @@ def _image_candidates(html: str, base_url: str) -> list[str]:
 
 
 def _looks_like_logo(url: str) -> bool:
-    low = url.lower()
+    low = str(url or "").lower()
     if re.search(r"ogtag|navernews_\d+x\d+|/static\.news/image/news/", low):
         return True
-    # 기사 사진이 아니라 방송사 기본 로고로 확인된 이미지
     if "imgnews.pstatic.net/image/449/2026/12/14/0000370689_001_" in low:
         return True
-    return bool(re.search(
-        r"(?:^|[/_.-])(logo|logos|default|placeholder|noimage|no-image|sprite|favicon|icon)(?:[/_.-]|$)",
-        low,
-    ))
+    forbidden = (
+        "logo", "favicon", "icon", "noimg", "noimage", "no_image",
+        "no-image", "blank", "sprite", "1x1", "og_default", "og-default",
+        "default", "placeholder",
+    )
+    return any(token in low for token in forbidden)
 
 
 def _image_url_ok(url: str, timeout: int = 4) -> bool:
-    """이미지 URL이 실제로 열리는 이미지인지 가볍게 확인한다."""
-    if not url.startswith(("http://", "https://")):
+    """이미지 URL이 실제 기사 이미지인지 검증한다.
+    HTTP 200, Content-Type image/*, 2KB 이상, 로고/기본 이미지 URL 제외."""
+    if not str(url).startswith(("http://", "https://")):
+        return False
+    if _looks_like_logo(url):
         return False
     try:
         req = urllib.request.Request(
@@ -454,8 +464,15 @@ def _image_url_ok(url: str, timeout: int = 4) -> bool:
             },
         )
         with urllib.request.urlopen(req, timeout=timeout) as res:
+            status = getattr(res, "status", 200)
             ctype = (res.headers.get("Content-Type") or "").lower()
-            return res.status in (200, 206) and not ctype.startswith("text/")
+            if status != 200 or not ctype.startswith("image/"):
+                return False
+            length = res.headers.get("Content-Length")
+            if length and str(length).isdigit() and int(length) < 2048:
+                return False
+            raw = res.read(2050)
+            return len(raw) >= 2048
     except Exception:
         return False
 
@@ -488,14 +505,31 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
     if image and _looks_like_logo(image):
         image = ""
     if image:
-        if entry.get("verified") is True:
+        if (
+            entry.get("verified") is True
+            and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+        ):
             entry.update(
-                {"image": image, "origin": image, "at": now, "error": "", "verified": True}
+                {
+                    "image": image,
+                    "origin": image,
+                    "at": now,
+                    "error": "",
+                    "verified": True,
+                    "version": IMAGE_CACHE_VERSION,
+                }
             )
             return entry
         if _image_url_ok(image):
             entry.update(
-                {"image": image, "origin": image, "at": now, "error": "", "verified": True}
+                {
+                    "image": image,
+                    "origin": image,
+                    "at": now,
+                    "error": "",
+                    "verified": True,
+                    "version": IMAGE_CACHE_VERSION,
+                }
             )
             return entry
         image = ""
@@ -537,6 +571,7 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
                     "at": now,
                     "error": "",
                     "verified": True,
+                    "version": IMAGE_CACHE_VERSION,
                 }
             )
         else:
@@ -590,6 +625,7 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
             image.startswith(("http://", "https://"))
             and not _looks_like_logo(image)
             and entry.get("verified") is True
+            and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
         ):
             continue
         if (
@@ -623,14 +659,52 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
     if changed:
         _save_image_cache(cache)
 
+    def verify_supplied_image(url: str) -> bool:
+        nonlocal changed
+        key = "verify:" + url
+        now = time.time()
+        mark = cache.get(key) or {}
+        if (
+            mark.get("ok") is True
+            and int(mark.get("version") or 0) >= IMAGE_CACHE_VERSION
+        ):
+            return True
+        if (
+            mark.get("error")
+            and now - float(mark.get("at") or 0) < IMAGE_NEGATIVE_TTL
+        ):
+            return False
+        ok = _image_url_ok(url)
+        cache[key] = {
+            "ok": ok,
+            "error": "" if ok else "invalid image",
+            "version": IMAGE_CACHE_VERSION,
+            "at": now,
+        }
+        changed = True
+        return ok
+
     def attach(obj) -> None:
         if not isinstance(obj, dict):
             return
         supplied = str(obj.get("image") or "")
-        sourced = supplied.startswith(("http://", "https://")) and not _looks_like_logo(supplied)
+        sourced = (
+            supplied.startswith(("http://", "https://"))
+            and not _looks_like_logo(supplied)
+            and verify_supplied_image(supplied)
+        )
         entry = cache.get(url_of(obj)) or {}
         image = supplied if sourced else str(entry.get("image") or "")
-        if image.startswith(("http://", "https://")) and not _looks_like_logo(image):
+        entry_verified = (
+            image == str(entry.get("image") or "")
+            and entry.get("verified") is True
+            and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+        )
+        if (
+            image.startswith(("http://", "https://"))
+            and not _looks_like_logo(image)
+            and ((image == supplied and sourced) or entry_verified)
+        ):
             obj["image"] = image
             obj.pop("imageOrigin", None)
         else:
@@ -660,6 +734,8 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
             attach(related)
     for item in search_items or []:
         attach(item)
+    if changed:
+        _save_image_cache(cache)
 
     return sum(1 for item in (items or []) if item.get("image"))
 
@@ -669,7 +745,7 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
 _BODY_ATTR_RE = re.compile(
     r"(articlebody|article-body|article_body|articlebodycontent|dic_area|"
     r"newsct_article|article-view|article_content|articlecontent|"
-    r"news_view|view-content|articleBodyContents)",
+    r"news_view|view-content|articleBodyContents|news_text|news_textarea)",
     re.I,
 )
 _NOISE_TEXT_RE = re.compile(
@@ -684,10 +760,13 @@ _NOISE_TEXT_RE = re.compile(
     r"구독하고\s*메인에서|주요\s*뉴스를\s*메인에서|기사\s*추천은\s*24시간|"
     r"네이버\s*AI\s*뉴스|이\s*기사를\s*본\s*이용자들이|함께\s*많이\s*본\s*기사|"
     r"해당\s*기사와\s*유사한\s*기사|자동\s*추출\s*기술로\s*요약|"
+    r"기사\s*제목과\s*본문\s*내용을\s*자동\s*요약|자동\s*요약한\s*내용입니다|"
+    r"전체\s*내용을\s*이해하기\s*위해서는|기사\s*본문\s*전체를\s*확인|"
     r"기사의\s*본문\s*내용은\s*이\s*글자크기|기사\s*이해를\s*돕기\s*위한|"
     r"요약\s*기술의\s*특성상|전체\s*맥락을\s*이해하기\s*위해서는|"
     r"기사\s*본문\s*전체보기를\s*권장|해당\s*언론사의\s*분류를|"
-    r"글자\s*크기\s*설정\s*시|현재\s*관심이\s*높아지고\s*있는\s*키워드)",
+    r"글자\s*크기\s*설정\s*시|현재\s*관심이\s*높아지고\s*있는\s*키워드|"
+    r"지원하지\s*않는\s*브라우저로\s*접근|Internet\s*Explorer\s*10\s*이상)",
     re.I,
 )
 _NOISE_LINE_RE = re.compile(
@@ -875,6 +954,20 @@ def _script_article_texts(html: str) -> list[str]:
     return texts
 
 
+def _page_title(html: str) -> str:
+    for tag in re.findall(r"<meta\b[^>]*>", html, re.I | re.S):
+        attrs = _meta_attrs(tag)
+        key = (attrs.get("property") or attrs.get("name") or "").lower()
+        if key in ("og:title", "twitter:title"):
+            value = clean(H.unescape(attrs.get("content", "")))
+            if value:
+                return value
+    match = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    if match:
+        return clean(H.unescape(re.sub(r"<[^>]+>", "", match.group(1))))
+    return ""
+
+
 def _meta_description(html: str) -> str:
     for tag in re.findall(r"<meta\b[^>]*>", html, re.I | re.S):
         attrs = _meta_attrs(tag)
@@ -1050,6 +1143,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
     text = ""
     final_url = publisher
     last_error = ""
+    page_title = ""
     for try_url in try_urls:
         try:
             html, final_url = _http_get_document(
@@ -1057,6 +1151,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 timeout=8,
                 referer="https://news.google.com/" if _google_news_token(article_url) else None,
             )
+            page_title = _page_title(html) or page_title
             text = _extract_article_content(html)
             if text:
                 break
@@ -1066,6 +1161,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
         entry.update(
             {
                 "publisher": final_url,
+                "pageTitle": page_title,
                 "content": text,
                 "error": "",
                 "version": CONTENT_CACHE_VERSION,
@@ -1159,7 +1255,8 @@ def enrich_contents(
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
-    # 1차 본문이 짧거나 비어 있으면 같은 이슈의 관련 기사 원문으로 보완
+    # 1차 본문이 짧거나 비어 있으면 같은 이슈의 관련/대체 기사 원문으로 보완하되,
+    # 후보 기사 페이지 제목/본문이 현재 이슈 제목과 관련 있는지 교차검증한다.
     fallback_map: dict[str, list[str]] = {}
     fallback_urls: list[str] = []
     seen_fb: set[str] = set()
@@ -1167,7 +1264,8 @@ def enrich_contents(
         primary = clean(str((cache.get(url) or {}).get("content") or ""))
         if len(primary) >= 160:
             continue
-        obj_title = str(obj.get("title") or "")
+        obj_title = clean(str(obj.get("title") or ""))
+        keyword = clean(str(obj.get("keyword") or ""))
         rel_urls: list[str] = []
         for rel in obj.get("related") or []:
             if not isinstance(rel, dict):
@@ -1179,11 +1277,24 @@ def enrich_contents(
             rurl = str(rel.get("originalUrl") or rel.get("url") or "").strip()
             if not rurl.startswith(("http://", "https://")):
                 continue
-            if rurl == url or "msn.com" in rurl:
+            if rurl == url or "msn.com" in rurl or rurl in rel_urls:
                 continue
             rel_urls.append(rurl)
             if len(rel_urls) >= 2:
                 break
+        alt_urls = obj.get("alt_urls") or obj.get("altUrls") or []
+        if isinstance(alt_urls, list):
+            for aurl in alt_urls:
+                if not isinstance(aurl, str):
+                    continue
+                aurl = aurl.strip()
+                if not aurl.startswith(("http://", "https://")):
+                    continue
+                if aurl == url or "msn.com" in aurl or aurl in rel_urls:
+                    continue
+                rel_urls.append(aurl)
+                if len(rel_urls) >= 4:
+                    break
         fallback_map[url] = rel_urls
         for rurl in rel_urls:
             entry = cache.get(rurl) or {}
@@ -1237,12 +1348,29 @@ def enrich_contents(
 
     count = 0
     for obj, url in targets:
-        candidates = [str((cache.get(url) or {}).get("content") or "")]
-        for rurl in fallback_map.get(url, []):
-            candidates.append(str((cache.get(rurl) or {}).get("content") or ""))
-        best = max((clean(c) for c in candidates), key=len, default="")
+        obj_title = clean(str(obj.get("title") or ""))
+        keyword = clean(str(obj.get("keyword") or ""))
+        candidate_urls = [url] + list(fallback_map.get(url, []))
+        valid_contents: list[str] = []
+        for candidate_url in candidate_urls:
+            entry = cache.get(candidate_url) or {}
+            raw_content = clean(str(entry.get("content") or ""))
+            if not raw_content:
+                continue
+            page_title = clean(str(entry.get("pageTitle") or ""))
+            if not _page_matches_issue(obj_title, keyword, page_title, raw_content):
+                continue
+            # 대표 URL 페이지 제목이 현재 제목과 관련 없으면 그 본문/스니펫은 버린다.
+            valid_contents.append(raw_content)
+        best = max(valid_contents, key=len, default="")
         content = _trim_content(best)
-        summary = clean(str(obj.get("summary") or ""))
+        raw_summary = clean(str(obj.get("summary") or ""))
+        summary = (
+            raw_summary
+            if raw_summary
+            and _text_matches_issue(obj_title, keyword, snippet=raw_summary)
+            else ""
+        )
         if content and summary and len(content) < 130 and summary[:25] not in content:
             content = _trim_content(f"{summary} {content}")
         if content:
@@ -1254,7 +1382,6 @@ def enrich_contents(
         else:
             obj.pop("content", None)
     return count
-
 
 # ---------------------------------------------------------------- AI article summary
 # 로컬 OpenCode API로 기사 본문을 쉬운 말 요약(aiSummary)으로 만든다.
@@ -1342,32 +1469,41 @@ def _summary_timeout() -> float:
 
 def _build_summary_prompt(title: str, text: str) -> str:
     safe_title = re.sub(r"\s+", " ", str(title or "")).strip()[:160]
-    body = str(text or "").strip()[:1800]
+    body = str(text or "").strip()[:CONTENT_MAX_CHARS]
+    span = _HIGHLIGHT_SPAN_OPEN
     return (
-        "너는 '쉬운뉴스'의 뉴스 편집자다. 아래 기사 제목과 본문만 근거로 자극적인 제목과 쉬운 요약을 만들어라.\n"
+        "너는 '쉬운뉴스'의 기사 편집자다. 아래 기사 제목과 본문 전체를 초등학생·중학생도 "
+        "바로 이해할 수 있는 아주 쉬운 한국어 기사로 다시 써라.\n"
         "규칙:\n"
-        "- 제목은 사람들이 클릭하고 싶을 만큼 자극적이고 호기심을 끄는 한국어 제목으로 새로 써라.\n"
-        "- 제목은 반드시 기사 원래 제목과 본문의 핵심 사건·주제를 유지해야 한다. 본문 일부 세부 내용만 따로 떼어 전혀 다른 기사처럼 보이는 제목은 만들지 마라.\n"
-        "- 제목은 30자 이내, 따옴표나 이모지 없이 한 줄로 작성해라.\n"
-        "- 본문에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
-        "- 요약은 기사를 처음 접하는 사람에게 옆에서 차분히 설명해주듯이 자연스러운 말투로 작성해라.\n"
-        "- '~습니다', '~입니다' 같은 딱딱한 보도문 말투를 반복하지 말고, '~해요', '~예요', '~는데요'처럼 옆 사람에게 이야기하듯 부드러운 존댓말을 사용해라.\n"
-        "- 첫 문장은 '이 기사는 ~에 대한 내용이에요'처럼 무엇에 관한 기사인지 설명하는 한 문장으로 쓰고, 그 문장만 첫 문단으로 분리한 뒤 <br><br>로 빈 줄을 넣어라.\n"
-        "- 첫 문단 다음부터 기사 본문 설명을 시작해라. 나머지 설명 문단은 2문장 내외로 짧게 나누고, 문단이 바뀔 때마다 <br><br>로 빈 줄을 넣어라.\n"
-        "- 문장을 '~다. ~다.'처럼 짧고 딱딱하게 마구 끊지 말고, '그런데', '이 때문에', '여기서', '즉', '결국' 같은 연결 표현을 자연스럽게 사용해 문장이 매끄럽게 이어지도록 해라.\n"
-        "- 뉴스 보도문처럼 사실만 나열하지 말고, 왜 중요한 일인지 어떤 의미인지 옆 사람에게 알려주듯 풀어서 설명해라.\n"
-        "- 어려운 용어가 나오면 '쉽게 말하면 ~예요'처럼 쉬운 말로 바꿔서 설명해라.\n"
-        "- 요약은 너무 짧지 않게 8~10문장, 약 500~700자 분량으로 작성해라.\n"
-        "- 문단 안에서는 문장을 한 줄에 하나씩 기계적으로 끊지 말고 자연스럽게 이어서 작성해라.\n"
-        "- 요약에서 핵심 키워드나 중요한 구절을 각 문단마다 최소 1개 이상, 전체 4~6개를 <mark> 태그로 감싸서 강조해라.\n"
-        "- 강조가 앞부분에만 몰리지 않도록 시작·중간·끝 문단에 고르게 배치해라.\n"
-        "- 요약 HTML 태그는 <mark>, <br>만 사용할 수 있다. <p>, <strong> 태그는 쓰지 마라.\n"
+        "- 요약이나 짧은 줄거리로 줄이지 마라. 기사에 나온 사건·배경·숫자·인용·결론 등 중요한 내용을 "
+        "빠뜨리지 말고 기사 전체를 처음부터 끝까지 풀어서 다시 써라.\n"
+        "- 초등학생·중학생이 읽어도 바로 이해할 수 있는 아주 쉬운 생활 한국어를 사용해라.\n"
+        "- 모든 문장은 '~했어요', '~해요', '~예요', '~이에요'처럼 부드러운 해요체로 끝내라. "
+        "'~습니다', '~입니다', '~한다', '~였다' 같은 딱딱한 보도문 말투는 쓰지 마라.\n"
+        "- 앵커·기자 말투(예: '[앵커]', '[리포트]', '기자입니다', '보도했습니다', "
+        "'전해 드립니다', '취재했습니다')를 쓰지 마라. 옆 사람에게 이야기하듯 자연스럽게 풀어 써라.\n"
+        "- 어려운 한자어와 법률·경제·정치·행정 용어가 나오면 쉬운 말로 바꾸거나 바로 이어서 "
+        "초등학생도 알 수 있게 설명해라.\n"
+        "- 문단은 짧게 나누고 각 문단을 <p>...</p>로 감싸라. 한 문단은 1~3문장으로 쓰고 "
+        "문단 사이에는 빈 줄을 넣어라.\n"
+        "- 기사 내용을 충분히 설명할 수 있도록 전체 10~20문단 정도로 넉넉하게 써라. "
+        "기사가 짧으면 내용에 맞게 문단 수를 조절해라.\n"
+        "- 핵심 문구나 꼭 기억할 표현은 문단마다 골고루, 전체 4~8개를 아래 형식의 <span> 태그로만 "
+        "강조해라. <mark> 태그는 절대 쓰지 마라.\n"
+        f"  {span}핵심 문구</span>\n"
+        "- <span> 태그의 style 값은 위 형식에서 한 글자도 바꾸지 마라.\n"
+        "- 본문 HTML은 <p> 태그와 위 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, "
+        "<ul>, <li> 등 다른 태그는 쓰지 마라.\n"
+        "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
+        "않는 한국어 제목으로 새로 써라. 30자 이내, 따옴표나 이모지 없이 한 줄로 써라.\n"
+        "- 제목이나 본문에 기사에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
-        "요약: <요약 HTML>\n\n"
-        f"제목: {safe_title}\n본문: {body}"
+        "본문:\n"
+        "<p>...</p>\n\n"
+        f"제목: {safe_title}\n"
+        f"본문:\n{body}"
     )
-
 
 def _error_text(raw: str) -> str:
     value = str(raw or "").strip()
@@ -1444,6 +1580,11 @@ def _parse_ai_summary_payload(raw: str, fallback_title: str) -> tuple[str, str]:
     value = str(raw or "").strip()
     value = re.sub(r"^```(?:html|text)?\s*", "", value, flags=re.I)
     value = re.sub(r"\s*```$", "", value)
+    value = re.sub(
+        r"\*\*\s*(제목|타이틀|본문|요약)\s*[:：]\s*\*\*",
+        r"\1:",
+        value,
+    )
 
     title = ""
     title_match = re.search(r"(?:^|\n)\s*(?:제목|타이틀)\s*[:：]\s*([^\n]+)", value)
@@ -1508,25 +1649,148 @@ def _highlight_terms(keyword: str, title: str) -> list[str]:
     return [term for term in terms if len(term) <= 14][:10]
 
 
+def _has_easy_highlight(html: str) -> bool:
+    return bool(re.search(r"<span\b[^>]*background[^>]*>", str(html or ""), re.I))
+
+
+def _normalize_article_markup(value: str) -> str:
+    """모델 출력 HTML에서 <p>와 지정된 강조 <span>만 남기고 정리한다."""
+    tokens = re.split(r"(<[^>]+>)", str(value or ""))
+    out: list[str] = []
+    open_spans = 0
+    for token in tokens:
+        if not token:
+            continue
+        if not token.startswith("<"):
+            out.append(token)
+            continue
+        lower = token.strip().lower()
+        if lower.startswith("</p"):
+            out.append("</p>")
+        elif re.match(r"<p(?:\s[^>]*)?>", lower):
+            out.append("<p>")
+        elif lower.startswith("<br"):
+            out.append("\n")
+        elif lower.startswith("</span") or lower.startswith("</mark"):
+            if open_spans > 0:
+                out.append("</span>")
+                open_spans -= 1
+        elif lower.startswith("<span") or lower.startswith("<mark"):
+            out.append(_HIGHLIGHT_SPAN_OPEN)
+            open_spans += 1
+        # 그 외 태그는 태그만 제거하고 안의 글자는 유지한다.
+    if open_spans:
+        out.append("</span>" * open_spans)
+    return "".join(out)
+
+
+def _plain_text_len(html: str) -> int:
+    return len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", str(html or ""))).strip())
+
+
+def _split_html_sentences(html: str) -> list[str]:
+    """강조 <span> 안쪽에서는 자르지 않고 문장 단위로 나눈다."""
+    tokens = re.split(r"(<[^>]+>)", str(html or ""))
+    sentences: list[str] = []
+    buf: list[str] = []
+    span_depth = 0
+    for token in tokens:
+        if not token:
+            continue
+        if token.startswith("<"):
+            buf.append(token)
+            lower = token.strip().lower()
+            if lower.startswith("<span") or lower.startswith("<mark"):
+                span_depth += 1
+            elif lower.startswith("</span") or lower.startswith("</mark"):
+                span_depth = max(0, span_depth - 1)
+            continue
+        quote: str | None = None
+        for index, char in enumerate(token):
+            buf.append(char)
+            if char in "\"'“”‘’":
+                if quote == char:
+                    quote = None
+                elif quote is None:
+                    quote = char
+                continue
+            if (
+                char in ".!?"
+                and quote is None
+                and span_depth == 0
+                and (index + 1 >= len(token) or token[index + 1].isspace())
+            ):
+                sentence = "".join(buf).strip()
+                if sentence:
+                    sentences.append(sentence)
+                buf = []
+    leftover = "".join(buf).strip()
+    if leftover:
+        sentences.append(leftover)
+    return sentences
+
+
+def _clean_paragraph_html(html: str) -> str:
+    value = re.sub(r"[ \t\r\n]+", " ", str(html or "")).strip()
+    # 빈 강조 태그 제거
+    value = re.sub(r"<span[^>]*>\s*</span>", "", value, flags=re.I)
+    value = re.sub(r"\s+([,.!?])", r"\1", value)
+    value = re.sub(r"(<p>|</p>)\s+", r"\1", value)
+    return value.strip()
+
+
+def _split_block_to_short_paragraphs(block: str) -> list[str]:
+    value = _clean_paragraph_html(block)
+    if not value or _plain_text_len(value) == 0:
+        return []
+    sentences = _split_html_sentences(value)
+    if len(sentences) <= 3 and _plain_text_len(value) <= 430:
+        return [value]
+    if not sentences:
+        return [value]
+    groups: list[str] = []
+    for index in range(0, len(sentences), 2):
+        group = " ".join(sentences[index : index + 2]).strip()
+        if group:
+            groups.append(_clean_paragraph_html(group))
+    return [group for group in groups if _plain_text_len(group) > 0]
+
+
+def _format_summary_paragraphs(summary: str) -> str:
+    """쉬운 기사 본문을 짧은 <p> 문단 HTML로 정리한다."""
+    value = _normalize_article_markup(summary)
+    if not value.strip():
+        return ""
+    value = re.sub(r"\s*</p>\s*<p>\s*", "\n\n", value, flags=re.I)
+    value = value.replace("<p>", "\n\n").replace("</p>", "\n\n")
+    raw_blocks = [block for block in re.split(r"\n+", value) if block.strip()]
+    paragraphs: list[str] = []
+    for block in raw_blocks:
+        paragraphs.extend(_split_block_to_short_paragraphs(block))
+    if not paragraphs:
+        return ""
+    return "\n".join(f"<p>{paragraph}</p>" for paragraph in paragraphs)
+
+
 def _add_marks_to_paragraph(
     paragraph: str,
     terms: list[str],
     used_terms: set[str],
     max_marks: int = 2,
 ) -> tuple[str, int]:
-    if "<mark>" in paragraph or max_marks <= 0:
+    if _has_easy_highlight(paragraph) or max_marks <= 0:
         return paragraph, 0
     segments = re.split(r"(<[^>]+>)", paragraph)
     inside = [False] * len(segments)
     state = False
     for index, segment in enumerate(segments):
         if index % 2 == 1:
-            lower = segment.lower()
-            if re.match(r"</?(?:mark|strong)\b", lower):
-                if lower.startswith("</"):
-                    state = False
-                elif not lower.endswith("/>"):
+            lower = segment.strip().lower()
+            if lower.startswith("<span") or lower.startswith("<mark") or lower.startswith("<strong"):
+                if not lower.endswith("/>"):
                     state = True
+            elif lower.startswith("</span") or lower.startswith("</mark") or lower.startswith("</strong"):
+                state = False
         else:
             inside[index] = state
 
@@ -1589,7 +1853,9 @@ def _add_marks_to_paragraph(
             last = 0
             for seg_start, seg_end, term in selected:
                 parts.append(segment[last:seg_start])
-                parts.append(f"<mark>{segment[seg_start:seg_end]}</mark>")
+                parts.append(
+                    f"{_HIGHLIGHT_SPAN_OPEN}{segment[seg_start:seg_end]}</span>"
+                )
                 last = seg_end
                 used_terms.add(term)
                 added += 1
@@ -1599,17 +1865,19 @@ def _add_marks_to_paragraph(
 
 
 def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """각 문단에 <mark> 강조가 골고루 들어가도록 보장한다."""
+    """각 문단에 지정된 하늘색 <span> 강조가 골고루 들어가도록 보장한다."""
     value = str(summary or "")
     if not value:
         return value
     terms = _highlight_terms(keyword, title)
-    paragraphs = value.split("<br><br>")
+    paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
+    if not paragraphs:
+        paragraphs = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
     used_terms: set[str] = set()
     result: list[str] = []
     for paragraph in paragraphs:
-        if "<mark>" in paragraph:
-            result.append(paragraph)
+        if _has_easy_highlight(paragraph):
+            result.append(f"<p>{paragraph}</p>")
             continue
         updated, added = _add_marks_to_paragraph(
             paragraph, terms, used_terms, max_marks=1
@@ -1625,74 +1893,8 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             updated, added = _add_marks_to_paragraph(
                 paragraph, tokens[:4], used_terms, max_marks=1
             )
-        result.append(updated)
-    return "<br><br>".join(result)
-
-
-def _split_summary_sentences(text: str) -> list[str]:
-    """따옴표 안의 느낌표/마침표는 문장 경계로 자르지 않고 문장을 분리한다."""
-    sentences: list[str] = []
-    buffer: list[str] = []
-    quote: str | None = None
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char in "\"'":
-            if quote == char:
-                quote = None
-            elif quote is None:
-                quote = char
-            buffer.append(char)
-        elif char in "“‘":
-            if quote is None:
-                quote = char
-            buffer.append(char)
-        elif char in "”’":
-            if quote in ("“", "‘"):
-                quote = None
-            buffer.append(char)
-        else:
-            buffer.append(char)
-            if quote is None and char in ".!?":
-                if index + 1 >= len(text) or text[index + 1].isspace():
-                    sentence = "".join(buffer).strip()
-                    if sentence:
-                        sentences.append(sentence)
-                    buffer = []
-                    while index + 1 < len(text) and text[index + 1].isspace():
-                        index += 1
-        index += 1
-    leftover = "".join(buffer).strip()
-    if leftover:
-        sentences.append(leftover)
-    return sentences
-
-
-def _format_summary_paragraphs(summary: str) -> str:
-    """첫 도입 문장을 별도 문단으로 두고, 본문은 2문장 내외의 짧은 문단으로 나눈다."""
-    value = str(summary or "")
-    value = re.sub(r"(?:<br\s*/?>\s*)+", " ", value, flags=re.I)
-    value = re.sub(r"\s+", " ", value).strip()
-    if not value:
-        return ""
-    sentences = _split_summary_sentences(value)
-    if len(sentences) <= 2:
-        return value
-    intro = ""
-    body = sentences
-    first_plain = re.sub(r"<[^>]+>", "", sentences[0]).strip()
-    if re.match(r"^(?:이|이번)\s*기사는\b", first_plain):
-        intro = sentences[0]
-        body = sentences[1:]
-    if not body:
-        return intro
-    groups = [
-        " ".join(body[index : index + 2])
-        for index in range(0, len(body), 2)
-    ]
-    paragraphs = ([intro] if intro else []) + groups
-    return "<br><br>".join(paragraphs)
-
+        result.append(f"<p>{updated}</p>")
+    return "\n".join(result)
 
 def _apply_ai_summaries(
     targets: list[dict],
@@ -1864,8 +2066,10 @@ def summarize_contents(
 def backfill_inventory_summaries(
     budget: float = SUMMARY_BUDGET_SECONDS,
     max_workers: int = SUMMARY_MAX_WORKERS,
+    refresh: bool = False,
 ) -> dict:
-    """이미 저장된 Supabase 인벤토리 행 중 aiSummary가 없는 항목을 백필한다."""
+    """이미 저장된 Supabase 인벤토리 행 중 aiSummary가 없는 항목만 백필한다.
+    기존 요약이 있는 행은 보존하고, refresh=True일 때만 새 형식으로 다시 만든다."""
     url, key = _supabase_config()
     if not url or not key:
         return {"ok": False, "error": "Supabase 설정(.env.local) 없음"}
@@ -1894,10 +2098,12 @@ def backfill_inventory_summaries(
             data_version = int(data.get("aiSummaryVersion") or 0)
         except (TypeError, ValueError):
             data_version = 0
-        if (
-            data_version >= SUMMARY_CACHE_VERSION
-            and str(data.get("aiSummary") or "").strip()
+        has_summary = bool(
+            str(data.get("aiSummary") or "").strip()
             and str(data.get("aiTitle") or "").strip()
+        )
+        if has_summary and (
+            not refresh or data_version >= SUMMARY_CACHE_VERSION
         ):
             existing += 1
             continue
@@ -1910,7 +2116,15 @@ def backfill_inventory_summaries(
                     hit = _fetch_article_from_naver(keyword)
                 except Exception:
                     hit = None
-            if hit and hit.get("url"):
+            if (
+                hit
+                and hit.get("url")
+                and _text_matches_issue(
+                    str(copied.get("title") or keyword),
+                    keyword,
+                    candidate_title=str(hit.get("title") or ""),
+                )
+            ):
                 copied["url"] = hit["url"]
                 copied["urlSource"] = hit.get("urlSource", "naver")
                 copied.pop("originalUrl", None)
@@ -2005,6 +2219,101 @@ def titles_match(a: str, b: str) -> bool:
         return False
 
 
+def _issue_title_tokens(title: str, keyword: str = "") -> set[str]:
+    return extract_key_tokens(str(title or "")) | extract_key_tokens(str(keyword or ""))
+
+
+def _text_matches_issue(
+    target_title: str,
+    keyword: str = "",
+    *,
+    candidate_title: str = "",
+    snippet: str = "",
+    content: str = "",
+) -> bool:
+    """제목/키워드와 후보 기사 제목·검색 스니펫·본문이 같은 이슈인지 교차검증한다."""
+    target_tokens = _issue_title_tokens(target_title, keyword)
+    if not target_tokens:
+        return True
+    ct = clean(candidate_title)
+    if ct:
+        if str(target_title or "").strip() and titles_match(str(target_title), ct):
+            return True
+        ct_tokens = extract_key_tokens(ct)
+        if issues_similar_tokens(target_tokens, ct_tokens):
+            return True
+        compact_target = compact_keyword(clean(str(target_title or "")))
+        compact_ct = compact_keyword(ct)
+        if len(compact_target) >= 4 and compact_target in compact_ct:
+            return True
+        compact_kw = compact_keyword(clean(keyword))
+        if len(compact_kw) >= 2 and compact_kw in compact_ct:
+            return True
+        # 후보 제목 토큰이 전혀 겹치지 않으면 본문에 우연히 같은 단어가 있어도 제외
+        if ct_tokens and not (target_tokens & ct_tokens):
+            return False
+        haystack_tokens = extract_key_tokens(f"{ct} {snippet} {content[:1500]}")
+        common = target_tokens & haystack_tokens
+        if not common:
+            return False
+        if (
+            len(target_tokens) >= 3
+            and len(common) < 2
+            and keyword_similarity(str(target_title or ""), ct) < 0.35
+        ):
+            return False
+        return True
+    haystack = clean(f"{snippet} {content[:1000]}")
+    if not haystack:
+        return False
+    haystack_tokens = extract_key_tokens(haystack)
+    if target_tokens & haystack_tokens:
+        return True
+    return keyword_similarity(str(target_title or keyword), haystack[:300]) >= 0.28
+
+
+def _content_matches_target(
+    target_title: str,
+    keyword: str,
+    content: str,
+) -> bool:
+    target_tokens = _issue_title_tokens(target_title, keyword)
+    if not target_tokens:
+        return True
+    value = clean(content)
+    if not value:
+        return False
+    sample = value[:3000]
+    content_tokens = extract_key_tokens(sample)
+    if target_tokens & content_tokens:
+        return True
+    compact_kw = compact_keyword(clean(keyword))
+    if len(compact_kw) >= 2 and compact_kw in compact_keyword(sample):
+        return True
+    compact_title = compact_keyword(clean(target_title))
+    if len(compact_title) >= 4 and compact_title in compact_keyword(value[:1500]):
+        return True
+    return keyword_similarity(str(target_title or keyword), sample[:300]) >= 0.25
+
+
+def _page_matches_issue(
+    target_title: str,
+    keyword: str,
+    page_title: str,
+    content: str,
+) -> bool:
+    """페이지 제목뿐 아니라 실제로 뽑은 본문 내용까지 이슈와 일치하는지 확인한다."""
+    if page_title:
+        pt_tokens = extract_key_tokens(page_title)
+        if pt_tokens and not _text_matches_issue(
+            target_title,
+            keyword,
+            candidate_title=page_title,
+        ):
+            return False
+    return _content_matches_target(target_title, keyword, content)
+
+
 def extract_json_array(text: str, key: str):
     """페이지에 박힌 JSON 배열을 문자열/중괄호 깊이를 추적해 꺼낸다."""
     marker = f'"{key}":['
@@ -2086,6 +2395,526 @@ def categorize(*parts: str) -> str:
         if score > best_score:
             best, best_score = category, score
     return best
+
+
+# ---------------------------------------------------------------- 5-source crawling pipeline
+_KO_PARTICLES = sorted(
+    {
+        "에서는", "으로는", "에게는", "까지는", "부터는", "이라는", "이라고",
+        "라면서", "하면서", "하지만", "이지만", "이며", "하며", "에서", "에게",
+        "한테", "으로", "보다", "처럼", "같이", "까지", "부터", "라며", "라는",
+        "하고", "와의", "과의", "에서도", "으로도", "에서의", "에게도",
+        "을", "를", "이", "가", "은", "는", "의", "에", "서", "로", "와",
+        "과", "도", "만", "나", "께",
+    },
+    key=len,
+    reverse=True,
+)
+_KEY_STOPWORDS = {
+    "속보", "단독", "종합", "영상", "포토", "오늘", "내일", "결국", "충격",
+    "논란", "한국", "미국", "기자", "앵커", "사진", "뉴스", "기사", "정부",
+    "국민", "발표", "결정", "상황", "가능", "예정", "최근", "모두", "다시",
+    "이후", "앞서", "대해", "위해", "통해", "관련", "대한", "이번", "지난",
+    "현재", "단상", "현장", "인터뷰", "단독입수", "종합2보", "속보2보",
+    "세계", "국제", "사회", "경제", "정치", "문화", "스포츠", "연예",
+    "오전", "오후", "어제", "오늘의", "가장", "매우", "매일", "자체",
+}
+_HIGHLIGHT_SPAN_OPEN = (
+    '<span style="background:rgba(56,189,248,0.14);color:#7dd3fc;'
+    'padding:1px 4px;border-radius:4px;font-weight:700;">'
+)
+
+
+def _strip_korean_particle(word: str) -> str:
+    for suffix in _KO_PARTICLES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 2:
+            return word[: -len(suffix)]
+    return word
+
+
+def extract_key_tokens(text: str) -> set[str]:
+    """제목/키워드에서 말머리·특수문자·조사·불용어·순수 숫자를 제거한 핵심어 집합."""
+    value = clean(str(text or ""))
+    value = re.sub(r"[^\w가-힣\s]", " ", value, flags=re.UNICODE)
+    tokens: set[str] = set()
+    for raw_word in value.split():
+        word = raw_word.lower().strip()
+        if not word or word.isdigit():
+            continue
+        word = re.sub(r"\d+보$", "", word)
+        if not word or word.isdigit():
+            continue
+        word = _strip_korean_particle(word)
+        if len(word) < 2 or word.isdigit():
+            continue
+        if word in _KEY_STOPWORDS:
+            continue
+        tokens.add(word)
+    return tokens
+
+
+def issues_similar_tokens(a: set[str], b: set[str]) -> bool:
+    if not a or not b:
+        return False
+    common = a & b
+    if len(common) >= 2:
+        return True
+    if (len(a) <= 2 or len(b) <= 2) and any(len(token) >= 3 for token in common):
+        return True
+    return False
+
+
+def cluster_entries(entries: list[dict]) -> list[list[dict]]:
+    """핵심어 겹침 규칙으로 기사·트렌드 항목을 같은 이슈로 묶는다."""
+    n = len(entries)
+    parent = list(range(n))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for i in range(n):
+        ti = entries[i].get("tokens") or set()
+        ui = str(entries[i].get("url") or "").strip()
+        for j in range(i + 1, n):
+            tj = entries[j].get("tokens") or set()
+            uj = str(entries[j].get("url") or "").strip()
+            if ti and tj and issues_similar_tokens(ti, tj):
+                union(i, j)
+            elif ui and uj and ui == uj:
+                union(i, j)
+
+    groups: dict[int, list[dict]] = {}
+    for index, entry in enumerate(entries):
+        groups.setdefault(find(index), []).append(entry)
+    return list(groups.values())
+
+
+def derive_short_keyword(title: str, max_len: int = 20) -> str:
+    text = clean(title)
+    text = re.sub(r"^(?:\s*(?:\[[^\]]{1,18}\]|\([^)]{1,18}\)))+\s*", "", text)
+    text = re.sub(r"^(?:\[[^\]]{1,18}\]|\([^)]{1,18}\))\s*", "", text)
+    text = re.sub(r"\s*[-–—]\s*[^-–—]{1,20}$", "", text)
+    text = re.sub(r"[\"'“”‘’]", "", text)
+    text = re.split(r"[.!?]|…|\.{2,}", text)[0]
+    text = re.sub(r"\s+", " ", text).strip(" ,·-—:;")
+    if len(text) > max_len:
+        cut = text[:max_len]
+        space = cut.rfind(" ")
+        text = cut[:space] if space >= 8 else cut
+        text = text.rstrip(" ,·-—:;")
+    return text or clean(title)[:max_len]
+
+
+def _outlet_or_source(entry: dict) -> str:
+    outlet = clean(str(entry.get("outlet") or ""))
+    if outlet:
+        return outlet
+    url = str(entry.get("url") or "")
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        if host:
+            return host
+    except Exception:
+        pass
+    return SOURCE_NAMES.get(str(entry.get("source") or ""), str(entry.get("source") or "출처"))
+
+
+def _source_priority(source: str) -> int:
+    try:
+        return SOURCE_ORDER.index(source)
+    except ValueError:
+        return len(SOURCE_ORDER)
+
+
+def _representative_entry(members: list[dict]) -> dict | None:
+    if not members:
+        return None
+    news = [m for m in members if m.get("kind") == "news" and m.get("url")]
+    candidates = news or [m for m in members if m.get("url")] or list(members)
+    return min(
+        candidates,
+        key=lambda m: (
+            int(m.get("rank") or 9999),
+            _source_priority(str(m.get("source") or "")),
+            str(m.get("title") or ""),
+        ),
+    )
+
+
+def _cluster_metrics(members: list[dict]) -> tuple[float, int, int, int]:
+    sources = {str(m.get("source") or "") for m in members if m.get("source")}
+    outlets = {
+        _outlet_or_source(m)
+        for m in members
+        if m.get("kind") == "news" and _outlet_or_source(m)
+    }
+    rank_bonus = 0
+    for member in members:
+        try:
+            rank = int(member.get("rank") or 0)
+        except (TypeError, ValueError):
+            rank = 0
+        if 1 <= rank <= 5:
+            rank_bonus += 10 - rank
+    source_count = len(sources)
+    outlet_count = min(len(outlets), 10)
+    score = (
+        source_count * 40
+        + outlet_count * 8
+        + rank_bonus
+        + (30 if source_count >= 2 else 0)
+    )
+    return float(score), source_count, len(outlets), rank_bonus
+
+
+def _build_cluster_item(
+    members: list[dict],
+    *,
+    keyword: str,
+    mode: str,
+) -> dict:
+    rep = _representative_entry(members) or {}
+    rep_url = str(rep.get("url") or "").strip()
+    rep_title = clean_title(str(rep.get("title") or keyword or ""))
+    score, source_count, outlet_count, rank_bonus = _cluster_metrics(members)
+    sorted_members = sorted(
+        members,
+        key=lambda m: (
+            int(m.get("rank") or 9999),
+            _source_priority(str(m.get("source") or "")),
+        ),
+    )
+    alt_urls: list[str] = []
+    related: list[dict] = []
+    seen_urls = {rep_url} if rep_url else set()
+    seen_titles: set[str] = set()
+    for member in sorted_members:
+        url = str(member.get("url") or "").strip()
+        if url and url not in seen_urls:
+            seen_urls.add(url)
+            alt_urls.append(url)
+        title = clean_title(str(member.get("title") or ""))
+        if (
+            member is not rep
+            and member.get("kind") == "news"
+            and title
+            and title not in seen_titles
+            and len(related) < 4
+        ):
+            seen_titles.add(title)
+            entry = {
+                "source": str(member.get("source") or ""),
+                "title": title,
+                "url": url,
+            }
+            if member.get("outlet"):
+                entry["provider"] = str(member.get("outlet"))
+            related.append(entry)
+    source_list = [
+        source
+        for source in SOURCE_ORDER
+        if any(str(m.get("source") or "") == source for m in members)
+    ]
+    signal_members = sorted(
+        [m for m in members if m.get("source") == "signal"],
+        key=lambda m: int(m.get("rank") or 9999),
+    )
+    state_source = signal_members[0] if signal_members else rep
+    category = categorize(
+        keyword,
+        rep_title,
+        " ".join(str(m.get("title") or "") for m in members[:5]),
+    )
+    item = {
+        "keyword": keyword,
+        "title": rep_title or keyword,
+        "url": rep_url,
+        "urlSource": str(rep.get("source") or ""),
+        "alt_urls": alt_urls,
+        "related": related,
+        "sources": source_list,
+        "sourceCount": source_count,
+        "outletCount": outlet_count,
+        "rankBonus": rank_bonus,
+        "agreement": len(source_list),
+        "mentions": len(members),
+        "score": round(score, 2),
+        "summary": "",
+        "state": str(state_source.get("state") or "STEADY"),
+        "delta": int(state_source.get("delta") or 0),
+        "category": category,
+        "categoryLabel": CATEGORY_LABELS.get(category, "기타"),
+    }
+    if mode == "search":
+        source_ranks = {}
+        for source in SOURCE_ORDER:
+            ranks = [
+                int(m.get("rank") or 0)
+                for m in members
+                if m.get("source") == source and int(m.get("rank") or 0) > 0
+            ]
+            if ranks:
+                source_ranks[source] = min(ranks)
+        item["sourceRanks"] = source_ranks
+        if rep.get("traffic"):
+            item["traffic"] = str(rep.get("traffic"))
+    else:
+        item["baseSource"] = str(rep.get("source") or "")
+        item["baseRank"] = int(rep.get("rank") or 0)
+        item["zum_rank"] = 0
+    return item
+
+
+def _fetch_nate_interest_news() -> list[dict]:
+    page = http_get(NATE_INTEREST_URL, decode="euc-kr", timeout=12)
+    rows: list[dict] = []
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
+
+    def add_row(rank: int, title_html: str, raw_url: str, outlet_html: str) -> None:
+        title = clean_title(H.unescape(re.sub(r"<[^>]+>", "", title_html or "")))
+        if len(title) < 4:
+            return
+        url = H.unescape(str(raw_url or "").strip())
+        if url.startswith("//"):
+            url = "https:" + url
+        if not url.startswith(("http://", "https://")):
+            return
+        if url in seen_urls or title in seen_titles or _is_blocked_url(url):
+            return
+        outlet = clean(H.unescape(re.sub(r"<[^>]+>", "", outlet_html or "")))
+        outlet = re.sub(r"\s*\d{4}-\d{2}-\d{2}\s*$", "", outlet).strip()
+        seen_urls.add(url)
+        seen_titles.add(title)
+        rows.append(
+            {
+                "source": "nate",
+                "kind": "news",
+                "rank": rank,
+                "title": title,
+                "url": url,
+                "outlet": outlet,
+            }
+        )
+
+    # 1~5위: 제목+요약형 블록
+    for block in re.split(r'<div class="mduSubjectList f_clear">', page)[1:]:
+        rm = re.search(r'<dl class="mduRank rank(\d+)"', block)
+        tm = re.search(r'<h2 class="tit">(.*?)</h2>', block, re.S)
+        hm = re.search(r'href="(//news\.nate\.com/view/[^"]+)"', block)
+        if not (rm and tm and hm):
+            continue
+        pm = re.search(r'<span class="medium">(.*?)</span>', block, re.S)
+        add_row(
+            int(rm.group(1)),
+            tm.group(1),
+            hm.group(1),
+            pm.group(1) if pm else "",
+        )
+
+    # 6위 이하: 제목형 목록 (최대 40위)
+    tail_match = re.search(r'id="postRankSubject"(.*)', page, re.S)
+    tail = tail_match.group(1) if tail_match else page
+    for li in re.findall(r"<li>(.*?)</li>", tail, re.S):
+        rm = re.search(r'<dl class="mduRank rank(\d+)"', li)
+        hm = re.search(r"<h2[^>]*>(.*?)</h2>", li, re.S)
+        um = re.search(r'href="(//news\.nate\.com/view/[^"]+)"', li)
+        if not (rm and hm and um):
+            continue
+        rank = int(rm.group(1))
+        if rank > 40:
+            continue
+        pm = re.search(r'<span class="medium">(.*?)</span>', li, re.S)
+        add_row(rank, hm.group(1), um.group(1), pm.group(1) if pm else "")
+
+    rows.sort(key=lambda row: int(row.get("rank") or 9999))
+    rows = rows[:40]
+    if not rows:
+        raise RuntimeError("네이트 관심뉴스를 파싱하지 못했습니다")
+    for idx, row in enumerate(rows, 1):
+        row["rank"] = idx
+    return rows
+
+def _fetch_naver_press_ranking() -> list[dict]:
+    page = http_get(NAVER_URL, decode="euc-kr", timeout=12)
+    blocks = re.split(r'<div class="rankingnews_box">', page)[1:]
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for block in blocks:
+        pm = re.search(r'<strong class="rankingnews_name">(.*?)</strong>', block, re.S)
+        outlet = clean(H.unescape(re.sub(r"<[^>]+>", "", pm.group(1)))) if pm else ""
+        taken = 0
+        for li in re.findall(r"<li>(.*?)</li>", block, re.S):
+            rm = re.search(r'<em class="list_ranking_num">\s*(\d+)', li)
+            tm = re.search(
+                r'<a href="(https://n\.news\.naver\.com/article/[^"]+)"[^>]*class="list_title[^"]*"[^>]*>(.*?)</a>',
+                li,
+                re.S,
+            )
+            if not tm:
+                continue
+            raw_url, title_html = tm.group(1), tm.group(2)
+            title = clean_title(H.unescape(re.sub(r"<[^>]+>", "", title_html)))
+            url = H.unescape(raw_url).split("#", 1)[0]
+            if len(title) < 4 or not url or url in seen or _is_blocked_url(url):
+                continue
+            try:
+                rank = int(rm.group(1)) if rm else taken + 1
+            except (TypeError, ValueError):
+                rank = taken + 1
+            seen.add(url)
+            rows.append(
+                {
+                    "source": "naver",
+                    "kind": "news",
+                    "rank": rank if 1 <= rank <= 3 else taken + 1,
+                    "title": title,
+                    "url": url,
+                    "outlet": outlet,
+                }
+            )
+            taken += 1
+            if taken >= 3:
+                break
+    if len(rows) < 3:
+        # 페이지 구조 변경 시 기존 파서 결과라도 사용
+        legacy = fetch_naver()
+        for row in legacy[:40]:
+            rows.append(
+                {
+                    "source": "naver",
+                    "kind": "news",
+                    "rank": len(rows) + 1,
+                    "title": clean_title(str(row.get("title") or "")),
+                    "url": clean(str(row.get("url") or "")),
+                    "outlet": "",
+                }
+            )
+    if not rows:
+        raise RuntimeError("네이버 언론사별 랭킹을 파싱하지 못했습니다")
+    return rows[:300]
+
+def _fetch_gnews_ranking() -> list[dict]:
+    page = http_get(GNEWS_URL, timeout=12)
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for block in re.findall(r"<item>(.*?)</item>", page, re.S):
+        tm = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", block, re.S)
+        lm = re.search(r"<link>(.*?)</link>", block, re.S)
+        if not tm or not lm:
+            continue
+        title = clean(H.unescape(tm.group(1)))
+        if not title or title == "Google 뉴스" or _is_blocked_title(title):
+            continue
+        title = re.sub(r"\s+-\s+[^-]{2,24}$", "", title)
+        url = clean(H.unescape(lm.group(1)))
+        if not url or url in seen or _is_blocked_url(url):
+            continue
+        sm = re.search(r"<source[^>]*>(.*?)</source>", block, re.S)
+        outlet = clean(H.unescape(re.sub(r"<[^>]+>", "", sm.group(1)))) if sm else ""
+        seen.add(url)
+        rows.append(
+            {
+                "source": "gnews",
+                "kind": "news",
+                "rank": len(rows) + 1,
+                "title": clean_title(title),
+                "url": url,
+                "outlet": outlet,
+            }
+        )
+        if len(rows) >= 30:
+            break
+    if not rows:
+        raise RuntimeError("구글 뉴스 KR RSS를 파싱하지 못했습니다")
+    return rows
+
+
+def _fetch_signal_trends() -> list[dict]:
+    payload = json.loads(http_get(SIGNAL_URL, decode="utf-8", timeout=12))
+    rows: list[dict] = []
+    for row in payload.get("top10") or []:
+        if not isinstance(row, dict):
+            continue
+        keyword = clean(str(row.get("keyword") or ""))
+        if not keyword:
+            continue
+        try:
+            rank = int(row.get("rank") or 0)
+        except (TypeError, ValueError):
+            rank = 0
+        code = str(row.get("state") or "")
+        state = {"s": "STEADY", "+": "RISING", "-": "FALLING", "n": "NEW"}.get(
+            code, "STEADY"
+        )
+        delta = 0
+        try:
+            delta = int(row.get("delta") or 0)
+        except (TypeError, ValueError):
+            delta = 0
+        rows.append(
+            {
+                "source": "signal",
+                "kind": "trend",
+                "rank": rank or len(rows) + 1,
+                "keyword": keyword,
+                "title": keyword,
+                "url": "",
+                "outlet": "",
+                "state": state,
+                "delta": delta,
+            }
+        )
+    rows.sort(key=lambda r: int(r.get("rank") or 9999))
+    rows = rows[:10]
+    if not rows:
+        raise RuntimeError("시그널 실시간 검색어가 비어 있습니다")
+    for idx, row in enumerate(rows, 1):
+        row["rank"] = idx
+    return rows
+
+
+def _fetch_google_trends_ranking() -> list[dict]:
+    xml = http_get(GOOGLE_TRENDS_URL, decode="utf-8", timeout=12)
+    root = ET.fromstring(xml)
+    ns = {"ht": "https://trends.google.com/trending/rss"}
+    rows: list[dict] = []
+    for item in root.findall("./channel/item"):
+        keyword = clean(item.findtext("title") or "")
+        if not keyword:
+            continue
+        traffic = clean(item.findtext("ht:approx_traffic", namespaces=ns) or "")
+        news_title = clean(item.findtext("ht:news_item/ht:news_item_title", namespaces=ns) or "")
+        news_url = clean(item.findtext("ht:news_item/ht:news_item_url", namespaces=ns) or "")
+        rows.append(
+            {
+                "source": "gtrends",
+                "kind": "trend",
+                "rank": len(rows) + 1,
+                "keyword": keyword,
+                "title": news_title or keyword,
+                "url": news_url,
+                "outlet": "",
+                "traffic": traffic,
+                "state": "STEADY",
+                "delta": 0,
+            }
+        )
+        if len(rows) >= 20:
+            break
+    if not rows:
+        raise RuntimeError("구글 트렌드 KR RSS를 파싱하지 못했습니다")
+    return rows
 
 
 # ---------------------------------------------------------------- collectors
@@ -2255,6 +3084,8 @@ def _fetch_articles_from_naver(keyword: str, limit: int = 1) -> list[dict]:
         title = re.sub(r"\s+", " ", title)
         if len(title) < 4:
             continue
+        if not _text_matches_issue(keyword, keyword, candidate_title=title):
+            continue
         seen.add(url)
         out.append({"title": title[:160], "url": url, "urlSource": "naver"})
         if len(out) >= limit:
@@ -2290,9 +3121,14 @@ def enrich_missing_images_via_naver(
             google_hit = fetch_article_for_keyword(keyword)
             if google_hit:
                 candidates = [google_hit]
+        item_title = str(item.get("title") or "")
         for cand in candidates:
             url = str(cand.get("url") or "")
             if not url or _is_blocked_url(url):
+                continue
+            if item_title and not _text_matches_issue(
+                item_title, keyword, candidate_title=str(cand.get("title") or "")
+            ):
                 continue
             entry = resolve_article_image(url, cache.get(url) or {})
             cache[url] = entry
@@ -2349,7 +3185,11 @@ def fetch_article_for_keyword(keyword: str) -> dict | None:
         url = H.unescape(lm.group(1).strip())
         if _is_blocked_url(url):
             continue
-        if title and url:
+        dm = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", block, re.S)
+        snippet = clean(H.unescape(dm.group(1))) if dm else ""
+        if title and url and _text_matches_issue(
+            keyword, keyword, candidate_title=title, snippet=snippet
+        ):
             hit = {"title": title, "url": url, "urlSource": "gnews"}
             break
     if hit is None:
@@ -2900,490 +3740,336 @@ def match_docs(issues: list[dict], docs: list[dict], threshold: float = 0.14):
 
 # ---------------------------------------------------------------- aggregation
 def build_data(debug: bool = False) -> dict:
-    get_inventory_limits()
-    issues: list[dict] = []
-    docs: list[dict] = []
-    status = {}
-    errors = []
-    previous: dict = {}
-    if OUT_FILE.exists():
-        try:
-            previous = json.loads(OUT_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            previous = {}
-
-    def _safe_fetch(pair):
-        name, fn = pair
-        try:
-            return name, fn(), None
-        except Exception as exc:  # 한 곳이 죽어도 나머지로 계속
-            return name, None, exc
-
-    fetchers = (("zum", fetch_zum), ("naver", fetch_naver), ("nate", fetch_nate),
-                ("gnews", fetch_gnews), ("msn", fetch_msn), ("daum", fetch_daum))
-    fetched: dict[str, tuple] = {}
-    with ThreadPoolExecutor(max_workers=len(fetchers)) as ex:
-        futs = {ex.submit(_safe_fetch, pair): pair[0] for pair in fetchers}
-        for fut, fname in futs.items():
+    """5개 소스 병렬 수집 → 핵심어 클러스터링 → 점수화/정렬 → 쉬운 기사 생성."""
+    news_limit, search_limit = get_inventory_limits()
+    errors: list[str] = []
+    status: dict = {}
+    tasks = {
+        "nate": _fetch_nate_interest_news,
+        "naver": _fetch_naver_press_ranking,
+        "gnews": _fetch_gnews_ranking,
+        "signal": _fetch_signal_trends,
+        "gtrends": _fetch_google_trends_ranking,
+    }
+    results: dict[str, list[dict]] = {}
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        futures = {executor.submit(fn): key for key, fn in tasks.items()}
+        for future in as_completed(futures):
+            key = futures[future]
             try:
-                _n, result, exc = fut.result(timeout=60)
-            except FutureTimeoutError:
-                result, exc = None, RuntimeError("60초 초과로 건너뜀")
+                rows = future.result()
+                results[key] = rows
+                status[key] = {"ok": True, "count": len(rows)}
             except Exception as exc:
-                result = None
-            fetched[fname] = (result, exc)
-    for name, _fn in fetchers:
-        result, exc = fetched.get(name, (None, RuntimeError("수집 안 됨")))
-        try:
-            if exc is not None:
-                raise exc
-            if name == "zum":
-                issues = result
-                status[name] = {"ok": True, "count": len(result)}
-            else:
-                for rank, row in enumerate(result, 1):
-                    if isinstance(row, dict):
-                        title = clean_title(row.get("title", ""))
-                        url = clean(row.get("url", ""))
-                        image = clean(row.get("image", ""))
-                        provider = clean(row.get("provider", ""))
-                    else:
-                        title = clean_title(row)
-                        url = ""
-                        image = ""
-                        provider = ""
-                    if not title:
-                        continue
-                    docs.append({
-                        "source": name,
-                        "title": title,
-                        "url": url,
-                        "image": image,
-                        "provider": provider,
-                        "rank": rank,
-                    })
-                status[name] = {"ok": True, "count": len(result)}
-        except Exception as exc:  # 한 곳이 죽어도 나머지로 계속
-            errors.append(f"{name}: {exc}")
-            status[name] = {"ok": False, "count": 0, "error": str(exc)}
+                results[key] = []
+                status[key] = {"ok": False, "count": 0, "error": str(exc)[:160]}
+                errors.append(f"{key}: {exc}")
 
-    # Zum 실시간 이슈 + 네이버 뉴스 많이 본 뉴스 제목에서 뽑은 토픽을 함께 기준 토픽으로 사용
-    for issue in issues:
-        issue["_base"] = "zum"
-    naver_base_count = 0
-    seen_base_keywords = [str(i.get("keyword") or "") for i in issues]
-    naver_docs = [d for d in docs if d.get("source") == "naver"]
-    for naver_rank, doc in enumerate(naver_docs, 1):
-        derived = derive_naver_news_keyword(str(doc.get("title") or ""))
-        if len(derived) < 4:
-            continue
-        if any(
-            keyword_similarity(derived, existing) >= 0.45
-            for existing in seen_base_keywords
-            if existing
-        ):
-            continue
-        issues.append(
-            {
-                "keyword": derived,
-                "rank": naver_rank,
-                "state": "STEADY",
-                "delta": 0,
-                "title": doc.get("title") or derived,
-                "summary": "",
-                "news": [],
-                "_base": "naver",
-            }
-        )
-        seen_base_keywords.append(derived)
-        naver_base_count += 1
-    if naver_base_count:
-        status["naver_base"] = {"ok": True, "count": naver_base_count}
-    if not issues:
-        raise RuntimeError("기준 소스(Zum/네이버) 수집 실패 — 기존 keywords.json 유지")
+    if not any(results.values()):
+        raise RuntimeError("5개 소스 수집 실패 — 기존 keywords.json 유지")
 
-    matched, details = match_docs(issues, docs)
-    if debug:
-        print(f"[match] threshold matches: {len(details)} / {len(docs)}")
-        for doc, kw, sim in sorted(details, key=lambda x: -x[2])[:10]:
-            print(f"  {sim:.3f}  {kw}  <=  [{doc['source']}] {doc['title'][:60]}")
-
-    items = []
-    for idx, issue in enumerate(issues):
-        ds = matched[idx]
-        by_source: dict[str, list[dict]] = {}
-        for d in ds:
-            by_source.setdefault(d["source"], []).append(d)
-
-        base_source = issue.get("_base", "zum")
-        sources = [base_source] + [
-            s for s in SOURCE_ORDER if s != base_source and s in by_source
-        ]
-        per_source_rank = {base_source: issue["rank"]}
-        for source, source_docs in by_source.items():
-            source_rank = min(d["rank"] for d in source_docs)
-            if source in per_source_rank:
-                per_source_rank[source] = min(per_source_rank[source], source_rank)
-            else:
-                per_source_rank[source] = source_rank
-
-        mentions = 1 + len(ds) if base_source == "zum" else max(1, len(ds))
-        agreement = len(sources)
-        # 순위 + 교차/언급 + 급상승을 섞은 heat 점수
-        if base_source == "naver":
-            rank_heat = max(0, 41 - issue["rank"]) * 1.5
-        else:
-            rank_heat = max(0, 31 - issue["rank"]) * 2
-        coverage_heat = (agreement - 1) * 8 + min(mentions, 10) * 2
-        momentum = momentum_score(issue["state"], issue["delta"])
-        score = rank_heat + coverage_heat + momentum
-        related = []
-        seen_related = set()
-        sorted_ds = sorted(ds, key=lambda x: x["rank"])
-        for d in sorted_ds:
-            if d["title"] in seen_related:
+    news_entries: list[dict] = []
+    for source in NEWS_SOURCE_ORDER:
+        for raw in results.get(source) or []:
+            title = clean_title(str(raw.get("title") or ""))
+            url = clean(str(raw.get("url") or ""))
+            if len(title) < 4 or not url or _is_blocked_url(url):
                 continue
-            seen_related.add(d["title"])
-            entry = {"source": d["source"], "title": d["title"], "url": d.get("url", "")}
-            if d.get("image"):
-                entry["image"] = d["image"]
-            if d.get("provider"):
-                entry["provider"] = d["provider"]
-            related.append(entry)
-            if len(related) >= 4:
-                break
-        url_docs = [d for d in sorted_ds if d.get("url")]
-        title_docs = [
-            d
-            for d in url_docs
-            if issue.get("title")
-            and titles_match(str(issue.get("title") or ""), str(d.get("title") or ""))
-        ]
-        primary_doc = (
-            title_docs[0]
-            if title_docs
-            else (url_docs[0] if url_docs else None)
-        )
-        item_title = ""
-        if primary_doc:
-            item_title = clean_title(str(primary_doc.get("title") or ""))
-        if not item_title:
-            item_title = (
-                clean_title(str(issue.get("title") or ""))
-                or (clean_title(str(related[0]["title"])) if related else issue["keyword"])
+            tokens = extract_key_tokens(title)
+            if not tokens:
+                continue
+            news_entries.append(
+                {
+                    "source": source,
+                    "kind": "news",
+                    "rank": int(raw.get("rank") or len(news_entries) + 1),
+                    "title": title,
+                    "url": url,
+                    "outlet": clean(str(raw.get("outlet") or "")),
+                    "tokens": tokens,
+                }
             )
 
-        category = categorize(
-            issue["keyword"],
-            issue["title"],
-            issue["summary"],
-            " ".join(d["title"] for d in ds[:5]),
-        )
-        items.append(
+    signal_entries: list[dict] = []
+    gtrend_entries: list[dict] = []
+    for source, bucket in (("signal", signal_entries), ("gtrends", gtrend_entries)):
+        for raw in results.get(source) or []:
+            keyword = clean(str(raw.get("keyword") or ""))
+            if not keyword:
+                continue
+            title = clean_title(str(raw.get("title") or keyword))
+            tokens = extract_key_tokens(keyword) or extract_key_tokens(title)
+            if not tokens:
+                continue
+            bucket.append(
+                {
+                    "source": source,
+                    "kind": "trend",
+                    "rank": int(raw.get("rank") or len(bucket) + 1),
+                    "keyword": keyword,
+                    "title": title,
+                    "url": clean(str(raw.get("url") or "")),
+                    "outlet": "",
+                    "traffic": str(raw.get("traffic") or ""),
+                    "state": str(raw.get("state") or "STEADY"),
+                    "delta": int(raw.get("delta") or 0),
+                    "tokens": tokens,
+                }
+            )
+    trend_entries = signal_entries + gtrend_entries
+
+    # ---------- 뉴스 모드: 네이트 + 네이버 + 구글 뉴스 클러스터링/점수화 ----------
+    news_clusters: list[dict] = []
+    for members in cluster_entries(news_entries):
+        if not members:
+            continue
+        rep = _representative_entry(members)
+        if not rep:
+            continue
+        title = str(rep.get("title") or "")
+        keyword = derive_short_keyword(title, 20)
+        if not keyword:
+            continue
+        score, source_count, outlet_count, rank_bonus = _cluster_metrics(members)
+        news_clusters.append(
             {
-                "keyword": issue["keyword"],
-                "category": category,
-                "categoryLabel": CATEGORY_LABELS[category],
-                "title": item_title,
-                "url": primary_doc.get("url", "") if primary_doc else "",
-                "urlSource": primary_doc.get("source", "") if primary_doc else "",
-                "image": primary_doc.get("image", "") if primary_doc else "",
-                "imageProvider": primary_doc.get("provider", "") if primary_doc else "",
-                "summary": issue["summary"],
-                "state": issue["state"],
-                "delta": issue["delta"],
-                "zum_rank": issue["rank"] if base_source == "zum" else 0,
-                "baseSource": base_source,
-                "baseRank": issue["rank"],
-                "sources": sources,
-                "agreement": agreement,
-                "mentions": mentions,
-                "per_source_rank": per_source_rank,
-                "score": round(score, 1),
-                "related": related,
+                "members": members,
+                "keyword": keyword,
+                "rep": rep,
+                "score": score,
+                "source_count": source_count,
+                "rep_rank": int(rep.get("rank") or 9999),
             }
         )
-
-    items.sort(
-        key=lambda x: (
-            -x["score"],
-            0 if x.get("baseSource") == "naver" else 1,
-            x.get("baseRank", 999),
-            x.get("zum_rank", 999),
+    news_clusters.sort(
+        key=lambda c: (
+            -c["score"],
+            -c["source_count"],
+            c["rep_rank"],
+            str(c["rep"].get("title") or ""),
         )
     )
-    news_limit, _ = get_inventory_limits()
-    # 차단 도메인 제외 후에도 설정 갯수를 채우기 위해 여유분을 함께 둔다
-    items = items[: news_limit + 5]
+    items: list[dict] = []
+    selected_news_tokens: list[set[str]] = []
+    used_news_keywords: set[str] = set()
+    for cluster in news_clusters:
+        if len(items) >= news_limit:
+            break
+        keyword = clean(str(cluster["keyword"]))
+        norm_kw = re.sub(r"\s+", " ", keyword).lower()
+        if not norm_kw or norm_kw in used_news_keywords:
+            continue
+        tokens = set(cluster["rep"].get("tokens") or set())
+        if any(issues_similar_tokens(tokens, prev) for prev in selected_news_tokens):
+            continue
+        item = _build_cluster_item(
+            cluster["members"], keyword=keyword, mode="news"
+        )
+        used_news_keywords.add(norm_kw)
+        selected_news_tokens.append(tokens)
+        items.append(item)
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
 
-    try:
-        search = fetch_daum_trends()
-        status["search"] = {"ok": True, "count": len(search["items"])}
-    except Exception as exc:
-        errors.append(f"search: {exc}")
-        search = previous.get("search") or {
-            "source": "daum",
-            "sourceName": "다음 실시간 트렌드",
-            "updatedAt": None,
-            "items": [],
-        }
-        status["search"] = {
-            "ok": False,
-            "count": len(search.get("items", [])),
-            "error": str(exc),
-        }
-
-    try:
-        search_nate = fetch_nate_trends()
-        status["search_nate"] = {"ok": True, "count": len(search_nate["items"])}
-    except Exception as exc:
-        errors.append(f"search_nate: {exc}")
-        search_nate = previous.get("searchNate") or {
-            "source": "nate",
-            "sourceName": "네이트 실시간 이슈",
-            "updatedAt": None,
-            "items": [],
-        }
-        status["search_nate"] = {
-            "ok": False,
-            "count": len(search_nate.get("items", [])),
-            "error": str(exc),
-        }
-
-    try:
-        search_google = fetch_google_trends()
-        status["search_google"] = {"ok": True, "count": len(search_google["items"])}
-    except Exception as exc:
-        errors.append(f"search_google: {exc}")
-        search_google = previous.get("searchGoogle") or {
-            "source": "google",
-            "sourceName": "구글 급상승 검색어",
-            "updatedAt": None,
-            "items": [],
-        }
-        status["search_google"] = {
-            "ok": False,
-            "count": len(search_google.get("items", [])),
-            "error": str(exc),
-        }
-
-    try:
-        search_naver = fetch_naver_proxy_trends()
-        status["search_naver"] = {"ok": True, "count": len(search_naver["items"])}
-    except Exception as exc:
-        errors.append(f"search_naver: {exc}")
-        search_naver = previous.get("searchNaver") or {
-            "source": "naver",
-            "sourceName": "네이버 뉴스 이슈",
-            "updatedAt": None,
-            "items": [],
-        }
-        status["search_naver"] = {
-            "ok": False,
-            "count": len(search_naver.get("items", [])),
-            "error": str(exc),
-        }
-
-    search_combined = combine_search([search, search_nate, search_google, search_naver])
-
-    # URL이 없는 항목은 구글뉴스 검색의 실제 기사 링크로 보완한다.
-    # 네트워크가 막힐 때 수집이 끝없이 늘어지지 않도록 시간/횟수 제한을 둔다.
-    deadline = time.time() + 25
-    budget = 24
-    failures = 0
-    for item in items:
-        if budget <= 0 or failures >= 3 or time.time() > deadline:
-            break
-        if item.get("url"):
+    # ---------- 실시간 검색 모드: 뉴스 3곳 + 시그널 + 구글 트렌드 5곳 클러스터링 ----------
+    search_candidates: list[dict] = []
+    for members in cluster_entries(news_entries + signal_entries + gtrend_entries):
+        if not members:
             continue
-        hit = fetch_article_for_keyword(item["keyword"])
-        budget -= 1
-        if not hit:
-            failures += 1
-            continue
-        failures = 0
-        item["url"] = hit["url"]
-        item["urlSource"] = hit.get("urlSource", "gnews")
-        if hit.get("title"):
-            item["title"] = clean_title(str(hit["title"]))
-        if not any(r.get("url") == hit["url"] for r in item.get("related", [])):
-            item.setdefault("related", []).append(
-                {
-                    "source": hit.get("urlSource", "gnews"),
-                    "title": hit["title"],
-                    "url": hit["url"],
-                }
-            )
-            item["related"] = item["related"][:4]
-    for item in search_combined.get("items", []):
-        if budget <= 0 or failures >= 3 or time.time() > deadline:
-            break
-        if item.get("url"):
-            continue
-        hit = _fetch_article_from_naver(item["keyword"]) or fetch_article_for_keyword(
-            item["keyword"]
+        signal_members = sorted(
+            [m for m in members if m.get("source") == "signal"],
+            key=lambda m: int(m.get("rank") or 9999),
         )
-        budget -= 1
-        if not hit:
-            failures += 1
+        gtrend_members = sorted(
+            [m for m in members if m.get("source") == "gtrends"],
+            key=lambda m: int(m.get("rank") or 9999),
+        )
+        has_signal = bool(signal_members)
+        has_gtrends = bool(gtrend_members)
+        priority = 0 if (has_signal and has_gtrends) else (1 if (has_signal or has_gtrends) else 2)
+        rep = _representative_entry(members)
+        rep_title = str(rep.get("title") if rep else "")
+        if signal_members:
+            keyword = clean(str(signal_members[0].get("keyword") or ""))
+        else:
+            keyword = derive_short_keyword(rep_title, 20)
+        if not keyword:
             continue
-        failures = 0
-        item["url"] = hit["url"]
-        item["urlSource"] = hit.get("urlSource", "gnews")
-        if hit.get("title"):
-            item["title"] = clean_title(str(hit["title"]))
-
-    # URL이 없는 관련기사는 제목으로 원문을 찾아 사진까지 붙일 수 있게 한다.
-    related_deadline = time.time() + 10
-    for item in items:
-        if time.time() > related_deadline:
+        score, source_count, outlet_count, rank_bonus = _cluster_metrics(members)
+        tokens = set(rep.get("tokens") or set()) if rep else set()
+        if not tokens:
+            tokens = extract_key_tokens(keyword)
+        search_candidates.append(
+            {
+                "members": members,
+                "keyword": keyword,
+                "rep": rep,
+                "score": score,
+                "source_count": source_count,
+                "priority": priority,
+                "rep_rank": int((rep or {}).get("rank") or 9999),
+                "tokens": tokens,
+            }
+        )
+    search_candidates.sort(
+        key=lambda c: (
+            c["priority"],
+            -c["source_count"],
+            -c["score"],
+            c["rep_rank"],
+            c["keyword"],
+        )
+    )
+    sc_items: list[dict] = []
+    used_search_keywords: set[str] = set()
+    selected_search_tokens: list[set[str]] = []
+    for candidate in search_candidates:
+        if len(sc_items) >= search_limit:
             break
-        for related in item.get("related", []):
-            if time.time() > related_deadline:
-                break
-            if related.get("url"):
-                continue
-            hit = fetch_article_for_title(related.get("title", ""))
-            if not hit:
-                continue
-            related["url"] = hit["url"]
-            related["urlSource"] = "gnews"
+        keyword = clean(str(candidate["keyword"]))
+        norm_kw = re.sub(r"\s+", " ", keyword).lower()
+        if not norm_kw or norm_kw in used_search_keywords:
+            continue
+        if any(issues_similar_tokens(candidate["tokens"], prev) for prev in selected_search_tokens):
+            continue
+        item = _build_cluster_item(
+            candidate["members"], keyword=keyword, mode="search"
+        )
+        item["rank"] = len(sc_items) + 1
+        used_search_keywords.add(norm_kw)
+        selected_search_tokens.append(candidate["tokens"])
+        sc_items.append(item)
 
-    # 각 기사·관련기사 원문의 대표 사진 URL을 찾아 링크한다.
+    updated = now_kst().isoformat(timespec="seconds")
+    search_combined = {
+        "source": "combined",
+        "sourceName": "시그널 · 구글 트렌드 · 네이트 · 네이버 · 구글 뉴스 통합",
+        "updatedAt": updated,
+        "items": sc_items,
+    }
+
+    # 기존 DB에 같은 키워드/URL/유사 이슈가 있으면 그 기사는 갱신하지 않으므로
+    # 새로 들어갈 후보만 본문·이미지·AI 원고를 생성한다.
     try:
-        image_count = enrich_images(items, search_combined.get("items", []))
-    except Exception as exc:
-        errors.append(f"images: {exc}")
-        image_count = 0
+        existing_rows_by_mode = load_existing_inventory_rows()
+    except Exception:
+        existing_rows_by_mode = {}
 
-    # 차단 도메인(인베스팅닷컴 등) 기사는 인벤토리에서 제외
-    items = [
-        it
-        for it in items
-        if not it.get("_blockedSource")
-        and not _is_blocked_url(it.get("originalUrl") or it.get("url") or "")
-    ]
-    for it in items:
-        it.pop("_blockedSource", None)
-        rel = it.get("related")
-        if isinstance(rel, list):
-            kept = []
-            for r in rel:
-                if not isinstance(r, dict):
+    def is_preserved(mode: str, item: dict) -> bool:
+        rows = existing_rows_by_mode.get(mode) or []
+        return any(candidate_matches_existing_row(item, row) for row in rows)
+
+    enrich_news = [it for it in items if not is_preserved("news", it)]
+    enrich_search = [it for it in sc_items if not is_preserved("search", it)]
+
+    image_count = 0
+    content_count = 0
+    summary_count = 0
+    if enrich_news or enrich_search:
+        try:
+            image_count = enrich_images(enrich_news, enrich_search)
+        except Exception as exc:
+            errors.append(f"images: {exc}")
+        try:
+            content_count = enrich_contents(enrich_news, enrich_search)
+        except Exception as exc:
+            errors.append(f"contents: {exc}")
+            content_count = 0
+
+        missing_news = [
+            it
+            for it in enrich_news
+            if len(clean(str(it.get("content") or ""))) < 120
+        ]
+        missing_search = [
+            it
+            for it in enrich_search
+            if len(clean(str(it.get("content") or ""))) < 120
+        ]
+        for label, missing in (("news", missing_news), ("search", missing_search)):
+            if not missing:
+                continue
+            for it in missing:
+                old_url = clean(str(it.get("url") or ""))
+                hit = _fetch_article_from_naver(
+                    str(it.get("keyword") or "")
+                ) or fetch_article_for_keyword(str(it.get("keyword") or ""))
+                if not hit or not hit.get("url"):
                     continue
-                if r.get("_blockedSource") or _is_blocked_url(
-                    r.get("originalUrl") or r.get("url") or ""
+                if not _text_matches_issue(
+                    str(it.get("title") or ""),
+                    str(it.get("keyword") or ""),
+                    candidate_title=str(hit.get("title") or ""),
                 ):
                     continue
-                r.pop("_blockedSource", None)
-                kept.append(r)
-            it["related"] = kept
-    items = items[:news_limit]
-    for rank, it in enumerate(items, 1):
-        it["rank"] = rank
+                if old_url and old_url != hit["url"]:
+                    alts = it.get("alt_urls") if isinstance(it.get("alt_urls"), list) else []
+                    if old_url not in alts:
+                        alts.append(old_url)
+                    it["alt_urls"] = alts
+                    # 대표 URL이 바뀌면 이전 URL에서 가져온 이미지/원문주소는 버린다.
+                    it["image"] = ""
+                    it.pop("imageProvider", None)
+                    it.pop("imageOrigin", None)
+                    it.pop("originalUrl", None)
+                it["url"] = hit["url"]
+                it["urlSource"] = hit.get("urlSource", "naver")
+                it["title"] = clean_title(
+                    str(hit.get("title") or it.get("title") or it.get("keyword") or "")
+                )
+            try:
+                if label == "search":
+                    enrich_images([], missing, budget=12)
+                    content_count += enrich_contents([], missing, budget=12)
+                else:
+                    image_count = max(
+                        image_count, enrich_images(missing, [], budget=12)
+                    )
+                    content_count += enrich_contents(missing, [], budget=12)
+            except Exception as exc:
+                errors.append(f"{label} fallback: {exc}")
 
-    sc_items = [
-        it
-        for it in (search_combined.get("items") or [])
-        if not it.get("_blockedSource")
-        and not _is_blocked_url(it.get("originalUrl") or it.get("url") or "")
-    ]
-    for it in sc_items:
-        it.pop("_blockedSource", None)
-    _, search_limit = get_inventory_limits()
-    sc_items = sc_items[:search_limit]
-    for rank, it in enumerate(sc_items, 1):
-        it["rank"] = rank
-    search_combined["items"] = sc_items
-    image_count = min(image_count, len(items) + len(sc_items))
-
-    # 기사 원문에서 10~15줄 내외 본문 발췌(content)를 붙인다.
-    try:
-        content_count = enrich_contents(items, sc_items)
-    except Exception as exc:
-        errors.append(f"contents: {exc}")
-        content_count = 0
-
-    # 본문이 비어 있는 항목(MSN 등)은 네이버 뉴스 검색으로 기사를 찾아 보완
-    missing_news = [
-        it
-        for it in items
-        if len(clean(str(it.get("content") or ""))) < 120
-    ]
-    missing_search = [
-        it
-        for it in sc_items
-        if len(clean(str(it.get("content") or ""))) < 120
-    ]
-    for label, missing in (("news", missing_news), ("search", missing_search)):
-        if not missing:
-            continue
-        for it in missing:
-            hit = _fetch_article_from_naver(str(it.get("keyword") or ""))
-            if not hit:
-                continue
-            it["url"] = hit["url"]
-            it["urlSource"] = hit.get("urlSource", "naver")
-            it["title"] = hit["title"]
-            if label == "search":
-                it["image"] = ""
-                it.pop("imageProvider", None)
-            it.pop("originalUrl", None)
         try:
-            if label == "search":
-                enrich_images([], missing, budget=12)
-                content_count += enrich_contents([], missing, budget=12)
-            else:
-                content_count += enrich_contents(missing, [], budget=12)
+            image_count = max(
+                image_count,
+                enrich_missing_images_via_naver(enrich_news, enrich_search),
+            )
         except Exception as exc:
-            errors.append(f"{label} fallback: {exc}")
+            errors.append(f"naver image fallback: {exc}")
 
-    # 이미지가 없는 항목은 네이버 뉴스 검색으로 기사를 찾아 대표 이미지 연결
-    try:
-        image_count = enrich_missing_images_via_naver(items, sc_items)
-    except Exception as exc:
-        errors.append(f"naver image fallback: {exc}")
+        try:
+            summary_count = summarize_contents(enrich_news, enrich_search)
+        except Exception as exc:
+            errors.append(f"summaries: {exc}")
+            summary_count = 0
 
-    # 로컬 OpenCode API로 기사 본문을 쉬운 말 요약(aiSummary)으로 만든다.
-    try:
-        summary_count = summarize_contents(items, sc_items)
-    except Exception as exc:
-        errors.append(f"summaries: {exc}")
-        summary_count = 0
+    if debug:
+        print(
+            f"[crawl] news={len(news_entries)} trends={len(trend_entries)} "
+            f"news_clusters={len(news_clusters)} search_clusters={len(search_candidates)}"
+        )
 
-    total_docs = len(docs) + sum(len(i["news"]) for i in issues)
-    search_total = (
-        len(search.get("items", []))
-        + len(search_nate.get("items", []))
-        + len(search_google.get("items", []))
-        + len(search_naver.get("items", []))
-    )
+    stats = {
+        "docs": len(news_entries) + len(trend_entries),
+        "issues": len(news_clusters),
+        "topics": len(items),
+        "matched": sum(1 for c in news_clusters if c["source_count"] >= 2),
+        "search": len(sc_items),
+        "images": image_count,
+        "contents": content_count,
+        "summaries": summary_count,
+    }
     return {
-        "updatedAt": now_kst().isoformat(timespec="seconds"),
-        "source": "Zum 실시간 이슈 × 네이버·네이트·구글뉴스·다음 교차검증",
+        "updatedAt": updated,
+        "source": "네이트 관심뉴스 × 네이버 언론사별 랭킹 × 구글 뉴스 KR",
         "sourceNames": SOURCE_NAMES,
         "items": items,
-        "search": search,
-        "searchNate": search_nate,
-        "searchGoogle": search_google,
-        "searchNaver": search_naver,
+        "search": search_combined,
         "searchCombined": search_combined,
-        "stats": {
-            "docs": total_docs,
-            "issues": len(issues),
-            "topics": len(items),
-            "matched": len(details),
-            "search": search_total,
-            "images": image_count,
-            "contents": content_count,
-            "summaries": summary_count,
-        },
+        "stats": stats,
         "sourceStatus": status,
         "errors": errors,
     }
-
 
 def _load_local_env() -> None:
     env_file = BASE_DIR / ".env.local"
@@ -3508,49 +4194,177 @@ def _supabase_request(
             return None
 
 
-def plan_inventory_slots(
+def _inventory_urls(data: dict) -> set[str]:
+    urls: set[str] = set()
+    if not isinstance(data, dict):
+        return urls
+    for key in ("url", "originalUrl"):
+        value = str(data.get(key) or "").strip()
+        if value:
+            urls.add(value)
+    return urls
+
+def _inventory_tokens(data: dict) -> set[str]:
+    if not isinstance(data, dict):
+        return set()
+    return extract_key_tokens(str(data.get("title") or "")) | extract_key_tokens(
+        str(data.get("keyword") or "")
+    )
+
+
+def candidate_matches_existing_row(item: dict, row: dict) -> bool:
+    data = row.get("data") if isinstance(row.get("data"), dict) else {}
+    row_keyword = str(row.get("keyword") or data.get("keyword") or "").strip()
+    item_keyword = str(item.get("keyword") or "").strip()
+    if (
+        item_keyword
+        and row_keyword
+        and re.sub(r"\s+", " ", item_keyword).strip().lower()
+        == re.sub(r"\s+", " ", row_keyword).strip().lower()
+    ):
+        return True
+    item_urls = _inventory_urls(item)
+    row_urls = _inventory_urls(data)
+    if item_urls and row_urls and (item_urls & row_urls):
+        return True
+    item_tokens = _inventory_tokens(item)
+    row_tokens = _inventory_tokens({**data, "keyword": row_keyword})
+    if item_tokens and row_tokens and issues_similar_tokens(item_tokens, row_tokens):
+        return True
+    return False
+
+
+def load_existing_inventory_rows() -> dict[str, list[dict]]:
+    url, key = _supabase_config()
+    if not url or not key:
+        return {"news": [], "search": []}
+    try:
+        rows = _supabase_request(
+            url,
+            key,
+            "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,first_seen_at,updated_at",
+        )
+    except Exception:
+        return {"news": [], "search": []}
+    out: dict[str, list[dict]] = {"news": [], "search": []}
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict) and row.get("mode") in out:
+                out[str(row["mode"])].append(row)
+    return out
+
+
+def _row_age_key(row: dict) -> tuple[str, str, int]:
+    try:
+        pos = int(row.get("position") or 0)
+    except (TypeError, ValueError):
+        pos = 0
+    return (
+        str(row.get("first_seen_at") or ""),
+        str(row.get("updated_at") or ""),
+        pos,
+    )
+
+
+def plan_inventory_sync(
     existing_rows: list[dict], items: list[dict], limit: int
-) -> list[tuple[int, dict]]:
-    """고정 슬롯 인벤토리 배치.
+) -> dict:
+    """기존 DB 항목을 우선 보존하고, 정원 초과 시 오래된 항목부터 정리해
+    새 항목을 빈 position에만 배치하는 계획을 만든다."""
+    rows = [
+        row
+        for row in (existing_rows or [])
+        if isinstance(row, dict) and str(row.get("keyword") or "").strip()
+    ]
+    rows.sort(key=lambda row: int(row.get("position") or 0))
 
-    - 이미 자리를 잡은 키워드는 새 목록에 남아 있는 한 기존 position을 유지한다.
-    - 목록에서 빠진 키워드의 빈 슬롯은 새 키워드가 그 자리를 그대로 채운다.
-    - 기존 타일의 위치 재정렬은 하지 않는다.
-    """
-    incoming_by_kw: dict[str, dict] = {}
+    matched_row_ids: set[int] = set()
+    new_candidates: list[dict] = []
+    accepted_tokens: list[set[str]] = []
     for item in items or []:
-        keyword = str(item.get("keyword") or "").strip()
-        if keyword and keyword not in incoming_by_kw:
-            incoming_by_kw[keyword] = item
-
-    assigned: dict[int, dict] = {}
-    rows = [row for row in (existing_rows or []) if isinstance(row, dict)]
-    rows.sort(key=lambda row: int(row.get("position", 0) or 0))
-    for row in rows:
-        keyword = str(row.get("keyword") or "").strip()
-        if not keyword or keyword not in incoming_by_kw:
+        if not isinstance(item, dict):
             continue
+        keyword = str(item.get("keyword") or "").strip()
+        if not keyword:
+            continue
+        matched = False
+        for row in rows:
+            if candidate_matches_existing_row(item, row):
+                matched = True
+                matched_row_ids.add(id(row))
+        if matched:
+            continue
+        tokens = _inventory_tokens(item)
+        if tokens and any(issues_similar_tokens(tokens, prev) for prev in accepted_tokens):
+            continue
+        if tokens:
+            accepted_tokens.append(tokens)
+        new_candidates.append(item)
+
+    matched_rows = [row for row in rows if id(row) in matched_row_ids]
+    if len(matched_rows) > limit:
+        # 정원을 넘는 예외 상황에서도 가장 오래된 항목부터 정리한다.
+        for row in sorted(matched_rows, key=_row_age_key)[: len(matched_rows) - limit]:
+            matched_row_ids.discard(id(row))
+        matched_rows = [row for row in rows if id(row) in matched_row_ids]
+
+    unmatched_rows = [row for row in rows if id(row) not in matched_row_ids]
+    max_new = max(0, limit - len(matched_rows))
+    chosen_new = new_candidates[:max_new]
+
+    need_remove = max(0, len(rows) + len(chosen_new) - limit)
+    removed_ids: set[int] = set()
+    for row in sorted(unmatched_rows, key=_row_age_key):
+        if len(removed_ids) >= need_remove:
+            break
+        removed_ids.add(id(row))
+
+    removed_rows = [row for row in rows if id(row) in removed_ids]
+    kept_rows = [row for row in rows if id(row) not in removed_ids]
+
+    # 비정상 position/중복 position은 정리한다.
+    seen_positions: set[int] = set()
+    safe_kept: list[dict] = []
+    for row in sorted(
+        kept_rows,
+        key=lambda r: int(r.get("position") or 0)
+        if str(r.get("position") or "").lstrip("-").isdigit()
+        else 0,
+    ):
         try:
-            position = int(row.get("position", -1))
+            pos = int(row.get("position"))
+        except (TypeError, ValueError):
+            pos = -1
+        if id(row) in matched_row_ids:
+            # 기존 매칭 행은 어떤 경우에도 수정/삭제하지 않는다.
+            if 0 <= pos < limit:
+                seen_positions.add(pos)
+            safe_kept.append(row)
+        elif 0 <= pos < limit and pos not in seen_positions:
+            seen_positions.add(pos)
+            safe_kept.append(row)
+        else:
+            removed_rows.append(row)
+    kept_rows = safe_kept
+
+    open_positions = [pos for pos in range(limit) if pos not in seen_positions]
+    removed_by_pos: dict[int, dict] = {}
+    for row in removed_rows:
+        try:
+            pos = int(row.get("position"))
         except (TypeError, ValueError):
             continue
-        if 0 <= position < limit and position not in assigned:
-            assigned[position] = incoming_by_kw[keyword]
+        removed_by_pos.setdefault(pos, row)
 
-    kept_keywords = {
-        str(item.get("keyword") or "").strip() for item in assigned.values()
+    assignments: list[tuple[int, dict, dict | None]] = []
+    for pos, item in zip(open_positions, chosen_new):
+        assignments.append((pos, item, removed_by_pos.pop(pos, None)))
+
+    return {
+        "kept_rows": kept_rows,
+        "removed_rows": removed_rows,
+        "assignments": assignments,
     }
-    new_candidates = [
-        item
-        for item in items or []
-        if str(item.get("keyword") or "").strip()
-        and str(item.get("keyword") or "").strip() not in kept_keywords
-    ]
-    open_positions = [pos for pos in range(limit) if pos not in assigned]
-    for position, item in zip(open_positions, new_candidates):
-        assigned[position] = item
-
-    return [(position, assigned[position]) for position in sorted(assigned)]
 
 
 def _sync_inventory_mode(
@@ -3561,124 +4375,72 @@ def _sync_inventory_mode(
     now_iso: str,
     limit: int | None = None,
 ) -> tuple[int, int]:
-    """한 모드(핫뉴스/검색순위)의 인벤토리를 고정 슬롯 방식으로 동기화한다.
-    기존 기사는 자리를 유지하고, 빠진 기사의 자리에 새 기사가 들어간다."""
+    """한 모드 인벤토리를 동기화한다.
+    기존 항목(같은 키워드/URL/유사 이슈)은 그대로 유지하고, 새 항목은 빈
+    position에만 넣는다. 정원을 초과할 때만 가장 오래된 기존 항목을 정리한다."""
     existing_rows = _supabase_request(
         url,
         key,
-        f"/rest/v1/inventory_items?mode=eq.{mode}&select=keyword,position,rank,data",
+        f"/rest/v1/inventory_items?mode=eq.{mode}"
+        "&select=keyword,position,rank,data,first_seen_at,updated_at",
     )
-    existing: dict[str, dict] = {}
-    if isinstance(existing_rows, list):
-        for row in existing_rows:
-            if isinstance(row, dict) and row.get("keyword") is not None:
-                existing[str(row["keyword"])] = row
+    if not isinstance(existing_rows, list):
+        existing_rows = []
 
     if limit is None:
         news_limit, search_limit = get_inventory_limits()
         limit = news_limit if mode == "news" else search_limit
 
-    planned = plan_inventory_slots(
-        existing_rows if isinstance(existing_rows, list) else [], items, limit
-    )
-    planned_keywords: set[str] = set()
-    for _, item in planned:
-        keyword = str(item.get("keyword") or "").strip()
-        if keyword:
-            planned_keywords.add(keyword)
-
-    existing_by_position: dict[int, dict] = {}
-    if isinstance(existing_rows, list):
-        for row in existing_rows:
-            if not isinstance(row, dict) or row.get("keyword") is None:
-                continue
-            try:
-                position = int(row.get("position", -1))
-            except (TypeError, ValueError):
-                continue
-            if position not in existing_by_position:
-                existing_by_position[position] = row
-
-    desired_keywords: set[str] = set()
+    plan = plan_inventory_sync(existing_rows, items, limit)
     upserts: list[dict] = []
-    renamed_old_keywords: set[str] = set()
-    replaced = 0
-    for position, item in planned:
+    replacements = 0
+    used_occupants: set[int] = set()
+
+    for position, item, occupant in plan["assignments"]:
         keyword = str(item.get("keyword") or "").strip()
         if not keyword:
             continue
-        desired_keywords.add(keyword)
-        old = existing.get(keyword)
-        if old is not None:
-            # 같은 키워드는 같은 기사다. 이미 자리 잡은 기사는 내용을 갱신하지 않고
-            # 원래 저장된 기사 데이터(제목·본문·사진·링크)를 그대로 유지한다.
-            stored_data = (
-                old.get("data") if isinstance(old.get("data"), dict) else item
-            )
-            rank = old.get("rank", item.get("rank"))
-            changed = (
-                old.get("position") != position
-                or old.get("rank") != rank
-                or old.get("data") != stored_data
-            )
-            if changed:
-                upserts.append(
-                    {
-                        "mode": mode,
-                        "keyword": keyword,
-                        "position": position,
-                        "rank": int(rank) if rank is not None else position + 1,
-                        "data": stored_data,
-                        "updated_at": now_iso,
-                    }
-                )
-            continue
-
         rank = item.get("rank")
-        occupant = existing_by_position.get(position)
-        occupant_keyword = (
-            str(occupant.get("keyword") or "").strip() if occupant else ""
-        )
-        # 빈 슬롯에 새 키워드가 들어올 때 기존 행을 지우고 새로 넣으면
-        # 그 사이에 행 수/위치가 바뀌어 타일이 재배치된다.
-        # 같은 자리의 기존 행을 새 키워드로 제자리 갱신해 슬롯을 고정한다.
-        if occupant_keyword and occupant_keyword not in planned_keywords:
-            encoded = urllib.parse.quote(occupant_keyword, safe="")
-            _supabase_request(
-                url,
-                key,
-                f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
-                method="PATCH",
-                payload={
-                    "keyword": keyword,
-                    "position": position,
-                    "rank": int(rank) if rank is not None else position + 1,
-                    "data": item,
-                    "first_seen_at": now_iso,
-                    "updated_at": now_iso,
-                },
-            )
-            renamed_old_keywords.add(occupant_keyword)
-            replaced += 1
-            continue
-
+        try:
+            rank_int = int(rank) if rank is not None else position + 1
+        except (TypeError, ValueError):
+            rank_int = position + 1
+        row_data = dict(item)
+        row_data["keyword"] = keyword
+        if occupant is not None:
+            old_keyword = str(occupant.get("keyword") or "").strip()
+            if old_keyword:
+                encoded = urllib.parse.quote(old_keyword, safe="")
+                try:
+                    _supabase_request(
+                        url,
+                        key,
+                        f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
+                        method="PATCH",
+                        payload={
+                            "keyword": keyword,
+                            "position": position,
+                            "rank": rank_int,
+                            "data": row_data,
+                            "first_seen_at": now_iso,
+                            "updated_at": now_iso,
+                        },
+                    )
+                    used_occupants.add(id(occupant))
+                    replacements += 1
+                    continue
+                except Exception:
+                    pass
         upserts.append(
             {
                 "mode": mode,
                 "keyword": keyword,
                 "position": position,
-                "rank": int(rank) if rank is not None else position + 1,
-                "data": item,
+                "rank": rank_int,
+                "data": row_data,
                 "updated_at": now_iso,
             }
         )
-
-    removed = [
-        keyword
-        for keyword in existing
-        if keyword not in desired_keywords
-        and keyword not in renamed_old_keywords
-    ]
 
     if upserts:
         _supabase_request(
@@ -3688,7 +4450,13 @@ def _sync_inventory_mode(
             method="POST",
             payload=upserts,
         )
-    for keyword in removed:
+    deleted = 0
+    for row in plan["removed_rows"]:
+        if id(row) in used_occupants:
+            continue
+        keyword = str(row.get("keyword") or "").strip()
+        if not keyword:
+            continue
         encoded = urllib.parse.quote(keyword, safe="")
         _supabase_request(
             url,
@@ -3696,8 +4464,8 @@ def _sync_inventory_mode(
             f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
             method="DELETE",
         )
-    return len(upserts) + replaced, len(removed)
-
+        deleted += 1
+    return len(upserts) + replacements, deleted
 
 def sync_to_supabase(data: dict) -> dict:
     """핫뉴스/검색순위 항목을 항목별 인벤토리 행으로 동기화한다.
@@ -3791,8 +4559,9 @@ def save_data(data: dict, path: Path = OUT_FILE) -> dict:
 
 
 def main() -> int:
-    if "--backfill-summaries" in sys.argv:
-        result = backfill_inventory_summaries()
+    if "--backfill-summaries" in sys.argv or "--refresh-summaries" in sys.argv:
+        refresh = "--refresh-summaries" in sys.argv
+        result = backfill_inventory_summaries(refresh=refresh)
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result.get("ok") else 1
     debug = "--debug" in sys.argv

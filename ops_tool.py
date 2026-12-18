@@ -47,8 +47,8 @@ def _format_seconds(seconds: float) -> str:
 
 @dataclass
 class Settings:
-    news_limit: int = 15
-    search_limit: int = 15
+    news_limit: int = 18
+    search_limit: int = 18
     refresh_interval: int = 60
     fold_duration_sec: float = DEFAULT_FOLD_SEC
 
@@ -135,10 +135,10 @@ def load_settings() -> Settings:
         row = rows[0] if isinstance(rows[0], dict) else {}
     return Settings(
         news_limit=_clamp_int(
-            row.get("news_limit"), 15, INVENTORY_MIN, INVENTORY_MAX
+            row.get("news_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
         ),
         search_limit=_clamp_int(
-            row.get("search_limit"), 15, INVENTORY_MIN, INVENTORY_MAX
+            row.get("search_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
         ),
         refresh_interval=_clamp_int(
             row.get("refresh_interval"), 60, INTERVAL_MIN, INTERVAL_MAX
@@ -265,10 +265,12 @@ RED = "#f87171"
 FONT_FAMILY = "Apple SD Gothic Neo"
 
 SOURCE_DISPLAY = {
+    "nate": "네이트 관심뉴스",
+    "naver": "네이버 언론사별 랭킹",
+    "gnews": "구글 뉴스 KR",
+    "signal": "시그널 실시간 검색어",
+    "gtrends": "구글 트렌드 KR",
     "zum": "Zum 실시간",
-    "naver": "네이버",
-    "nate": "네이트",
-    "gnews": "구글뉴스",
     "msn": "MSN",
     "daum": "다음",
     "search": "다음 실시간 트렌드",
@@ -295,8 +297,8 @@ class OpsToolApp:
         self.last_sync_text = "없음"
         self.connected = False
 
-        self.var_news_limit = tk.StringVar(value="15")
-        self.var_search_limit = tk.StringVar(value="15")
+        self.var_news_limit = tk.StringVar(value="18")
+        self.var_search_limit = tk.StringVar(value="18")
         self.var_interval = tk.StringVar(value="60")
         self.var_fold_duration = tk.StringVar(
             value=_format_seconds(DEFAULT_FOLD_SEC)

@@ -6,6 +6,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   nate: "네이트",
   gnews: "구글뉴스",
   google: "구글",
+  signal: "시그널",
+  gtrends: "구글 트렌드",
   msn: "MSN",
   daum: "다음",
 };
