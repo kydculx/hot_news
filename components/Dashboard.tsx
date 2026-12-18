@@ -686,8 +686,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             type="button"
             role="switch"
             aria-checked={mode === "search"}
-            aria-label="핫뉴스와 실시간 검색 전환"
-            title={mode === "search" ? "실시간 검색 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실시간 검색)"}
+            aria-label="핫뉴스와 실검 전환"
+            title={mode === "search" ? "실검 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실검)"}
             onClick={() => switchMode(mode === "search" ? "news" : "search")}
             className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
           >
@@ -710,7 +710,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
                 }`}
               >
-                검색
+                실검
               </span>
             </span>
           </button>

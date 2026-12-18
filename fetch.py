@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 8
+SUMMARY_CACHE_VERSION = 9
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1491,11 +1491,13 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "문단 사이에는 빈 줄을 넣어라.\n"
         "- 기사 내용을 충분히 설명할 수 있도록 전체 10~20문단 정도로 넉넉하게 써라. "
         "기사가 짧으면 내용에 맞게 문단 수를 조절해라.\n"
-        "- 강조는 기사 전체에서 정말 중요한 핵심 문구 2~4개만 골라 아래 형식의 <span> 태그로만 "
-        "표시해라. 모든 문단에 강조를 넣지 말고 꼭 필요한 문단에만 넣어라. <mark> 태그는 절대 쓰지 마라.\n"
-        "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어 하나나 숫자·비율만 있는 표현은 "
-        "강조하지 마라. 기사 제목·핵심 사건·중요한 의미처럼 꼭 기억해야 할 짧은 구(2어절 이상)를 골라라.\n"
-        "- 같은 단어나 표현을 여러 번 강조하지 마라.\n"
+        "- 정말 중요한 핵심 문구와 중요한 단어는 갯수 제한을 두지 말고 중요한 만큼 충분히 아래 형식의 "
+        "<span> 태그로 강조해라. 모든 문단에 억지로 넣지 말고 중요한 내용이 있는 곳에만 넣어라. "
+        "<mark> 태그는 절대 쓰지 마라.\n"
+        "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어나 숫자·비율만 있는 표현은 "
+        "강조하지 마라. 기사 핵심과 직접 관련된 중요한 단어나 꼭 기억해야 할 짧은 구는 빠뜨리지 말고 "
+        "굵은 글씨가 되도록 이 <span> 태그로 감싸라.\n"
+        "- 같은 단어나 표현을 불필요하게 여러 번 강조하지 마라.\n"
         f"  {span}핵심 문구</span>\n"
         "- <span> 태그의 style 값은 위 형식에서 한 글자도 바꾸지 마라.\n"
         "- 본문 HTML은 <p> 태그와 위 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, "
@@ -1657,9 +1659,7 @@ def _highlight_terms(keyword: str, title: str) -> list[str]:
     seen: set[str] = set()
     for raw_token in tokens:
         token = _strip_korean_particle(raw_token)
-        if len(token) < 2 or token.isdigit():
-            continue
-        if re.fullmatch(r"[\d%.,]+", token):
+        if len(token) < 2 or re.search(r"\d", token):
             continue
         low = token.lower()
         if low in _HIGHLIGHT_STOPWORDS or low in _HIGHLIGHT_WEAK_TERMS or low in _KEY_STOPWORDS:
@@ -1701,7 +1701,17 @@ def _normalize_article_markup(value: str) -> str:
                 open_spans -= 1
                 if open_spans == 0:
                     out.append("</span>")
-        elif lower.startswith("<span") or lower.startswith("<mark"):
+        elif lower.startswith("</strong") or lower.startswith("</b>"):
+            if open_spans > 0:
+                open_spans -= 1
+                if open_spans == 0:
+                    out.append("</span>")
+        elif (
+            lower.startswith("<span")
+            or lower.startswith("<mark")
+            or re.match(r"<strong(?:\s|>|$)", lower)
+            or re.match(r"<b(?:\s|>|$)", lower)
+        ):
             if open_spans == 0:
                 out.append(_HIGHLIGHT_SPAN_OPEN)
             open_spans += 1
@@ -1848,10 +1858,7 @@ def _add_marks_to_paragraph(
             inside[index] = state
 
     added = 0
-    term_groups = [
-        [term for term in terms if term not in used_terms],
-        [term for term in terms if term in used_terms],
-    ]
+    term_groups = [[term for term in terms if term not in used_terms]]
     for group in term_groups:
         if added >= max_marks:
             break
@@ -1923,6 +1930,8 @@ def _is_valid_highlight_text(inner_html: str) -> bool:
         return False
     if re.fullmatch(r"[\d\s.,%↑↓+\-~()]+", plain):
         return False
+    if len(plain) <= 3 and re.search(r"\d", plain):
+        return False
     words = plain.split()
     if len(words) == 1:
         word = words[0]
@@ -1934,49 +1943,43 @@ def _is_valid_highlight_text(inner_html: str) -> bool:
             or base.lower() in _HIGHLIGHT_STOPWORDS
         ):
             return False
-        if len(word) <= 2 and not re.fullmatch(r"[A-Za-z]{2,}", word):
-            return False
     return True
 
 
 def _clean_highlight_spans(
     paragraph: str,
-    remaining: int,
     seen_texts: set[str],
 ) -> tuple[str, int]:
-    """의미 없는 강조를 풀고, 중복·과도한 강조를 제한한다."""
+    """의미 없는 강조를 풀고, 같은 표현의 중복 강조만 정리한다. 갯수 제한은 두지 않는다."""
+
+    kept = 0
 
     def replace(match: re.Match[str]) -> str:
-        nonlocal remaining
+        nonlocal kept
         inner = match.group(1)
         plain = clean(re.sub(r"<[^>]+>", " ", inner))
         key = re.sub(r"\s+", " ", plain).strip().lower()
-        if (
-            remaining <= 0
-            or not _is_valid_highlight_text(inner)
-            or key in seen_texts
-        ):
+        if not _is_valid_highlight_text(inner) or key in seen_texts:
             return re.sub(r"<[^>]+>", "", inner)
-        remaining -= 1
+        kept += 1
         seen_texts.add(key)
         return f"{_HIGHLIGHT_SPAN_OPEN}{inner}</span>"
 
-    return _EASY_HIGHLIGHT_SPAN_RE.sub(replace, paragraph), remaining
+    return _EASY_HIGHLIGHT_SPAN_RE.sub(replace, paragraph), kept
 
 
 def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """꼭 필요한 핵심 문구에만 지정된 <span> 강조를 남기고 정리한다."""
+    """중요한 핵심 문구에 지정된 <span> 강조를 유지한다. 갯수 제한은 없다."""
     value = str(summary or "")
     if not value:
         return value
     paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
     if not paragraphs:
         paragraphs = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
-    max_highlights = 4
-    remaining = max_highlights
     seen_texts: set[str] = set()
     result: list[str] = []
     intro_indices: set[int] = set()
+    total_kept = 0
     for idx, paragraph in enumerate(paragraphs):
         plain_paragraph = re.sub(r"<[^>]+>", "", paragraph).strip()
         if idx == 0 and re.match(r"^(?:이|이번)\s*기사는", plain_paragraph):
@@ -1984,30 +1987,25 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             plain = re.sub(r"<[^>]+>", "", paragraph).strip()
             result.append(f"<p>{plain}</p>")
             continue
-        cleaned, remaining = _clean_highlight_spans(
-            paragraph, remaining, seen_texts
-        )
+        cleaned, kept = _clean_highlight_spans(paragraph, seen_texts)
+        total_kept += kept
         result.append(f"<p>{cleaned}</p>")
 
-    total_kept = max_highlights - remaining
     if total_kept == 0:
-        # 모델이 강조를 하나도 넣지 않은 경우에만 제목/키워드의 핵심어로 최대 2곳만 보완한다.
+        # 모델이 강조를 하나도 넣지 않은 경우에만 제목/키워드의 핵심어로 보완한다.
         terms = _highlight_terms(keyword, title)
         if terms:
             used_terms: set[str] = set()
-            added_total = 0
             fallback: list[str] = []
             for idx, wrapped in enumerate(result):
                 inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
                 inner = inner_match.group(1) if inner_match else wrapped
-                if idx in intro_indices or added_total >= 2:
+                if idx in intro_indices:
                     fallback.append(f"<p>{inner}</p>")
                     continue
-                updated, added = _add_marks_to_paragraph(
+                updated, _added = _add_marks_to_paragraph(
                     inner, terms, used_terms, max_marks=1
                 )
-                if added:
-                    added_total += added
                 fallback.append(f"<p>{updated}</p>")
             result = fallback
     return "\n".join(result)
@@ -2231,25 +2229,32 @@ def backfill_inventory_summaries(
         copied = dict(data)
         if not str(copied.get("content") or copied.get("summary") or "").strip():
             keyword = str(copied.get("keyword") or row.get("keyword") or "").strip()
-            hit = None
-            if keyword:
-                try:
-                    hit = _fetch_article_from_naver(keyword)
-                except Exception:
-                    hit = None
-            if (
-                hit
-                and hit.get("url")
-                and _text_matches_issue(
-                    str(copied.get("title") or keyword),
-                    keyword,
-                    candidate_title=str(hit.get("title") or ""),
-                )
-            ):
-                copied["url"] = hit["url"]
-                copied["urlSource"] = hit.get("urlSource", "naver")
-                copied.pop("originalUrl", None)
+            has_url = any(
+                str(copied.get(key) or "").startswith(("http://", "https://"))
+                for key in ("url", "originalUrl")
+            )
+            if has_url:
                 content_fallbacks.append(copied)
+            else:
+                hit = None
+                if keyword:
+                    try:
+                        hit = _fetch_article_from_naver(keyword)
+                    except Exception:
+                        hit = None
+                if (
+                    hit
+                    and hit.get("url")
+                    and _text_matches_issue(
+                        str(copied.get("title") or keyword),
+                        keyword,
+                        candidate_title=str(hit.get("title") or ""),
+                    )
+                ):
+                    copied["url"] = hit["url"]
+                    copied["urlSource"] = hit.get("urlSource", "naver")
+                    copied.pop("originalUrl", None)
+                    content_fallbacks.append(copied)
         targets.append(copied)
         pairs.append((row, copied))
 
@@ -2424,6 +2429,8 @@ def _page_matches_issue(
     content: str,
 ) -> bool:
     """페이지 제목뿐 아니라 실제로 뽑은 본문 내용까지 이슈와 일치하는지 확인한다."""
+    if not _content_matches_target(target_title, keyword, content):
+        return False
     if page_title:
         pt_tokens = extract_key_tokens(page_title)
         if pt_tokens and not _text_matches_issue(
@@ -2431,8 +2438,13 @@ def _page_matches_issue(
             keyword,
             candidate_title=page_title,
         ):
-            return False
-    return _content_matches_target(target_title, keyword, content)
+            # 페이지 제목이 사이트 공통 섹션명일 수 있으므로 본문에 핵심 토큰이
+            # 2개 이상 겹치면 같은 기사로 인정한다.
+            target_tokens = _issue_title_tokens(target_title, keyword)
+            content_tokens = extract_key_tokens(clean(content)[:3000])
+            if len(target_tokens & content_tokens) < 2:
+                return False
+    return True
 
 
 def extract_json_array(text: str, key: str):
@@ -2620,6 +2632,7 @@ def cluster_entries(entries: list[dict]) -> list[list[dict]]:
 
 def derive_short_keyword(title: str, max_len: int = 20) -> str:
     text = clean(title)
+    text = re.sub(r"^[^>]{1,18}>\s*", "", text)
     text = re.sub(r"^(?:\s*(?:\[[^\]]{1,18}\]|\([^)]{1,18}\)))+\s*", "", text)
     text = re.sub(r"^(?:\[[^\]]{1,18}\]|\([^)]{1,18}\))\s*", "", text)
     text = re.sub(r"\s*[-–—]\s*[^-–—]{1,20}$", "", text)
