@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 7
+SUMMARY_CACHE_VERSION = 8
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1475,8 +1475,11 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "너는 '쉬운뉴스'의 기사 편집자다. 아래 기사 제목과 본문 전체를 초등학생·중학생도 "
         "바로 이해할 수 있는 아주 쉬운 한국어 기사로 다시 써라.\n"
         "규칙:\n"
-        "- 요약이나 짧은 줄거리로 줄이지 마라. 기사에 나온 사건·배경·숫자·인용·결론 등 중요한 내용을 "
-        "빠뜨리지 말고 기사 전체를 처음부터 끝까지 풀어서 다시 써라.\n"
+        "- 첫 번째 문단은 반드시 '이 기사는 ...에 대한 내용이에요.' 형식으로 이 기사가 무엇에 관한 "
+        "기사인지 한 문장으로 짧고 쉽게 써라. 첫 문단에는 다른 내용을 섞지 말고 그 문장만 <p>...</p>로 "
+        "쓰고, 첫 문단 다음에는 빈 줄을 넣어라. 첫 문단에는 강조 <span>을 넣지 마라.\n"
+        "- 두 번째 문단부터 기사 본문 내용을 설명해라. 짧은 줄거리로만 줄이지 말고 기사에 나온 "
+        "사건·배경·숫자·인용·결론 등 중요한 내용을 빠뜨리지 말고 처음부터 끝까지 쉽게 풀어 써라.\n"
         "- 초등학생·중학생이 읽어도 바로 이해할 수 있는 아주 쉬운 생활 한국어를 사용해라.\n"
         "- 모든 문장은 '~했어요', '~해요', '~예요', '~이에요'처럼 부드러운 해요체로 끝내라. "
         "'~습니다', '~입니다', '~한다', '~였다' 같은 딱딱한 보도문 말투는 쓰지 마라.\n"
@@ -1488,8 +1491,11 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "문단 사이에는 빈 줄을 넣어라.\n"
         "- 기사 내용을 충분히 설명할 수 있도록 전체 10~20문단 정도로 넉넉하게 써라. "
         "기사가 짧으면 내용에 맞게 문단 수를 조절해라.\n"
-        "- 핵심 문구나 꼭 기억할 표현은 문단마다 골고루, 전체 4~8개를 아래 형식의 <span> 태그로만 "
-        "강조해라. <mark> 태그는 절대 쓰지 마라.\n"
+        "- 강조는 기사 전체에서 정말 중요한 핵심 문구 2~4개만 골라 아래 형식의 <span> 태그로만 "
+        "표시해라. 모든 문단에 강조를 넣지 말고 꼭 필요한 문단에만 넣어라. <mark> 태그는 절대 쓰지 마라.\n"
+        "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어 하나나 숫자·비율만 있는 표현은 "
+        "강조하지 마라. 기사 제목·핵심 사건·중요한 의미처럼 꼭 기억해야 할 짧은 구(2어절 이상)를 골라라.\n"
+        "- 같은 단어나 표현을 여러 번 강조하지 마라.\n"
         f"  {span}핵심 문구</span>\n"
         "- <span> 태그의 style 값은 위 형식에서 한 글자도 바꾸지 마라.\n"
         "- 본문 HTML은 <p> 태그와 위 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, "
@@ -1500,7 +1506,8 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 출력은 반드시 아래 형식으로만 작성해라. 코드블록, 설명, 머리말을 붙이지 마라.\n"
         "제목: <자극적인 제목>\n"
         "본문:\n"
-        "<p>...</p>\n\n"
+        "<p>이 기사는 ...에 대한 내용이에요.</p>\n\n"
+        "<p>...</p>\n"
         f"제목: {safe_title}\n"
         f"본문:\n{body}"
     )
@@ -1631,22 +1638,40 @@ _HIGHLIGHT_STOPWORDS = {
     "결국", "특히", "또한", "한편", "이런", "그런", "어떤", "모든", "많은",
 }
 
+_HIGHLIGHT_WEAK_TERMS = {
+    "매출", "실적", "발표", "회사", "기업", "시장", "주가", "순이익", "영업이익",
+    "사건", "내용", "기사", "문제", "상황", "사람", "오늘", "내일", "최근",
+    "정부", "국민", "대통령", "관련", "결국", "논란", "충격", "속보", "단독",
+    "종합", "반대", "찬성", "증가", "감소", "상승", "하락", "결정", "예정",
+    "기대", "전망", "평가", "의미", "중요", "핵심", "사실", "부분", "정도",
+    "가능성", "주장", "입장", "발언", "행동", "변화", "영향", "결과",
+}
+
+_EASY_HIGHLIGHT_SPAN_RE = re.compile(r"<span\b[^>]*>(.*?)</span>", re.I | re.S)
+
 
 def _highlight_terms(keyword: str, title: str) -> list[str]:
     source = f"{keyword or ''} {title or ''}"
     tokens = re.findall(r"[가-힣A-Za-z0-9]{2,}", source)
     terms: list[str] = []
     seen: set[str] = set()
-    for token in tokens:
-        if token in _HIGHLIGHT_STOPWORDS:
+    for raw_token in tokens:
+        token = _strip_korean_particle(raw_token)
+        if len(token) < 2 or token.isdigit():
             continue
-        key = token.lower()
-        if key in seen:
+        if re.fullmatch(r"[\d%.,]+", token):
             continue
-        seen.add(key)
+        low = token.lower()
+        if low in _HIGHLIGHT_STOPWORDS or low in _HIGHLIGHT_WEAK_TERMS or low in _KEY_STOPWORDS:
+            continue
+        if low in seen:
+            continue
+        seen.add(low)
         terms.append(token)
     # 너무 긴 문장형 제목 토큰은 제외하고 핵심어 위주로 사용
-    return [term for term in terms if len(term) <= 14][:10]
+    terms = [term for term in terms if len(term) <= 14]
+    terms.sort(key=len, reverse=True)
+    return terms[:8]
 
 
 def _has_easy_highlight(html: str) -> bool:
@@ -1673,14 +1698,16 @@ def _normalize_article_markup(value: str) -> str:
             out.append("\n")
         elif lower.startswith("</span") or lower.startswith("</mark"):
             if open_spans > 0:
-                out.append("</span>")
                 open_spans -= 1
+                if open_spans == 0:
+                    out.append("</span>")
         elif lower.startswith("<span") or lower.startswith("<mark"):
-            out.append(_HIGHLIGHT_SPAN_OPEN)
+            if open_spans == 0:
+                out.append(_HIGHLIGHT_SPAN_OPEN)
             open_spans += 1
         # 그 외 태그는 태그만 제거하고 안의 글자는 유지한다.
     if open_spans:
-        out.append("</span>" * open_spans)
+        out.append("</span>")
     return "".join(out)
 
 
@@ -1744,11 +1771,18 @@ def _split_block_to_short_paragraphs(block: str) -> list[str]:
     if not value or _plain_text_len(value) == 0:
         return []
     sentences = _split_html_sentences(value)
-    if len(sentences) <= 3 and _plain_text_len(value) <= 430:
-        return [value]
     if not sentences:
         return [value]
-    groups: list[str] = []
+    intro_sentence = ""
+    first_plain = re.sub(r"<[^>]+>", "", sentences[0]).strip()
+    if re.match(r"^(?:이|이번)\s*기사는", first_plain):
+        intro_sentence = sentences[0]
+        sentences = sentences[1:]
+    if not sentences:
+        return [intro_sentence] if intro_sentence else [value]
+    if not intro_sentence and len(sentences) <= 3 and _plain_text_len(value) <= 430:
+        return [value]
+    groups: list[str] = [intro_sentence] if intro_sentence else []
     for index in range(0, len(sentences), 2):
         group = " ".join(sentences[index : index + 2]).strip()
         if group:
@@ -1770,6 +1804,25 @@ def _format_summary_paragraphs(summary: str) -> str:
     if not paragraphs:
         return ""
     return "\n".join(f"<p>{paragraph}</p>" for paragraph in paragraphs)
+
+
+def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
+    """첫 문단에 '이 기사는 ...에 대한 내용이에요.' 소개 문장을 보장한다."""
+    value = str(summary_html or "").strip()
+    paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
+    if paragraphs:
+        first_plain = re.sub(r"<[^>]+>", "", paragraphs[0]).strip()
+        if re.match(r"^(?:이|이번)\s*기사는", first_plain):
+            return value
+    topic = clean(keyword) or derive_short_keyword(clean(title), 24)
+    topic = re.sub(r"[\"']", "", topic).strip(" .,·-")
+    if topic:
+        intro = f"이 기사는 {topic}에 대한 내용이에요."
+    else:
+        intro = "이 기사는 오늘의 주요 소식을 알려주는 내용이에요."
+    if not value:
+        return f"<p>{intro}</p>"
+    return f"<p>{intro}</p>\n{value}"
 
 
 def _add_marks_to_paragraph(
@@ -1864,36 +1917,99 @@ def _add_marks_to_paragraph(
     return "".join(segments), added
 
 
+def _is_valid_highlight_text(inner_html: str) -> bool:
+    plain = clean(re.sub(r"<[^>]+>", " ", inner_html))
+    if len(plain) < 2:
+        return False
+    if re.fullmatch(r"[\d\s.,%↑↓+\-~()]+", plain):
+        return False
+    words = plain.split()
+    if len(words) == 1:
+        word = words[0]
+        base = _strip_korean_particle(word)
+        if (
+            word.lower() in _HIGHLIGHT_WEAK_TERMS
+            or base.lower() in _HIGHLIGHT_WEAK_TERMS
+            or word.lower() in _HIGHLIGHT_STOPWORDS
+            or base.lower() in _HIGHLIGHT_STOPWORDS
+        ):
+            return False
+        if len(word) <= 2 and not re.fullmatch(r"[A-Za-z]{2,}", word):
+            return False
+    return True
+
+
+def _clean_highlight_spans(
+    paragraph: str,
+    remaining: int,
+    seen_texts: set[str],
+) -> tuple[str, int]:
+    """의미 없는 강조를 풀고, 중복·과도한 강조를 제한한다."""
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal remaining
+        inner = match.group(1)
+        plain = clean(re.sub(r"<[^>]+>", " ", inner))
+        key = re.sub(r"\s+", " ", plain).strip().lower()
+        if (
+            remaining <= 0
+            or not _is_valid_highlight_text(inner)
+            or key in seen_texts
+        ):
+            return re.sub(r"<[^>]+>", "", inner)
+        remaining -= 1
+        seen_texts.add(key)
+        return f"{_HIGHLIGHT_SPAN_OPEN}{inner}</span>"
+
+    return _EASY_HIGHLIGHT_SPAN_RE.sub(replace, paragraph), remaining
+
+
 def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """각 문단에 지정된 하늘색 <span> 강조가 골고루 들어가도록 보장한다."""
+    """꼭 필요한 핵심 문구에만 지정된 <span> 강조를 남기고 정리한다."""
     value = str(summary or "")
     if not value:
         return value
-    terms = _highlight_terms(keyword, title)
     paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
     if not paragraphs:
         paragraphs = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
-    used_terms: set[str] = set()
+    max_highlights = 4
+    remaining = max_highlights
+    seen_texts: set[str] = set()
     result: list[str] = []
-    for paragraph in paragraphs:
-        if _has_easy_highlight(paragraph):
-            result.append(f"<p>{paragraph}</p>")
+    intro_indices: set[int] = set()
+    for idx, paragraph in enumerate(paragraphs):
+        plain_paragraph = re.sub(r"<[^>]+>", "", paragraph).strip()
+        if idx == 0 and re.match(r"^(?:이|이번)\s*기사는", plain_paragraph):
+            intro_indices.add(idx)
+            plain = re.sub(r"<[^>]+>", "", paragraph).strip()
+            result.append(f"<p>{plain}</p>")
             continue
-        updated, added = _add_marks_to_paragraph(
-            paragraph, terms, used_terms, max_marks=1
+        cleaned, remaining = _clean_highlight_spans(
+            paragraph, remaining, seen_texts
         )
-        if added == 0:
-            plain = re.sub(r"<[^>]+>", " ", paragraph)
-            tokens = [
-                token
-                for token in re.findall(r"[가-힣A-Za-z0-9]{2,}", plain)
-                if token not in _HIGHLIGHT_STOPWORDS
-            ]
-            tokens.sort(key=len, reverse=True)
-            updated, added = _add_marks_to_paragraph(
-                paragraph, tokens[:4], used_terms, max_marks=1
-            )
-        result.append(f"<p>{updated}</p>")
+        result.append(f"<p>{cleaned}</p>")
+
+    total_kept = max_highlights - remaining
+    if total_kept == 0:
+        # 모델이 강조를 하나도 넣지 않은 경우에만 제목/키워드의 핵심어로 최대 2곳만 보완한다.
+        terms = _highlight_terms(keyword, title)
+        if terms:
+            used_terms: set[str] = set()
+            added_total = 0
+            fallback: list[str] = []
+            for idx, wrapped in enumerate(result):
+                inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
+                inner = inner_match.group(1) if inner_match else wrapped
+                if idx in intro_indices or added_total >= 2:
+                    fallback.append(f"<p>{inner}</p>")
+                    continue
+                updated, added = _add_marks_to_paragraph(
+                    inner, terms, used_terms, max_marks=1
+                )
+                if added:
+                    added_total += added
+                fallback.append(f"<p>{updated}</p>")
+            result = fallback
     return "\n".join(result)
 
 def _apply_ai_summaries(
@@ -2016,6 +2132,11 @@ def _apply_ai_summaries(
         ai_title = str(entry.get("title") or "").strip()
         obj["aiTitle"] = ai_title or str(obj.get("title") or obj.get("keyword") or "").strip()
         formatted = _format_summary_paragraphs(summary)
+        formatted = _ensure_intro_paragraph(
+            formatted,
+            str(obj.get("title") or obj.get("keyword") or ""),
+            str(obj.get("keyword") or ""),
+        )
         highlighted = _ensure_summary_highlights(
             formatted,
             str(obj.get("keyword") or ""),
