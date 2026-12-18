@@ -144,10 +144,9 @@ GNEWS_SEARCH_URL = "https://news.google.com/rss/search?q={query}&hl=ko&gl=KR&cei
 SIGNAL_URL = "https://api.signal.bz/news/realtime"
 NATE_INTEREST_URL = "https://news.nate.com/rank/interest?sc=all"
 BREAKING_MAX_ITEMS = 5
-BREAKING_MAX_AGE_HOURS = 12
-NAVER_BREAKING_SEARCH_URL = (
-    "https://m.search.naver.com/search.naver?where=m_news&query={query}&sort=1"
-)
+BREAKING_MAX_AGE_MINUTES = 30
+BREAKING_MAX_AGE_SECONDS = BREAKING_MAX_AGE_MINUTES * 60
+BREAKING_QUERY_WINDOW = "1h"
 NAVER_NEWS_SEARCH_URL = "https://m.search.naver.com/search.naver?where=m_news&query={query}"
 MSN_FEED_URL = "https://assets.msn.com/service/news/feed"
 MSN_FEED_APIKEY = "0QfOX3Vn51YCzitbLaRkTTBadtWpgTN8NZLW0C1SEM"
@@ -3227,7 +3226,9 @@ def _fetch_breaking_news() -> list[dict]:
         return re.sub(r"\s+", " ", value).strip()
 
     try:
-        query = urllib.parse.quote(f"속보 when:{BREAKING_MAX_AGE_HOURS}h")
+        # 구글 뉴스는 분 단위 when 필터를 지원하지 않아 1시간 범위로 받은 뒤
+        # 정확한 발행 시각으로 최근 30분 이내 기사만 남긴다.
+        query = urllib.parse.quote(f"속보 when:{BREAKING_QUERY_WINDOW}")
         xml = http_get(GNEWS_SEARCH_URL.format(query=query), decode="utf-8", timeout=12)
         for block in re.findall(r"<item>(.*?)</item>", xml, re.S):
             raw_title = rss_text(block, "title")
@@ -3255,7 +3256,7 @@ def _fetch_breaking_news() -> list[dict]:
             except Exception:
                 continue
             age = now_ts - published_ts
-            if age > BREAKING_MAX_AGE_HOURS * 3600 or age < -3600:
+            if age > BREAKING_MAX_AGE_SECONDS or age < -300:
                 continue
             if _is_blocked_url(link) or _is_blocked_title(raw_title):
                 continue
@@ -3324,55 +3325,6 @@ def _fetch_breaking_news() -> list[dict]:
         if len(items) >= BREAKING_MAX_ITEMS:
             break
 
-    # 구글 뉴스 결과가 부족하면 네이버 뉴스 검색의 최신 속보로 보완
-    if len(items) < BREAKING_MAX_ITEMS:
-        try:
-            page = http_get(
-                NAVER_BREAKING_SEARCH_URL.format(query=urllib.parse.quote("속보")),
-                decode="utf-8",
-                timeout=10,
-            )
-            seen_urls = {item["url"] for item in items}
-            for match in re.finditer(
-                r'<a[^>]+href="(https://n\.news\.naver\.com/(?:mnews/)?article/[^"]+)"[^>]*>(.*?)</a>',
-                page,
-                re.S,
-            ):
-                url = H.unescape(match.group(1)).split("#", 1)[0].strip()
-                raw = H.unescape(re.sub(r"<[^>]+>", " ", match.group(2)))
-                title = re.sub(r"\s+", " ", raw).strip()
-                title = title.replace("네이버뉴스", " ").replace("새 창 열림", " ")
-                title = re.sub(r"\s+", " ", title).strip()
-                if len(title) < 4 or not re.search(r"속보|긴급|급보", title):
-                    continue
-                title = _clean_breaking_headline(title)
-                if len(title) < 4:
-                    continue
-                if url in seen_urls or _is_blocked_url(url):
-                    continue
-                tokens = extract_key_tokens(title)
-                if not tokens:
-                    continue
-                if any(
-                    issues_similar_tokens(tokens, extract_key_tokens(prev))
-                    or titles_match(title, prev)
-                    for prev in seen_titles
-                ):
-                    continue
-                seen_urls.add(url)
-                seen_titles.append(title)
-                items.append(
-                    {
-                        "title": title,
-                        "url": url,
-                        "source": "네이버 뉴스",
-                        "publishedAt": now_kst().isoformat(timespec="seconds"),
-                    }
-                )
-                if len(items) >= BREAKING_MAX_ITEMS:
-                    break
-        except Exception as exc:
-            errors.append(f"naver: {str(exc)[:120]}")
 
     if not items and errors and not candidates:
         raise RuntimeError(" / ".join(errors))
