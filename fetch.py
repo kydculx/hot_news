@@ -4281,6 +4281,8 @@ def plan_inventory_sync(
     matched_row_ids: set[int] = set()
     new_candidates: list[dict] = []
     accepted_tokens: list[set[str]] = []
+    accepted_keywords: set[str] = set()
+    accepted_urls: set[str] = set()
     for item in items or []:
         if not isinstance(item, dict):
             continue
@@ -4294,9 +4296,17 @@ def plan_inventory_sync(
                 matched_row_ids.add(id(row))
         if matched:
             continue
+        norm_keyword = re.sub(r"\s+", " ", keyword).strip().lower()
+        if norm_keyword in accepted_keywords:
+            continue
+        item_urls = _inventory_urls(item)
+        if item_urls and (item_urls & accepted_urls):
+            continue
         tokens = _inventory_tokens(item)
         if tokens and any(issues_similar_tokens(tokens, prev) for prev in accepted_tokens):
             continue
+        accepted_keywords.add(norm_keyword)
+        accepted_urls.update(item_urls)
         if tokens:
             accepted_tokens.append(tokens)
         new_candidates.append(item)
