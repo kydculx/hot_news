@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 12
+SUMMARY_CACHE_VERSION = 14
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1508,6 +1508,14 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어는 하이라이트하거나 굵게 강조하지 마라. "
         "하지만 기사 내용을 이해하는 데 중요한 숫자는 빠뜨리지 말고 굵게 강조해라.\n"
         "- 같은 단어나 표현을 불필요하게 여러 번 하이라이트하거나 굵게 강조하지 마라.\n"
+        "- 강조와 하이라이트는 반드시 의미 단위 전체를 감싸라. 조사·어미가 붙은 말은 잘라내지 말고 "
+        "어절 전체를 감싸라. (나쁜 예: '연장'된, '291곳'에서, '2시12분'쯤에, '특별감독에 돌입'해요 / "
+        "좋은 예: 연장된, 291곳에서, 2시12분쯤에, 특별감독에 돌입해요)\n"
+        "- '서울 전역', 'AI 데이터센터', '토지거래허가구역'처럼 붙여 쓰는 개념이나 복합어는 "
+        "한 단어만 떼지 말고 자연스러운 한 덩어리로 통째로 감싸라.\n"
+        "- 같은 종류의 강조가 붙어 이어지는 말은 따로 나누지 말고 자연스러운 한 구로 묶어라.\n"
+        "- 날짜·시간·숫자는 정말 핵심적인 것만 굵게 강조하고, 지나가는 모든 숫자를 다 강조하지 마라. "
+        "사건 시각처럼 꼭 필요한 숫자는 '17일 오후 2시12분'처럼 한 덩어리로 감싸라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
         "- 본문 HTML은 <p> 태그와 위 두 종류의 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, "
         "<div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
@@ -1539,40 +1547,39 @@ def _call_opencode_generate(
 ) -> str:
     _load_local_env()
     binary = os.environ.get("OPENCODE_BIN") or shutil.which("opencode") or "opencode"
-    model_ref: dict[str, str] = {"providerID": provider, "id": model_id}
-    variant = os.environ.get("OPENCODE_SUMMARY_VARIANT", "low").strip()
-    if variant:
-        model_ref["variant"] = variant
-    payload = json.dumps(
-        {
-            "prompt": prompt,
-            "model": model_ref,
-        },
-        ensure_ascii=False,
-    )
-    command = [
-        binary,
-        "api",
-        "post",
-        "/api/experimental/generate/text",
-        "--data",
-        payload,
-    ]
-    try:
-        proc = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+    variant = os.environ.get("OPENCODE_SUMMARY_VARIANT", "medium").strip()
+    command = [binary, "api", "post", "/api/experimental/generate/text", "--data"]
+    last_error = ""
+    for use_variant in ([variant, ""] if variant else [""]):
+        model_ref: dict[str, str] = {"providerID": provider, "id": model_id}
+        if use_variant:
+            model_ref["variant"] = use_variant
+        payload = json.dumps(
+            {"prompt": prompt, "model": model_ref},
+            ensure_ascii=False,
         )
-    except FileNotFoundError as exc:
-        raise RuntimeError("opencode CLI를 찾지 못했습니다") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("OpenCode 응답 시간 초과") from exc
+        try:
+            proc = subprocess.run(
+                command + [payload],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError("opencode CLI를 찾지 못했습니다") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("OpenCode 응답 시간 초과") from exc
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        if proc.returncode == 0:
+            break
+        last_error = _error_text(stdout or stderr) or f"HTTP {proc.returncode}"
+        if use_variant and "variant unavailable" in last_error.lower():
+            continue
+        raise RuntimeError(last_error)
+    else:
+        raise RuntimeError(last_error)
     stdout = (proc.stdout or "").strip()
-    stderr = (proc.stderr or "").strip()
-    if proc.returncode != 0:
-        raise RuntimeError(_error_text(stdout or stderr) or f"HTTP {proc.returncode}")
     try:
         parsed = json.loads(stdout)
     except json.JSONDecodeError as exc:
@@ -1711,6 +1718,62 @@ def _emphasis_terms(keyword: str, title: str) -> list[str]:
 
 def _has_easy_highlight(html: str) -> bool:
     return bool(re.search(r"<span\b[^>]*background[^>]*>", str(html or ""), re.I))
+
+
+_SPAN_EDGE_WORD_RE = re.compile(r"[가-힣A-Za-z0-9%]")
+_SPAN_WORD_EXPAND_RE = re.compile(r"<span\b([^>]*)>(.*?)</span>", re.I | re.S)
+_SPAN_MERGE_RE = re.compile(
+    r"(<span\b[^>]*>)(.*?)</span>"
+    r"((?:\s*(?:과|와|및|오전|오후|·|,|~|-|–|—))?\s*)"
+    r"\1(.*?)</span>",
+    re.I | re.S,
+)
+
+
+def _expand_spans_to_words_and_merge(paragraph: str) -> str:
+    """강조/하이라이트가 단어 중간에서 잘리지 않도록 어절 전체로 확장하고 인접 구를 병합한다."""
+    value = str(paragraph or "")
+    matches = list(_SPAN_WORD_EXPAND_RE.finditer(value))
+    if not matches:
+        return value
+    output: list[str] = []
+    cursor = 0
+    for match in matches:
+        if match.start() < cursor:
+            continue
+        attrs = match.group(1)
+        inner = match.group(2)
+        is_highlight = "background" in attrs.lower() or "color" in attrs.lower()
+        open_tag = _HIGHLIGHT_SPAN_OPEN if is_highlight else _BOLD_SPAN_OPEN
+        start = match.start()
+        end = match.end()
+        while start > 0 and _SPAN_EDGE_WORD_RE.match(value[start - 1]):
+            start -= 1
+        while end < len(value) and _SPAN_EDGE_WORD_RE.match(value[end]):
+            end += 1
+        prefix = value[start : match.start()]
+        suffix = value[match.end() : end]
+        inner_new = prefix + inner + suffix
+        if is_highlight:
+            plain_new = clean(re.sub(r"<[^>]+>", " ", inner_new))
+            if len(plain_new.split()) <= 1:
+                # 한 단어짜리 강조는 하이라이트가 아니라 굵은 강조로 처리한다.
+                open_tag = _BOLD_SPAN_OPEN
+        output.append(value[cursor:start])
+        output.append(f"{open_tag}{inner_new}</span>")
+        cursor = end
+    output.append(value[cursor:])
+    merged = "".join(output)
+
+    for _ in range(4):
+        updated = _SPAN_MERGE_RE.sub(
+            lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}</span>",
+            merged,
+        )
+        if updated == merged:
+            break
+        merged = updated
+    return merged
 
 
 def _normalize_article_markup(value: str) -> str:
@@ -1963,6 +2026,10 @@ def _add_inline_span_to_paragraph(
         parts: list[str] = []
         last = 0
         for seg_start, seg_end, term in selected:
+            while seg_start > 0 and _SPAN_EDGE_WORD_RE.match(segment[seg_start - 1]):
+                seg_start -= 1
+            while seg_end < len(segment) and _SPAN_EDGE_WORD_RE.match(segment[seg_end]):
+                seg_end += 1
             parts.append(segment[last:seg_start])
             parts.append(f"{span_open}{segment[seg_start:seg_end]}</span>")
             last = seg_end
@@ -2070,6 +2137,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             plain = re.sub(r"<[^>]+>", "", paragraph).strip()
             result.append(f"<p>{plain}</p>")
             continue
+        paragraph = _expand_spans_to_words_and_merge(paragraph)
         cleaned, hl_kept, bold_kept = _clean_inline_spans(
             paragraph, seen_highlights, seen_bold
         )
@@ -2127,11 +2195,54 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
         return added_total
 
     terms = _highlight_terms(keyword, title)
+
+    def add_sentence_highlight() -> int:
+        nonlocal result
+        term_keys = [term.lower() for term in terms if len(term) >= 2]
+        candidates: list[tuple[int, int, int, str, str]] = []
+        plain_candidates: list[tuple[int, int, str, str]] = []
+        for idx, wrapped in enumerate(result):
+            if idx in intro_indices:
+                continue
+            inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
+            inner = inner_match.group(1) if inner_match else wrapped
+            has_span = "<span" in inner
+            for sentence in re.split(r"(?<=[.!?])\s+", inner):
+                plain = clean(re.sub(r"<[^>]+>", " ", sentence))
+                words = plain.split()
+                if len(words) < 3 or len(words) > 32 or len(plain) > 140:
+                    continue
+                if not has_span:
+                    score = sum(1 for term in term_keys if term in plain.lower())
+                    if score > 0:
+                        candidates.append((score, -len(plain), idx, sentence, inner))
+                    plain_candidates.append((-len(plain), idx, sentence, inner))
+        chosen = None
+        if candidates:
+            chosen = max(candidates, key=lambda item: (item[0], item[1]))
+        elif plain_candidates:
+            chosen = max(plain_candidates, key=lambda item: item[0])
+        if chosen is None:
+            return 0
+        idx = chosen[2]
+        sentence = chosen[3]
+        inner = chosen[4]
+        trailing = re.match(r"^(.*?)([.!?]+)$", sentence.strip(), re.S)
+        if trailing:
+            body, punct = trailing.group(1), trailing.group(2)
+        else:
+            body, punct = sentence.strip(), ""
+        replacement = f"{_HIGHLIGHT_SPAN_OPEN}{body}</span>{punct}"
+        updated_inner = inner.replace(sentence, replacement, 1)
+        if updated_inner == inner:
+            return 0
+        result[idx] = f"<p>{updated_inner}</p>"
+        return 1
+
     if highlight_total == 0:
-        if terms:
-            highlight_total += add_fallback(_HIGHLIGHT_SPAN_OPEN, terms)
+        highlight_total += add_sentence_highlight()
         if highlight_total == 0:
-            highlight_total += add_fallback(_HIGHLIGHT_SPAN_OPEN, body_terms())
+            highlight_total += add_fallback(_HIGHLIGHT_SPAN_OPEN, terms)
 
     if bold_total == 0:
         bold_terms = _emphasis_terms(keyword, title)
