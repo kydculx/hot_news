@@ -144,9 +144,72 @@ GNEWS_SEARCH_URL = "https://news.google.com/rss/search?q={query}&hl=ko&gl=KR&cei
 SIGNAL_URL = "https://api.signal.bz/news/realtime"
 NATE_INTEREST_URL = "https://news.nate.com/rank/interest?sc=all"
 BREAKING_MAX_ITEMS = 5
+BREAKING_LIMIT_MIN = 1
+BREAKING_LIMIT_MAX = 20
+DEFAULT_BREAKING_LIMIT = 5
+BREAKING_INTERVAL_MIN = 10
+BREAKING_INTERVAL_MAX = 3600
+DEFAULT_BREAKING_INTERVAL = 60
 BREAKING_MAX_AGE_MINUTES = 30
 BREAKING_MAX_AGE_SECONDS = BREAKING_MAX_AGE_MINUTES * 60
 BREAKING_QUERY_WINDOW = "1h"
+_RUNTIME_BREAKING_SETTINGS: tuple[int, int] | None = None
+
+
+def _clamp_breaking_limit(value: object, default: int = DEFAULT_BREAKING_LIMIT) -> int:
+    try:
+        n = int(str(value))
+    except (TypeError, ValueError):
+        return default
+    return max(BREAKING_LIMIT_MIN, min(BREAKING_LIMIT_MAX, n))
+
+
+def _clamp_breaking_interval(
+    value: object, default: int = DEFAULT_BREAKING_INTERVAL
+) -> int:
+    try:
+        n = int(str(value))
+    except (TypeError, ValueError):
+        return default
+    return max(BREAKING_INTERVAL_MIN, min(BREAKING_INTERVAL_MAX, n))
+
+
+def set_breaking_settings(limit: int, interval: int) -> None:
+    global _RUNTIME_BREAKING_SETTINGS
+    _RUNTIME_BREAKING_SETTINGS = (
+        _clamp_breaking_limit(limit),
+        _clamp_breaking_interval(interval),
+    )
+
+
+def get_breaking_settings() -> tuple[int, int]:
+    """운영툴의 속보 갯수/수집 주기 설정을 읽는다. 없으면 기본값 5개/60초."""
+    global _RUNTIME_BREAKING_SETTINGS
+    if _RUNTIME_BREAKING_SETTINGS is not None:
+        return _RUNTIME_BREAKING_SETTINGS
+    limit = DEFAULT_BREAKING_LIMIT
+    interval = DEFAULT_BREAKING_INTERVAL
+    try:
+        url, key = _supabase_config()
+        if url and key:
+            rows = _supabase_request(
+                url, key, "/rest/v1/inventory_state?id=eq.1&select=meta"
+            )
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                meta = rows[0].get("meta")
+                if isinstance(meta, dict):
+                    settings = meta.get("breakingSettings")
+                    if isinstance(settings, dict):
+                        limit = _clamp_breaking_limit(
+                            settings.get("limit"), DEFAULT_BREAKING_LIMIT
+                        )
+                        interval = _clamp_breaking_interval(
+                            settings.get("interval"), DEFAULT_BREAKING_INTERVAL
+                        )
+    except Exception:
+        pass
+    _RUNTIME_BREAKING_SETTINGS = (limit, interval)
+    return _RUNTIME_BREAKING_SETTINGS
 NAVER_NEWS_SEARCH_URL = "https://m.search.naver.com/search.naver?where=m_news&query={query}"
 MSN_FEED_URL = "https://assets.msn.com/service/news/feed"
 MSN_FEED_APIKEY = "0QfOX3Vn51YCzitbLaRkTTBadtWpgTN8NZLW0C1SEM"
@@ -3314,11 +3377,14 @@ def _clean_breaking_headline(title: str) -> str:
     return value or raw.strip()
 
 
-def _fetch_breaking_news() -> list[dict]:
-    """실시간 속보 헤드라인을 최신순 최대 5개 수집한다.
+def _fetch_breaking_news(limit: int | None = None) -> list[dict]:
+    """실시간 속보 헤드라인을 최신순 설정 갯수만큼 수집한다.
     구글 뉴스 RSS '속보' 검색 결과를 우선 사용하고, 부족하면 네이버 뉴스 검색으로 보완한다.
     표시 제목은 언론사가 보여주는 원문 헤드라인 그대로 두고, 구글 뉴스가 붙인 언론사 suffix만 제거한다.
     """
+    if limit is None:
+        limit = get_breaking_settings()[0]
+    resolved_limit = _clamp_breaking_limit(limit)
     now = datetime.datetime.now(datetime.timezone.utc)
     now_ts = now.timestamp()
     candidates: list[dict] = []
@@ -3398,7 +3464,8 @@ def _fetch_breaking_news() -> list[dict]:
             continue
         selected.append(candidate)
         selected_titles.append(candidate["title"])
-        if len(selected) >= 8:
+        selection_target = max(8, min(BREAKING_LIMIT_MAX + 3, resolved_limit + 3))
+        if len(selected) >= selection_target:
             break
 
     def resolve_url(link: str) -> str:
@@ -3433,13 +3500,13 @@ def _fetch_breaking_news() -> list[dict]:
             }
         )
         seen_titles.append(candidate["title"])
-        if len(items) >= BREAKING_MAX_ITEMS:
+        if len(items) >= resolved_limit:
             break
 
 
     if not items and errors and not candidates:
         raise RuntimeError(" / ".join(errors))
-    return items[:BREAKING_MAX_ITEMS]
+    return items[:resolved_limit]
 
 
 # ---------------------------------------------------------------- collectors
@@ -4264,9 +4331,10 @@ def match_docs(issues: list[dict], docs: list[dict], threshold: float = 0.14):
 
 
 # ---------------------------------------------------------------- aggregation
-def build_data(debug: bool = False) -> dict:
+def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     """5개 소스 병렬 수집 → 핵심어 클러스터링 → 점수화/정렬 → 쉬운 기사 생성."""
     news_limit, search_limit = get_inventory_limits()
+    breaking_limit, breaking_interval = get_breaking_settings()
     errors: list[str] = []
     status: dict = {}
     tasks = {
@@ -4275,10 +4343,11 @@ def build_data(debug: bool = False) -> dict:
         "gnews": _fetch_gnews_ranking,
         "signal": _fetch_signal_trends,
         "gtrends": _fetch_google_trends_ranking,
-        "breaking": _fetch_breaking_news,
     }
+    if include_breaking:
+        tasks["breaking"] = lambda: _fetch_breaking_news(limit=breaking_limit)
     results: dict[str, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
@@ -4343,7 +4412,11 @@ def build_data(debug: bool = False) -> dict:
                 }
             )
     trend_entries = signal_entries + gtrend_entries
-    breaking_items = list(results.get("breaking") or [])[:BREAKING_MAX_ITEMS]
+    breaking_items = (
+        list(results.get("breaking") or [])[:breaking_limit]
+        if include_breaking
+        else None
+    )
 
     # ---------- 뉴스 모드: 네이트 + 네이버 + 구글 뉴스 클러스터링/점수화 ----------
     news_clusters: list[dict] = []
@@ -4585,20 +4658,28 @@ def build_data(debug: bool = False) -> dict:
         "images": image_count,
         "contents": content_count,
         "summaries": summary_count,
-        "breaking": len(breaking_items),
     }
-    return {
+    if include_breaking:
+        stats["breaking"] = len(breaking_items or [])
+    result = {
         "updatedAt": updated,
         "source": "네이트 관심뉴스 × 네이버 언론사별 랭킹 × 구글 뉴스 KR",
         "sourceNames": SOURCE_NAMES,
         "items": items,
-        "breaking": breaking_items,
         "search": search_combined,
         "searchCombined": search_combined,
+        "breakingSettings": {
+            "limit": breaking_limit,
+            "interval": breaking_interval,
+        },
         "stats": stats,
         "sourceStatus": status,
         "errors": errors,
     }
+    if include_breaking:
+        result["breaking"] = breaking_items or []
+        result["breakingUpdatedAt"] = updated
+    return result
 
 def _load_local_env() -> None:
     env_file = BASE_DIR / ".env.local"
@@ -5006,6 +5087,81 @@ def _sync_inventory_mode(
         deleted += 1
     return len(upserts) + replacements, deleted
 
+def sync_breaking_news(
+    limit: int | None = None, interval: int | None = None
+) -> dict:
+    """속보만 별도 주기로 수집해 inventory_state.meta에 반영한다."""
+    stored_limit, stored_interval = get_breaking_settings()
+    resolved_limit = _clamp_breaking_limit(
+        limit if limit is not None else stored_limit
+    )
+    resolved_interval = _clamp_breaking_interval(
+        interval if interval is not None else stored_interval
+    )
+    url, key = _supabase_config()
+    if not url or not key:
+        return {"ok": False, "error": "Supabase 설정(.env.local) 없음"}
+    fetch_error = ""
+    items: list[dict] = []
+    try:
+        items = _fetch_breaking_news(limit=resolved_limit)
+    except Exception as exc:
+        fetch_error = str(exc)[:200]
+    now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    now_local = now_kst().isoformat(timespec="seconds")
+    try:
+        rows = _supabase_request(
+            url, key, "/rest/v1/inventory_state?id=eq.1&select=meta"
+        )
+        meta: dict = {}
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            existing = rows[0].get("meta")
+            if isinstance(existing, dict):
+                meta = dict(existing)
+        meta["breakingSettings"] = {
+            "limit": resolved_limit,
+            "interval": resolved_interval,
+        }
+        status = dict(meta.get("sourceStatus") or {}) if isinstance(
+            meta.get("sourceStatus"), dict
+        ) else {}
+        if fetch_error:
+            status["breaking"] = {"ok": False, "count": 0, "error": fetch_error}
+            meta["sourceStatus"] = status
+            _supabase_request(
+                url,
+                key,
+                "/rest/v1/inventory_state?id=eq.1",
+                method="PATCH",
+                payload={"meta": meta},
+            )
+            return {"ok": False, "count": 0, "error": fetch_error}
+        meta["breaking"] = items
+        meta["breakingUpdatedAt"] = now_local
+        stats = dict(meta.get("stats") or {}) if isinstance(meta.get("stats"), dict) else {}
+        stats["breaking"] = len(items)
+        meta["stats"] = stats
+        status["breaking"] = {"ok": True, "count": len(items)}
+        meta["sourceStatus"] = status
+        _supabase_request(
+            url,
+            key,
+            "/rest/v1/inventory_state?id=eq.1",
+            method="PATCH",
+            payload={"meta": meta, "synced_at": now_utc},
+        )
+        return {
+            "ok": True,
+            "count": len(items),
+            "items": items,
+            "updatedAt": now_local,
+            "limit": resolved_limit,
+            "interval": resolved_interval,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200]}
+
+
 def sync_to_supabase(data: dict) -> dict:
     """핫뉴스/검색순위 항목을 항목별 인벤토리 행으로 동기화한다.
     기존 항목 중 변하지 않은 행은 건드리지 않고, 추가/변경/삭제된 항목만 반영한다."""
@@ -5033,6 +5189,48 @@ def sync_to_supabase(data: dict) -> dict:
             url, key, "search", search_items, now_iso, search_limit
         )
 
+        include_breaking = "breaking" in data
+        existing_meta: dict = {}
+        if not include_breaking:
+            try:
+                state_rows = _supabase_request(
+                    url, key, "/rest/v1/inventory_state?id=eq.1&select=meta"
+                )
+                if (
+                    isinstance(state_rows, list)
+                    and state_rows
+                    and isinstance(state_rows[0], dict)
+                    and isinstance(state_rows[0].get("meta"), dict)
+                ):
+                    existing_meta = dict(state_rows[0]["meta"])
+            except Exception:
+                existing_meta = {}
+        breaking_items = (
+            data.get("breaking") or []
+            if include_breaking
+            else existing_meta.get("breaking") or []
+        )
+        stats = dict(data.get("stats") or {})
+        if not include_breaking:
+            old_stats = existing_meta.get("stats")
+            if isinstance(old_stats, dict) and "breaking" in old_stats:
+                stats["breaking"] = old_stats.get("breaking")
+        source_status = dict(data.get("sourceStatus") or {})
+        if not include_breaking:
+            old_status = existing_meta.get("sourceStatus")
+            if isinstance(old_status, dict) and "breaking" in old_status:
+                source_status["breaking"] = old_status.get("breaking")
+        breaking_settings = data.get("breakingSettings")
+        if not isinstance(breaking_settings, dict):
+            breaking_settings = existing_meta.get("breakingSettings")
+        if not isinstance(breaking_settings, dict):
+            limit, interval = get_breaking_settings()
+            breaking_settings = {"limit": limit, "interval": interval}
+        breaking_updated_at = (
+            data.get("breakingUpdatedAt")
+            if include_breaking
+            else existing_meta.get("breakingUpdatedAt") or data.get("updatedAt")
+        )
         meta = {
             "updatedAt": data.get("updatedAt"),
             "newsUpdatedAt": data.get("updatedAt"),
@@ -5049,9 +5247,11 @@ def sync_to_supabase(data: dict) -> dict:
                 else None
             ),
             "sourceNames": data.get("sourceNames"),
-            "breaking": data.get("breaking") or [],
-            "stats": data.get("stats"),
-            "sourceStatus": data.get("sourceStatus"),
+            "breaking": breaking_items,
+            "breakingUpdatedAt": breaking_updated_at,
+            "breakingSettings": breaking_settings,
+            "stats": stats,
+            "sourceStatus": source_status,
             "errors": data.get("errors"),
         }
         state_row = {

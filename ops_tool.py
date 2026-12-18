@@ -39,6 +39,12 @@ INTERVAL_MAX = 3600
 FOLD_SEC_MIN = 0.1
 FOLD_SEC_MAX = 86400.0
 DEFAULT_FOLD_SEC = 1.44
+BREAKING_LIMIT_MIN = fetch.BREAKING_LIMIT_MIN
+BREAKING_LIMIT_MAX = fetch.BREAKING_LIMIT_MAX
+BREAKING_INTERVAL_MIN = fetch.BREAKING_INTERVAL_MIN
+BREAKING_INTERVAL_MAX = fetch.BREAKING_INTERVAL_MAX
+DEFAULT_BREAKING_LIMIT = fetch.DEFAULT_BREAKING_LIMIT
+DEFAULT_BREAKING_INTERVAL = fetch.DEFAULT_BREAKING_INTERVAL
 
 
 def _format_seconds(seconds: float) -> str:
@@ -51,6 +57,8 @@ class Settings:
     search_limit: int = 18
     refresh_interval: int = 60
     fold_duration_sec: float = DEFAULT_FOLD_SEC
+    breaking_limit: int = DEFAULT_BREAKING_LIMIT
+    breaking_interval: int = DEFAULT_BREAKING_INTERVAL
 
     def validate(self) -> None:
         if not (INVENTORY_MIN <= self.news_limit <= INVENTORY_MAX):
@@ -61,9 +69,17 @@ class Settings:
             raise ValueError(
                 f"실시간 검색 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
             )
+        if not (BREAKING_LIMIT_MIN <= self.breaking_limit <= BREAKING_LIMIT_MAX):
+            raise ValueError(
+                f"속보 갯수는 {BREAKING_LIMIT_MIN}~{BREAKING_LIMIT_MAX} 사이여야 합니다."
+            )
         if not (INTERVAL_MIN <= self.refresh_interval <= INTERVAL_MAX):
             raise ValueError(
                 f"수집 주기는 {INTERVAL_MIN}~{INTERVAL_MAX}초 사이여야 합니다."
+            )
+        if not (BREAKING_INTERVAL_MIN <= self.breaking_interval <= BREAKING_INTERVAL_MAX):
+            raise ValueError(
+                f"속보 수집 주기는 {BREAKING_INTERVAL_MIN}~{BREAKING_INTERVAL_MAX}초 사이여야 합니다."
             )
         if self.fold_duration_sec < FOLD_SEC_MIN:
             raise ValueError(
@@ -133,6 +149,30 @@ def load_settings() -> Settings:
         if not isinstance(rows, list) or not rows:
             raise RuntimeError("app_settings(id=1) 행을 찾지 못했습니다.")
         row = rows[0] if isinstance(rows[0], dict) else {}
+    breaking_limit = DEFAULT_BREAKING_LIMIT
+    breaking_interval = DEFAULT_BREAKING_INTERVAL
+    try:
+        state_rows = _db_request(
+            "/rest/v1/inventory_state?id=eq.1&select=meta"
+        )
+        if isinstance(state_rows, list) and state_rows and isinstance(state_rows[0], dict):
+            meta = state_rows[0].get("meta")
+            if isinstance(meta, dict) and isinstance(meta.get("breakingSettings"), dict):
+                bs = meta["breakingSettings"]
+                breaking_limit = _clamp_int(
+                    bs.get("limit"),
+                    DEFAULT_BREAKING_LIMIT,
+                    BREAKING_LIMIT_MIN,
+                    BREAKING_LIMIT_MAX,
+                )
+                breaking_interval = _clamp_int(
+                    bs.get("interval"),
+                    DEFAULT_BREAKING_INTERVAL,
+                    BREAKING_INTERVAL_MIN,
+                    BREAKING_INTERVAL_MAX,
+                )
+    except Exception:
+        pass
     return Settings(
         news_limit=_clamp_int(
             row.get("news_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
@@ -153,6 +193,8 @@ def load_settings() -> Settings:
             FOLD_SEC_MIN,
             0,
         ),
+        breaking_limit=breaking_limit,
+        breaking_interval=breaking_interval,
     )
 
 
@@ -174,6 +216,24 @@ def save_settings(settings: Settings) -> None:
         "/rest/v1/app_settings?on_conflict=id",
         method="POST",
         payload=payload,
+    )
+    # 속보 설정은 별도 테이블 없이 inventory_state.meta.breakingSettings에 저장한다.
+    state_rows = _db_request(
+        "/rest/v1/inventory_state?id=eq.1&select=meta"
+    )
+    meta: dict = {}
+    if isinstance(state_rows, list) and state_rows and isinstance(state_rows[0], dict):
+        existing = state_rows[0].get("meta")
+        if isinstance(existing, dict):
+            meta = dict(existing)
+    meta["breakingSettings"] = {
+        "limit": settings.breaking_limit,
+        "interval": settings.breaking_interval,
+    }
+    _db_request(
+        "/rest/v1/inventory_state?id=eq.1",
+        method="PATCH",
+        payload={"meta": meta},
     )
 
 
@@ -295,6 +355,9 @@ class OpsToolApp:
         self.crawl_started_at = 0.0
         self.auto_enabled = False
         self.next_run_at: float | None = None
+        self.breaking_crawling = False
+        self.breaking_next_run_at: float | None = None
+        self._breaking_after_main = False
         self._launch_auto_started = False
         self.last_crawl_text = "없음"
         self.last_sync_text = "없음"
@@ -302,7 +365,11 @@ class OpsToolApp:
 
         self.var_news_limit = tk.StringVar(value="18")
         self.var_search_limit = tk.StringVar(value="18")
+        self.var_breaking_limit = tk.StringVar(value=str(DEFAULT_BREAKING_LIMIT))
         self.var_interval = tk.StringVar(value="60")
+        self.var_breaking_interval = tk.StringVar(
+            value=str(DEFAULT_BREAKING_INTERVAL)
+        )
         self.var_fold_duration = tk.StringVar(
             value=_format_seconds(DEFAULT_FOLD_SEC)
         )
@@ -587,10 +654,24 @@ class OpsToolApp:
                 1,
             ),
             (
+                "속보 갯수",
+                self.var_breaking_limit,
+                BREAKING_LIMIT_MIN,
+                BREAKING_LIMIT_MAX,
+                1,
+            ),
+            (
                 "수집 주기(초)",
                 self.var_interval,
                 INTERVAL_MIN,
                 INTERVAL_MAX,
+                10,
+            ),
+            (
+                "속보 수집 주기(초)",
+                self.var_breaking_interval,
+                BREAKING_INTERVAL_MIN,
+                BREAKING_INTERVAL_MAX,
                 10,
             ),
             (
@@ -616,8 +697,14 @@ class OpsToolApp:
         digits_cmd = self.root.register(_digits_only)
         decimal_cmd = self.root.register(_decimal_ok)
         for idx, (label, var, low, high, step) in enumerate(field_defs):
+            col = idx % 3
+            row_base = (idx // 3) * 2
             ttk.Label(fields, text=label, style="Muted.TLabel").grid(
-                row=0, column=idx, sticky="w", padx=(0, 10)
+                row=row_base,
+                column=col,
+                sticky="w",
+                padx=(0, 10),
+                pady=(0 if row_base == 0 else 8, 0),
             )
             spin = ttk.Spinbox(
                 fields,
@@ -628,7 +715,13 @@ class OpsToolApp:
                 width=8,
                 justify="center",
             )
-            spin.grid(row=1, column=idx, sticky="w", padx=(0, 10), pady=(4, 0))
+            spin.grid(
+                row=row_base + 1,
+                column=col,
+                sticky="w",
+                padx=(0, 10),
+                pady=(4, 0),
+            )
             spin.configure(validate="key")
             spin.configure(
                 validatecommand=(
@@ -942,6 +1035,12 @@ class OpsToolApp:
         elif kind == "crawl_error":
             _, error, elapsed = message
             self._handle_crawl_error(error, elapsed)
+        elif kind == "breaking_finished":
+            _, result, started, trigger = message
+            self._handle_breaking_finished(result, started, trigger)
+        elif kind == "breaking_error":
+            _, error, started, trigger = message
+            self._handle_breaking_error(error, started, trigger)
         elif kind == "reload_done":
             self._set_controls_enabled(True)
 
@@ -984,7 +1083,7 @@ class OpsToolApp:
             self.queue.put(("inventory_error", str(exc)))
 
     def _reload_from_db(self) -> None:
-        if self.crawling:
+        if self.crawling or self.breaking_crawling:
             return
         self._set_controls_enabled(False)
         self.var_footer.set("DB에서 인벤토리 새로고침 중…")
@@ -1005,14 +1104,18 @@ class OpsToolApp:
         self.settings = settings
         self.var_news_limit.set(str(settings.news_limit))
         self.var_search_limit.set(str(settings.search_limit))
+        self.var_breaking_limit.set(str(settings.breaking_limit))
         self.var_interval.set(str(settings.refresh_interval))
+        self.var_breaking_interval.set(str(settings.breaking_interval))
         self.var_fold_duration.set(_format_seconds(settings.fold_duration_sec))
         fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
+        fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._set_connection(True)
         self._log(
             "success",
             f"설정 로드: 핫뉴스 {settings.news_limit} / 실시간 검색 "
-            f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
+            f"{settings.search_limit} / 속보 {settings.breaking_limit}개 "
+            f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
 
@@ -1042,7 +1145,7 @@ class OpsToolApp:
                     "publishedAt": str(entry.get("publishedAt") or "").strip(),
                 }
             )
-            if len(breaking) >= fetch.BREAKING_MAX_ITEMS:
+            if len(breaking) >= fetch.BREAKING_LIMIT_MAX:
                 break
         self.breaking_items = breaking
 
@@ -1215,7 +1318,9 @@ class OpsToolApp:
         try:
             news = int(self.var_news_limit.get().strip())
             search = int(self.var_search_limit.get().strip())
+            breaking_limit = int(self.var_breaking_limit.get().strip())
             interval = int(self.var_interval.get().strip())
+            breaking_interval = int(self.var_breaking_interval.get().strip())
             fold_sec = float(self.var_fold_duration.get().strip())
         except ValueError:
             messagebox.showerror(
@@ -1224,7 +1329,14 @@ class OpsToolApp:
                 parent=self.root,
             )
             return None
-        settings = Settings(news, search, interval, fold_sec)
+        settings = Settings(
+            news,
+            search,
+            interval,
+            fold_sec,
+            breaking_limit,
+            breaking_interval,
+        )
         try:
             settings.validate()
         except ValueError as exc:
@@ -1233,7 +1345,7 @@ class OpsToolApp:
         return settings
 
     def _on_save_settings(self) -> None:
-        if self.crawling:
+        if self.crawling or self.breaking_crawling:
             return
         settings = self._read_form_settings()
         if settings is None:
@@ -1241,7 +1353,7 @@ class OpsToolApp:
         self._save_settings_async(settings, bool(self.var_apply_now.get()))
 
     def _on_manual_crawl(self) -> None:
-        if self.crawling:
+        if self.crawling or self.breaking_crawling:
             return
         form = self._read_form_settings()
         if form is None:
@@ -1269,15 +1381,19 @@ class OpsToolApp:
     def _settings_saved(self, settings: Settings, apply_now: bool) -> None:
         self.settings = settings
         fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
+        fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._log(
             "success",
             f"설정 적용: 핫뉴스 {settings.news_limit} / 실시간 검색 "
-            f"{settings.search_limit} / 주기 {settings.refresh_interval}초 / "
+            f"{settings.search_limit} / 속보 {settings.breaking_limit}개 "
+            f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초",
         )
         if self.auto_enabled and not self.crawling:
             self.next_run_at = time.time() + settings.refresh_interval
+            self.breaking_next_run_at = time.time()
         if apply_now and not self.crawling:
+            self._breaking_after_main = True
             self._start_crawl("설정 적용")
         else:
             self._set_controls_enabled(True)
@@ -1293,16 +1409,20 @@ class OpsToolApp:
         self.btn_auto.configure(text="■ 자동 수집 중지", style="Danger.TButton")
         self._log(
             "success",
-            f"운영툴 실행 시 자동 수집을 시작합니다. (주기 {self.settings.refresh_interval}초)",
+            f"운영툴 실행 시 자동 수집을 시작합니다. (주기 {self.settings.refresh_interval}초 · "
+            f"속보 {self.settings.breaking_interval}초)",
         )
         if not self.crawling:
             self.next_run_at = time.time()
+        if not self.breaking_crawling:
+            self.breaking_next_run_at = time.time()
         self._update_auto_labels()
 
     def _toggle_auto(self) -> None:
         if self.auto_enabled:
             self.auto_enabled = False
             self.next_run_at = None
+            self.breaking_next_run_at = None
             self.btn_auto.configure(text="▶ 자동 수집 시작", style="Success.TButton")
             self._log("info", "자동 수집을 중지했습니다.")
             self.var_footer.set("자동 수집 중지됨")
@@ -1311,14 +1431,17 @@ class OpsToolApp:
             self.btn_auto.configure(text="■ 자동 수집 중지", style="Danger.TButton")
             self._log(
                 "success",
-                f"자동 수집 시작 (주기 {self.settings.refresh_interval}초)",
+                f"자동 수집 시작 (주기 {self.settings.refresh_interval}초 · "
+                f"속보 {self.settings.breaking_interval}초)",
             )
             if not self.crawling:
                 self.next_run_at = time.time()
+            if not self.breaking_crawling:
+                self.breaking_next_run_at = time.time()
         self._update_auto_labels()
 
     def _start_crawl(self, trigger: str) -> None:
-        if self.crawling:
+        if self.crawling or self.breaking_crawling:
             return
         settings = self.settings
         self.crawling = True
@@ -1347,7 +1470,7 @@ class OpsToolApp:
                 out_stream
             ), contextlib.redirect_stderr(err_stream):
                 fetch.get_inventory_limits()  # _RUNTIME_LIMITS 확인
-                data = fetch.build_data(debug=False)
+                data = fetch.build_data(debug=False, include_breaking=False)
                 sync_result = fetch.save_data(data)
                 try:
                     summary_backfill = fetch.backfill_inventory_summaries()
@@ -1375,6 +1498,87 @@ class OpsToolApp:
         except Exception as exc:
             elapsed = time.time() - started
             self.queue.put(("crawl_error", str(exc), elapsed))
+
+    def _start_breaking_crawl(self, trigger: str) -> None:
+        if self.crawling or self.breaking_crawling:
+            return
+        settings = self.settings
+        self.breaking_crawling = True
+        self.breaking_next_run_at = None
+        self._set_controls_enabled(False)
+        self.progress.start(12)
+        self.var_footer.set(f"속보 수집 중… ({trigger})")
+        self._update_auto_labels()
+        threading.Thread(
+            target=self._breaking_worker, args=(trigger, settings), daemon=True
+        ).start()
+
+    def _breaking_worker(self, trigger: str, settings: Settings) -> None:
+        started = time.time()
+        try:
+            fetch.set_breaking_settings(
+                settings.breaking_limit, settings.breaking_interval
+            )
+            result = fetch.sync_breaking_news(
+                limit=settings.breaking_limit,
+                interval=settings.breaking_interval,
+            )
+            try:
+                news, search, state = load_inventory_snapshot()
+                self.queue.put(("inventory_loaded", news, search, state))
+            except Exception:
+                pass
+            self.queue.put(("breaking_finished", result, started, trigger))
+        except Exception as exc:
+            self.queue.put(("breaking_error", str(exc), started, trigger))
+
+    def _handle_breaking_finished(
+        self, result: object, started: float, trigger: str
+    ) -> None:
+        self.breaking_crawling = False
+        self.progress.stop()
+        self._set_controls_enabled(True)
+        elapsed = time.time() - started
+        if isinstance(result, dict) and result.get("ok"):
+            count = int(result.get("count") or 0)
+            self._log(
+                "info",
+                f"속보 수집 완료 ({trigger}) · {count}개 · {elapsed:.1f}초 · "
+                f"주기 {self.settings.breaking_interval}초",
+            )
+            self.var_footer.set(f"속보 수집 완료 · {count}개")
+        else:
+            error = (
+                str(result.get("error") or "알 수 없는 오류")
+                if isinstance(result, dict)
+                else str(result)
+            )
+            self._log("warn", f"속보 수집 실패 ({trigger}): {error}")
+            self.var_footer.set("속보 수집 실패 · 로그 확인")
+        if self.auto_enabled:
+            self.breaking_next_run_at = max(
+                time.time() + 1, started + self.settings.breaking_interval
+            )
+        else:
+            self.breaking_next_run_at = None
+        self._update_auto_labels()
+
+    def _handle_breaking_error(
+        self, error: str, started: float, trigger: str
+    ) -> None:
+        self.breaking_crawling = False
+        self.progress.stop()
+        self._set_controls_enabled(True)
+        self._log(
+            "error",
+            f"속보 수집 실패 ({trigger}) · {time.time() - started:.1f}초: {error}",
+        )
+        self.var_footer.set("속보 수집 실패 · 로그 확인")
+        if self.auto_enabled:
+            self.breaking_next_run_at = time.time() + self.settings.breaking_interval
+        else:
+            self.breaking_next_run_at = None
+        self._update_auto_labels()
 
     def _handle_crawl_finished(
         self, started: float, elapsed: float, updated_at: str, sync_result: object
@@ -1430,10 +1634,15 @@ class OpsToolApp:
             )
         else:
             self.next_run_at = None
+        if self._breaking_after_main:
+            self._breaking_after_main = False
+            if not self.breaking_crawling:
+                self._start_breaking_crawl("설정 적용")
         self._update_auto_labels()
 
     def _handle_crawl_error(self, error: str, elapsed: float) -> None:
         self.crawling = False
+        self._breaking_after_main = False
         self.progress.stop()
         self._set_controls_enabled(True)
         self._log("error", f"수집 실패 ({elapsed:.1f}초): {error}")
@@ -1448,11 +1657,18 @@ class OpsToolApp:
 
     # ------------------------------------------------------------ tick/status
     def _tick(self) -> None:
-        if self.auto_enabled and not self.crawling:
+        if self.auto_enabled and not self.crawling and not self.breaking_crawling:
             if self.next_run_at is None:
                 self.next_run_at = time.time() + self.settings.refresh_interval
             elif time.time() >= self.next_run_at:
                 self._start_crawl("자동")
+        if self.auto_enabled and not self.crawling and not self.breaking_crawling:
+            if self.breaking_next_run_at is None:
+                self.breaking_next_run_at = (
+                    time.time() + self.settings.breaking_interval
+                )
+            elif time.time() >= self.breaking_next_run_at:
+                self._start_breaking_crawl("자동")
         self._update_auto_labels()
         self.root.after(250, self._tick)
 
@@ -1475,6 +1691,15 @@ class OpsToolApp:
                 self.var_next.set(f"다음 수집: {remaining}초 후")
             else:
                 self.var_next.set("다음 수집: 준비 중")
+            if self.breaking_crawling:
+                self.var_next.set(self.var_next.get() + " · 속보 수집 중")
+            elif self.breaking_next_run_at is not None:
+                breaking_remaining = max(
+                    0, int(round(self.breaking_next_run_at - time.time()))
+                )
+                self.var_next.set(
+                    self.var_next.get() + f" · 속보: {breaking_remaining}초 후"
+                )
         else:
             self.var_next.set("다음 수집: --")
 
@@ -1529,10 +1754,10 @@ class OpsToolApp:
 
     # ------------------------------------------------------------ close
     def _on_close(self) -> None:
-        if self.crawling:
+        if self.crawling or self.breaking_crawling:
             if not messagebox.askokcancel(
                 "종료 확인",
-                "크롤링이 진행 중입니다. 종료하시겠습니까?",
+                "수집이 진행 중입니다. 종료하시겠습니까?",
                 parent=self.root,
             ):
                 return

@@ -20,7 +20,7 @@ function tickerItems(items?: BreakingNewsItem[]): BreakingNewsItem[] {
       url,
       source: typeof item.source === "string" ? item.source : undefined,
     });
-    if (out.length >= 5) break;
+    if (out.length >= 20) break;
   }
   return out;
 }

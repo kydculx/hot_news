@@ -43,7 +43,7 @@ function readBreaking(value: unknown): BreakingNewsItem[] | undefined {
       ...(source ? { source } : {}),
       ...(publishedAt ? { publishedAt } : {}),
     });
-    if (items.length >= 5) break;
+    if (items.length >= 20) break;
   }
   return items.length ? items : undefined;
 }
