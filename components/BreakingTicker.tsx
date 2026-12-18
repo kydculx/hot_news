@@ -9,8 +9,10 @@ interface BreakingTickerProps {
 function tickerItems(items?: BreakingNewsItem[]): BreakingNewsItem[] {
   if (!Array.isArray(items)) return [];
   const out: BreakingNewsItem[] = [];
+  const trimEdge = (value: string) =>
+    value.replace(/^[\s\u00a0\u200b\ufeff\u3000]+|[\s\u00a0\u200b\ufeff\u3000]+$/g, "");
   for (const item of items) {
-    const title = String(item?.title ?? "").trim();
+    const title = trimEdge(String(item?.title ?? ""));
     const url = String(item?.url ?? "").trim();
     if (!title || !/^https?:\/\//i.test(url)) continue;
     out.push({

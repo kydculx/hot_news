@@ -3184,6 +3184,26 @@ def _fetch_google_trends_ranking() -> list[dict]:
     return rows
 
 
+def _clean_breaking_headline(title: str) -> str:
+    """헤드라인 원문에서 [속보], [ 속 보 ] 같은 속보 표기만 제거하고 앞뒤 공백을 정리한다."""
+    raw = str(title or "")
+    value = re.sub(
+        r"(?:[\[\(【〈<]\s*)?(?<![가-힣])속\s*보(?![가-힣])(?:\s*[\]\)】〉>])?",
+        " ",
+        raw,
+    )
+    value = (
+        value.replace("\u00a0", " ")
+        .replace("\u200b", "")
+        .replace("\ufeff", "")
+        .replace("\u3000", " ")
+    )
+    value = re.sub(r"\s+", " ", value)
+    value = value.lstrip(" -–—:：,·]】〉> ")
+    value = value.strip()
+    return value or raw.strip()
+
+
 def _fetch_breaking_news() -> list[dict]:
     """실시간 속보 헤드라인을 최신순 최대 5개 수집한다.
     구글 뉴스 RSS '속보' 검색 결과를 우선 사용하고, 부족하면 네이버 뉴스 검색으로 보완한다.
@@ -3223,7 +3243,7 @@ def _fetch_breaking_news() -> list[dict]:
                 title = title[: -(len(source) + 3)].rstrip()
             else:
                 title = re.sub(r"\s+-\s+[^-]{2,30}$", "", title).rstrip()
-            title = title.strip()
+            title = _clean_breaking_headline(title)
             if len(title) < 4:
                 continue
             published_ts = 0.0
@@ -3324,6 +3344,9 @@ def _fetch_breaking_news() -> list[dict]:
                 title = title.replace("네이버뉴스", " ").replace("새 창 열림", " ")
                 title = re.sub(r"\s+", " ", title).strip()
                 if len(title) < 4 or not re.search(r"속보|긴급|급보", title):
+                    continue
+                title = _clean_breaking_headline(title)
+                if len(title) < 4:
                     continue
                 if url in seen_urls or _is_blocked_url(url):
                     continue
