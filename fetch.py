@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 9
+SUMMARY_CACHE_VERSION = 12
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1470,14 +1470,15 @@ def _summary_timeout() -> float:
 def _build_summary_prompt(title: str, text: str) -> str:
     safe_title = re.sub(r"\s+", " ", str(title or "")).strip()[:160]
     body = str(text or "").strip()[:CONTENT_MAX_CHARS]
-    span = _HIGHLIGHT_SPAN_OPEN
+    highlight_span = _HIGHLIGHT_SPAN_OPEN
+    bold_span = _BOLD_SPAN_OPEN
     return (
         "너는 '쉬운뉴스'의 기사 편집자다. 아래 기사 제목과 본문 전체를 초등학생·중학생도 "
         "바로 이해할 수 있는 아주 쉬운 한국어 기사로 다시 써라.\n"
         "규칙:\n"
         "- 첫 번째 문단은 반드시 '이 기사는 ...에 대한 내용이에요.' 형식으로 이 기사가 무엇에 관한 "
         "기사인지 한 문장으로 짧고 쉽게 써라. 첫 문단에는 다른 내용을 섞지 말고 그 문장만 <p>...</p>로 "
-        "쓰고, 첫 문단 다음에는 빈 줄을 넣어라. 첫 문단에는 강조 <span>을 넣지 마라.\n"
+        "쓰고, 첫 문단 다음에는 빈 줄을 넣어라. 첫 문단에는 하이라이트나 굵은 강조를 넣지 마라.\n"
         "- 두 번째 문단부터 기사 본문 내용을 설명해라. 짧은 줄거리로만 줄이지 말고 기사에 나온 "
         "사건·배경·숫자·인용·결론 등 중요한 내용을 빠뜨리지 말고 처음부터 끝까지 쉽게 풀어 써라.\n"
         "- 초등학생·중학생이 읽어도 바로 이해할 수 있는 아주 쉬운 생활 한국어를 사용해라.\n"
@@ -1491,17 +1492,21 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "문단 사이에는 빈 줄을 넣어라.\n"
         "- 기사 내용을 충분히 설명할 수 있도록 전체 10~20문단 정도로 넉넉하게 써라. "
         "기사가 짧으면 내용에 맞게 문단 수를 조절해라.\n"
-        "- 정말 중요한 핵심 문구와 중요한 단어는 갯수 제한을 두지 말고 중요한 만큼 충분히 아래 형식의 "
-        "<span> 태그로 강조해라. 모든 문단에 억지로 넣지 말고 중요한 내용이 있는 곳에만 넣어라. "
-        "<mark> 태그는 절대 쓰지 마라.\n"
-        "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어나 숫자·비율만 있는 표현은 "
-        "강조하지 마라. 기사 핵심과 직접 관련된 중요한 단어나 꼭 기억해야 할 짧은 구는 빠뜨리지 말고 "
-        "굵은 글씨가 되도록 이 <span> 태그로 감싸라.\n"
-        "- 같은 단어나 표현을 불필요하게 여러 번 강조하지 마라.\n"
-        f"  {span}핵심 문구</span>\n"
-        "- <span> 태그의 style 값은 위 형식에서 한 글자도 바꾸지 마라.\n"
-        "- 본문 HTML은 <p> 태그와 위 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, "
-        "<ul>, <li> 등 다른 태그는 쓰지 마라.\n"
+        "- 하이라이트와 굵은 강조는 서로 다른 표시다. 같은 글자에 두 형식을 겹쳐 쓰지 마라.\n"
+        "- 하이라이트: 기사에서 꼭 기억해야 할 핵심 문구(2어절 이상의 구나 문장)는 갯수 제한을 두지 말고 "
+        "중요한 만큼 아래 하늘색 하이라이트 <span> 태그로 감싸라. 단어 하나짜리는 하이라이트하지 마라. "
+        "모든 문단에 억지로 넣지 말고 중요한 내용이 있는 곳에만 넣어라. <mark> 태그는 절대 쓰지 마라.\n"
+        f"  {highlight_span}핵심 문구</span>\n"
+        "- 굵은 강조: 기사에서 중요한 단어(인물·기관·제품·핵심 용어)와 중요한 숫자(금액, 비율, 인원, "
+        "순위, 날짜 등)는 기본 글자색은 그대로 두고 굵은 글씨만 되도록 아래 굵게 <span> 태그로 감싸라. "
+        "배경색이나 글자색은 바꾸지 마라.\n"
+        f"  {bold_span}중요한 단어</span> / {bold_span}366%</span> / {bold_span}636억 달러</span>\n"
+        "- '회사', '발표', '매출', '사람', '오늘' 같은 일반적인 단어는 하이라이트하거나 굵게 강조하지 마라. "
+        "하지만 기사 내용을 이해하는 데 중요한 숫자는 빠뜨리지 말고 굵게 강조해라.\n"
+        "- 같은 단어나 표현을 불필요하게 여러 번 하이라이트하거나 굵게 강조하지 마라.\n"
+        "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
+        "- 본문 HTML은 <p> 태그와 위 두 종류의 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, "
+        "<div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
         "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
         "않는 한국어 제목으로 새로 써라. 30자 이내, 따옴표나 이모지 없이 한 줄로 써라.\n"
         "- 제목이나 본문에 기사에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
@@ -1647,6 +1652,7 @@ _HIGHLIGHT_WEAK_TERMS = {
     "종합", "반대", "찬성", "증가", "감소", "상승", "하락", "결정", "예정",
     "기대", "전망", "평가", "의미", "중요", "핵심", "사실", "부분", "정도",
     "가능성", "주장", "입장", "발언", "행동", "변화", "영향", "결과",
+    "선수", "경기", "사진", "모습", "이야기", "장면", "기자", "오늘",
 }
 
 _EASY_HIGHLIGHT_SPAN_RE = re.compile(r"<span\b[^>]*>(.*?)</span>", re.I | re.S)
@@ -1674,15 +1680,40 @@ def _highlight_terms(keyword: str, title: str) -> list[str]:
     return terms[:8]
 
 
+def _emphasis_terms(keyword: str, title: str) -> list[str]:
+    """굵게 강조할 핵심 단어와 중요한 숫자 후보."""
+    source = f"{keyword or ''} {title or ''}"
+    numeric = re.findall(
+        r"\d[\d,.]*(?:%|％|억|조|만|천|명|원|달러|년|개|곳|표|위|배)?",
+        source,
+    )
+    terms: list[str] = []
+    seen: set[str] = set()
+    for token in numeric:
+        token = token.strip(" .,")
+        if len(token) < 2 or token.lower() in seen:
+            continue
+        if re.fullmatch(r"\d", token):
+            continue
+        seen.add(token.lower())
+        terms.append(token)
+    for token in _highlight_terms(keyword, title):
+        if token.lower() in seen:
+            continue
+        seen.add(token.lower())
+        terms.append(token)
+    return terms[:10]
+
+
 def _has_easy_highlight(html: str) -> bool:
     return bool(re.search(r"<span\b[^>]*background[^>]*>", str(html or ""), re.I))
 
 
 def _normalize_article_markup(value: str) -> str:
-    """모델 출력 HTML에서 <p>와 지정된 강조 <span>만 남기고 정리한다."""
+    """모델 출력 HTML에서 <p>, 하이라이트 <span>, 굵게 강조 <span>만 남긴다."""
     tokens = re.split(r"(<[^>]+>)", str(value or ""))
     out: list[str] = []
-    open_spans = 0
+    stack: list[str] = []
     for token in tokens:
         if not token:
             continue
@@ -1696,15 +1727,15 @@ def _normalize_article_markup(value: str) -> str:
             out.append("<p>")
         elif lower.startswith("<br"):
             out.append("\n")
-        elif lower.startswith("</span") or lower.startswith("</mark"):
-            if open_spans > 0:
-                open_spans -= 1
-                if open_spans == 0:
-                    out.append("</span>")
-        elif lower.startswith("</strong") or lower.startswith("</b>"):
-            if open_spans > 0:
-                open_spans -= 1
-                if open_spans == 0:
+        elif (
+            lower.startswith("</span")
+            or lower.startswith("</mark")
+            or lower.startswith("</strong")
+            or re.match(r"</b\s*>", lower)
+        ):
+            if stack:
+                stack.pop()
+                if not stack:
                     out.append("</span>")
         elif (
             lower.startswith("<span")
@@ -1712,14 +1743,19 @@ def _normalize_article_markup(value: str) -> str:
             or re.match(r"<strong(?:\s|>|$)", lower)
             or re.match(r"<b(?:\s|>|$)", lower)
         ):
-            if open_spans == 0:
-                out.append(_HIGHLIGHT_SPAN_OPEN)
-            open_spans += 1
+            if lower.startswith("<mark") or "background" in lower or "color" in lower:
+                kind = "highlight"
+            else:
+                kind = "bold"
+            if not stack:
+                out.append(
+                    _HIGHLIGHT_SPAN_OPEN if kind == "highlight" else _BOLD_SPAN_OPEN
+                )
+            stack.append(kind)
         # 그 외 태그는 태그만 제거하고 안의 글자는 유지한다.
-    if open_spans:
+    if stack:
         out.append("</span>")
     return "".join(out)
-
 
 def _plain_text_len(html: str) -> int:
     return len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", str(html or ""))).strip())
@@ -1835,13 +1871,20 @@ def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
     return f"<p>{intro}</p>\n{value}"
 
 
-def _add_marks_to_paragraph(
+def _add_inline_span_to_paragraph(
     paragraph: str,
     terms: list[str],
     used_terms: set[str],
-    max_marks: int = 2,
+    span_open: str,
+    max_marks: int = 1,
+    skip_marker: str | None = None,
 ) -> tuple[str, int]:
-    if _has_easy_highlight(paragraph) or max_marks <= 0:
+    if max_marks <= 0:
+        return paragraph, 0
+    if skip_marker and skip_marker in paragraph:
+        return paragraph, 0
+    remaining_terms = [term for term in terms if term not in used_terms]
+    if not remaining_terms:
         return paragraph, 0
     segments = re.split(r"(<[^>]+>)", paragraph)
     inside = [False] * len(segments)
@@ -1849,79 +1892,94 @@ def _add_marks_to_paragraph(
     for index, segment in enumerate(segments):
         if index % 2 == 1:
             lower = segment.strip().lower()
-            if lower.startswith("<span") or lower.startswith("<mark") or lower.startswith("<strong"):
+            if (
+                lower.startswith("<span")
+                or lower.startswith("<mark")
+                or lower.startswith("<strong")
+                or re.match(r"<b(?:\s|>|$)", lower)
+            ):
                 if not lower.endswith("/>"):
                     state = True
-            elif lower.startswith("</span") or lower.startswith("</mark") or lower.startswith("</strong"):
+            elif (
+                lower.startswith("</span")
+                or lower.startswith("</mark")
+                or lower.startswith("</strong")
+                or re.match(r"</b\s*>", lower)
+            ):
                 state = False
         else:
             inside[index] = state
 
     added = 0
-    term_groups = [[term for term in terms if term not in used_terms]]
-    for group in term_groups:
+    for index, segment in enumerate(segments):
         if added >= max_marks:
             break
-        if not group:
+        if index % 2 == 1 or inside[index] or not segment.strip():
             continue
-        for index, segment in enumerate(segments):
-            if added >= max_marks:
-                break
-            if index % 2 == 1 or inside[index] or not segment.strip():
+        candidates: list[tuple[int, int, str, int, int]] = []
+        for term in remaining_terms:
+            if term in {item[2] for item in candidates}:
                 continue
-            candidates: list[tuple[int, int, str, int, int]] = []
-            for term in group:
-                if term in {item[2] for item in candidates}:
+            chars = [re.escape(ch) for ch in term if not ch.isspace()]
+            if not chars:
+                continue
+            pattern = re.compile(
+                r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(chars), re.I
+            )
+            for match in pattern.finditer(segment):
+                matched = match.group(0).strip()
+                if len(matched) < 2:
                     continue
-                chars = [re.escape(ch) for ch in term if not ch.isspace()]
-                if not chars:
-                    continue
-                pattern = re.compile(
-                    r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(chars), re.I
-                )
-                for match in pattern.finditer(segment):
-                    matched = match.group(0).strip()
-                    if len(matched) < 2:
-                        continue
-                    candidates.append(
-                        (
-                            match.start(),
-                            -(match.end() - match.start()),
-                            term,
-                            match.start(),
-                            match.end(),
-                        )
+                candidates.append(
+                    (
+                        match.start(),
+                        -(match.end() - match.start()),
+                        term,
+                        match.start(),
+                        match.end(),
                     )
-                    break
-            if not candidates:
-                continue
-            selected: list[tuple[int, int, str]] = []
-            occupied: list[tuple[int, int]] = []
-            for _start, _neg_len, term, seg_start, seg_end in sorted(candidates):
-                if term in {item[2] for item in selected}:
-                    continue
-                if any(not (seg_end <= a or seg_start >= b) for a, b in occupied):
-                    continue
-                selected.append((seg_start, seg_end, term))
-                occupied.append((seg_start, seg_end))
-                if len(selected) >= max_marks - added:
-                    break
-            if not selected:
-                continue
-            selected.sort(key=lambda item: item[0])
-            parts: list[str] = []
-            last = 0
-            for seg_start, seg_end, term in selected:
-                parts.append(segment[last:seg_start])
-                parts.append(
-                    f"{_HIGHLIGHT_SPAN_OPEN}{segment[seg_start:seg_end]}</span>"
                 )
-                last = seg_end
-                used_terms.add(term)
-                added += 1
-            parts.append(segment[last:])
-            segments[index] = "".join(parts)
+                break
+        if not candidates:
+            continue
+        selected: list[tuple[int, int, str]] = []
+        occupied: list[tuple[int, int]] = []
+        for _start, _neg_len, term, seg_start, seg_end in sorted(candidates):
+            if term in {item[2] for item in selected}:
+                continue
+            if any(not (seg_end <= a or seg_start >= b) for a, b in occupied):
+                continue
+            selected.append((seg_start, seg_end, term))
+            occupied.append((seg_start, seg_end))
+            if len(selected) >= max_marks - added:
+                break
+        if not selected:
+            continue
+        selected.sort(key=lambda item: item[0])
+        parts: list[str] = []
+        last = 0
+        for seg_start, seg_end, term in selected:
+            parts.append(segment[last:seg_start])
+            parts.append(f"{span_open}{segment[seg_start:seg_end]}</span>")
+            last = seg_end
+            used_terms.add(term)
+            added += 1
+        parts.append(segment[last:])
+        segments[index] = "".join(parts)
     return "".join(segments), added
+
+
+def _is_weak_single_word(words: list[str]) -> bool:
+    if len(words) != 1:
+        return False
+    word = words[0]
+    base = _strip_korean_particle(word)
+    return (
+        word.lower() in _HIGHLIGHT_WEAK_TERMS
+        or base.lower() in _HIGHLIGHT_WEAK_TERMS
+        or word.lower() in _HIGHLIGHT_STOPWORDS
+        or base.lower() in _HIGHLIGHT_STOPWORDS
+    )
 
 
 def _is_valid_highlight_text(inner_html: str) -> bool:
@@ -1932,54 +1990,75 @@ def _is_valid_highlight_text(inner_html: str) -> bool:
         return False
     if len(plain) <= 3 and re.search(r"\d", plain):
         return False
-    words = plain.split()
-    if len(words) == 1:
-        word = words[0]
-        base = _strip_korean_particle(word)
-        if (
-            word.lower() in _HIGHLIGHT_WEAK_TERMS
-            or base.lower() in _HIGHLIGHT_WEAK_TERMS
-            or word.lower() in _HIGHLIGHT_STOPWORDS
-            or base.lower() in _HIGHLIGHT_STOPWORDS
-        ):
+    return not _is_weak_single_word(plain.split())
+
+
+def _is_valid_emphasis_text(inner_html: str) -> bool:
+    """굵게 강조할 단어/숫자 검증. 중요한 숫자는 허용한다."""
+    plain = clean(re.sub(r"<[^>]+>", " ", inner_html))
+    if len(plain) < 2:
+        return False
+    if not re.search(r"[가-힣A-Za-z]", plain):
+        # 숫자와 기호만 있는 경우: 의미 있는 자릿수/비율이면 허용 (7% 같은 한 자리는 제외)
+        if not re.fullmatch(r"\d[\d,.]*(?:%|％)?", plain):
             return False
-    return True
+        return len(re.sub(r"[^\d]", "", plain)) >= 2
+    if re.fullmatch(r"[\d\s.,%↑↓+\-~()]+", plain):
+        return False
+    return not _is_weak_single_word(plain.split())
 
 
-def _clean_highlight_spans(
+_EASY_INLINE_SPAN_RE = re.compile(r"<span\b([^>]*)>(.*?)</span>", re.I | re.S)
+
+
+def _clean_inline_spans(
     paragraph: str,
-    seen_texts: set[str],
-) -> tuple[str, int]:
-    """의미 없는 강조를 풀고, 같은 표현의 중복 강조만 정리한다. 갯수 제한은 두지 않는다."""
-
-    kept = 0
+    seen_highlights: set[str],
+    seen_bold: set[str],
+) -> tuple[str, int, int]:
+    """하이라이트와 굵은 강조를 구분해 정리한다. 갯수 제한은 없다."""
+    hl_kept = 0
+    bold_kept = 0
 
     def replace(match: re.Match[str]) -> str:
-        nonlocal kept
-        inner = match.group(1)
+        nonlocal hl_kept, bold_kept
+        attrs = match.group(1)
+        inner = match.group(2)
+        plain_inner = re.sub(r"<[^>]+>", "", inner)
         plain = clean(re.sub(r"<[^>]+>", " ", inner))
         key = re.sub(r"\s+", " ", plain).strip().lower()
-        if not _is_valid_highlight_text(inner) or key in seen_texts:
-            return re.sub(r"<[^>]+>", "", inner)
-        kept += 1
-        seen_texts.add(key)
-        return f"{_HIGHLIGHT_SPAN_OPEN}{inner}</span>"
+        is_highlight = (
+            "background" in attrs.lower() or "color" in attrs.lower()
+        )
+        if is_highlight:
+            if not _is_valid_highlight_text(inner) or key in seen_highlights:
+                return plain_inner
+            seen_highlights.add(key)
+            hl_kept += 1
+            return f"{_HIGHLIGHT_SPAN_OPEN}{plain_inner}</span>"
+        if not _is_valid_emphasis_text(inner) or key in seen_bold:
+            return plain_inner
+        seen_bold.add(key)
+        bold_kept += 1
+        return f"{_BOLD_SPAN_OPEN}{plain_inner}</span>"
 
-    return _EASY_HIGHLIGHT_SPAN_RE.sub(replace, paragraph), kept
+    return _EASY_INLINE_SPAN_RE.sub(replace, paragraph), hl_kept, bold_kept
 
 
 def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """중요한 핵심 문구에 지정된 <span> 강조를 유지한다. 갯수 제한은 없다."""
+    """핵심 문구 하이라이트와 중요 단어 굵은 강조를 각각 유지·정리한다."""
     value = str(summary or "")
     if not value:
         return value
     paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
     if not paragraphs:
         paragraphs = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
-    seen_texts: set[str] = set()
+    seen_highlights: set[str] = set()
+    seen_bold: set[str] = set()
     result: list[str] = []
     intro_indices: set[int] = set()
-    total_kept = 0
+    highlight_total = 0
+    bold_total = 0
     for idx, paragraph in enumerate(paragraphs):
         plain_paragraph = re.sub(r"<[^>]+>", "", paragraph).strip()
         if idx == 0 and re.match(r"^(?:이|이번)\s*기사는", plain_paragraph):
@@ -1987,27 +2066,75 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             plain = re.sub(r"<[^>]+>", "", paragraph).strip()
             result.append(f"<p>{plain}</p>")
             continue
-        cleaned, kept = _clean_highlight_spans(paragraph, seen_texts)
-        total_kept += kept
+        cleaned, hl_kept, bold_kept = _clean_inline_spans(
+            paragraph, seen_highlights, seen_bold
+        )
+        highlight_total += hl_kept
+        bold_total += bold_kept
         result.append(f"<p>{cleaned}</p>")
 
-    if total_kept == 0:
-        # 모델이 강조를 하나도 넣지 않은 경우에만 제목/키워드의 핵심어로 보완한다.
-        terms = _highlight_terms(keyword, title)
-        if terms:
-            used_terms: set[str] = set()
-            fallback: list[str] = []
-            for idx, wrapped in enumerate(result):
-                inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
-                inner = inner_match.group(1) if inner_match else wrapped
-                if idx in intro_indices:
-                    fallback.append(f"<p>{inner}</p>")
+    def body_terms() -> list[str]:
+        counts: dict[str, int] = {}
+        for idx, wrapped in enumerate(result):
+            if idx in intro_indices:
+                continue
+            plain = clean(re.sub(r"<[^>]+>", " ", wrapped))
+            for raw_token in re.findall(r"[가-힣A-Za-z]{2,}", plain):
+                token = _strip_korean_particle(raw_token)
+                low = token.lower()
+                if (
+                    len(token) < 2
+                    or low in _HIGHLIGHT_STOPWORDS
+                    or low in _HIGHLIGHT_WEAK_TERMS
+                    or low in _KEY_STOPWORDS
+                    or re.search(
+                        r"(?:이에요|예요|해요|했어요|였어요|었어요|았어요|입니다|합니다|는다|었다|았다|한다|된다)$",
+                        token,
+                    )
+                ):
                     continue
-                updated, _added = _add_marks_to_paragraph(
-                    inner, terms, used_terms, max_marks=1
-                )
-                fallback.append(f"<p>{updated}</p>")
-            result = fallback
+                counts[token] = counts.get(token, 0) + 1
+        ordered = sorted(
+            counts, key=lambda token: (-len(token), -counts[token], token)
+        )
+        return ordered[:8]
+
+    def add_fallback(span_open: str, terms: list[str]) -> int:
+        nonlocal result
+        used_terms: set[str] = set()
+        fallback: list[str] = []
+        added_total = 0
+        for idx, wrapped in enumerate(result):
+            inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
+            inner = inner_match.group(1) if inner_match else wrapped
+            if idx in intro_indices:
+                fallback.append(f"<p>{inner}</p>")
+                continue
+            updated, added = _add_inline_span_to_paragraph(
+                inner,
+                terms,
+                used_terms,
+                span_open,
+                max_marks=1,
+            )
+            added_total += added
+            fallback.append(f"<p>{updated}</p>")
+        result = fallback
+        return added_total
+
+    terms = _highlight_terms(keyword, title)
+    if highlight_total == 0:
+        if terms:
+            highlight_total += add_fallback(_HIGHLIGHT_SPAN_OPEN, terms)
+        if highlight_total == 0:
+            highlight_total += add_fallback(_HIGHLIGHT_SPAN_OPEN, body_terms())
+
+    if bold_total == 0:
+        bold_terms = _emphasis_terms(keyword, title)
+        if bold_terms:
+            bold_total += add_fallback(_BOLD_SPAN_OPEN, bold_terms)
+        if bold_total == 0:
+            bold_total += add_fallback(_BOLD_SPAN_OPEN, body_terms())
     return "\n".join(result)
 
 def _apply_ai_summaries(
@@ -2556,6 +2683,7 @@ _HIGHLIGHT_SPAN_OPEN = (
     '<span style="background:rgba(56,189,248,0.14);color:#7dd3fc;'
     'padding:1px 4px;border-radius:4px;font-weight:700;">'
 )
+_BOLD_SPAN_OPEN = '<span style="font-weight:700;">'
 
 
 def _strip_korean_particle(word: str) -> str:
