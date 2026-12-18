@@ -295,6 +295,7 @@ class OpsToolApp:
         self.crawl_started_at = 0.0
         self.auto_enabled = False
         self.next_run_at: float | None = None
+        self._launch_auto_started = False
         self.last_crawl_text = "없음"
         self.last_sync_text = "없음"
         self.connected = False
@@ -901,11 +902,13 @@ class OpsToolApp:
         elif kind == "settings_loaded":
             _, settings = message
             self._apply_loaded_settings(settings)
+            self._auto_start_on_launch()
         elif kind == "settings_error":
             _, error = message
             self._set_connection(False)
             self._log("error", f"설정 불러오기 실패: {error}")
             self.var_footer.set("Supabase 설정을 불러오지 못했습니다.")
+            self._auto_start_on_launch()
         elif kind == "settings_saved":
             _, settings, apply_now = message
             self._settings_saved(settings, apply_now)
@@ -1279,6 +1282,22 @@ class OpsToolApp:
         else:
             self._set_controls_enabled(True)
             self.var_footer.set("설정이 저장되었습니다.")
+
+    def _auto_start_on_launch(self) -> None:
+        if self._launch_auto_started:
+            return
+        self._launch_auto_started = True
+        if self.auto_enabled:
+            return
+        self.auto_enabled = True
+        self.btn_auto.configure(text="■ 자동 수집 중지", style="Danger.TButton")
+        self._log(
+            "success",
+            f"운영툴 실행 시 자동 수집을 시작합니다. (주기 {self.settings.refresh_interval}초)",
+        )
+        if not self.crawling:
+            self.next_run_at = time.time()
+        self._update_auto_labels()
 
     def _toggle_auto(self) -> None:
         if self.auto_enabled:
