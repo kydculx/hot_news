@@ -3,7 +3,7 @@ import path from "path";
 
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
-import type { AppData, Item } from "./types";
+import type { AppData, BreakingNewsItem, Item } from "./types";
 
 interface InventoryStateRow {
   id: number;
@@ -18,6 +18,34 @@ interface InventoryItemRow {
   rank: number;
   data: Item;
   updated_at?: string;
+}
+
+function readBreaking(value: unknown): BreakingNewsItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items: BreakingNewsItem[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const row = raw as Record<string, unknown>;
+    const title = typeof row.title === "string" ? row.title.trim() : "";
+    const url = typeof row.url === "string" ? row.url.trim() : "";
+    if (!title || !/^https?:\/\//i.test(url)) continue;
+    const source =
+      typeof row.source === "string" && row.source.trim()
+        ? row.source.trim()
+        : undefined;
+    const publishedAt =
+      typeof row.publishedAt === "string" && row.publishedAt.trim()
+        ? row.publishedAt.trim()
+        : undefined;
+    items.push({
+      title,
+      url,
+      ...(source ? { source } : {}),
+      ...(publishedAt ? { publishedAt } : {}),
+    });
+    if (items.length >= 5) break;
+  }
+  return items.length ? items : undefined;
 }
 
 function normalizeItem(row: InventoryItemRow): Item {
@@ -88,6 +116,7 @@ async function readSupabaseData(): Promise<AppData | null> {
         ? (meta.sourceNames as Record<string, string>)
         : undefined,
     items: news,
+    breaking: readBreaking(meta.breaking),
     searchCombined: {
       source: metaString("searchSource"),
       sourceName: metaString("searchSourceName") ?? "실시간 검색",

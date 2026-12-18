@@ -14,6 +14,7 @@ import {
 } from "@/lib/inventory-limits";
 import { SITE_NAME } from "@/lib/site";
 
+import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
@@ -827,6 +828,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             ))}
         </div>
       </main>
+
+      <BreakingTicker items={data?.breaking} />
 
       {selectedItem ? (
         <FocusedArticle

@@ -143,6 +143,11 @@ GNEWS_URL = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko"
 GNEWS_SEARCH_URL = "https://news.google.com/rss/search?q={query}&hl=ko&gl=KR&ceid=KR:ko"
 SIGNAL_URL = "https://api.signal.bz/news/realtime"
 NATE_INTEREST_URL = "https://news.nate.com/rank/interest?sc=all"
+BREAKING_MAX_ITEMS = 5
+BREAKING_MAX_AGE_HOURS = 12
+NAVER_BREAKING_SEARCH_URL = (
+    "https://m.search.naver.com/search.naver?where=m_news&query={query}&sort=1"
+)
 NAVER_NEWS_SEARCH_URL = "https://m.search.naver.com/search.naver?where=m_news&query={query}"
 MSN_FEED_URL = "https://assets.msn.com/service/news/feed"
 MSN_FEED_APIKEY = "0QfOX3Vn51YCzitbLaRkTTBadtWpgTN8NZLW0C1SEM"
@@ -3179,6 +3184,178 @@ def _fetch_google_trends_ranking() -> list[dict]:
     return rows
 
 
+def _fetch_breaking_news() -> list[dict]:
+    """실시간 속보 헤드라인을 최신순 최대 5개 수집한다.
+    구글 뉴스 RSS '속보' 검색 결과를 우선 사용하고, 부족하면 네이버 뉴스 검색으로 보완한다.
+    표시 제목은 언론사가 보여주는 원문 헤드라인 그대로 두고, 구글 뉴스가 붙인 언론사 suffix만 제거한다.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    now_ts = now.timestamp()
+    candidates: list[dict] = []
+    errors: list[str] = []
+
+    def rss_text(block: str, name: str) -> str:
+        match = re.search(
+            rf"<{name}(?:\s[^>]*)?>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</{name}>",
+            block,
+            re.S,
+        )
+        if not match:
+            return ""
+        value = H.unescape(match.group(1))
+        value = re.sub(r"<[^>]+>", " ", value)
+        return re.sub(r"\s+", " ", value).strip()
+
+    try:
+        query = urllib.parse.quote(f"속보 when:{BREAKING_MAX_AGE_HOURS}h")
+        xml = http_get(GNEWS_SEARCH_URL.format(query=query), decode="utf-8", timeout=12)
+        for block in re.findall(r"<item>(.*?)</item>", xml, re.S):
+            raw_title = rss_text(block, "title")
+            link = rss_text(block, "link")
+            pub_date = rss_text(block, "pubDate")
+            source = rss_text(block, "source")
+            if not raw_title or not link:
+                continue
+            if not re.search(r"속보|긴급|급보|\[\s*\d보\s*\]", raw_title):
+                continue
+            title = raw_title
+            if source and title.endswith(" - " + source):
+                title = title[: -(len(source) + 3)].rstrip()
+            else:
+                title = re.sub(r"\s+-\s+[^-]{2,30}$", "", title).rstrip()
+            title = title.strip()
+            if len(title) < 4:
+                continue
+            published_ts = 0.0
+            try:
+                dt = parsedate_to_datetime(pub_date)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+                published_ts = dt.timestamp()
+            except Exception:
+                continue
+            age = now_ts - published_ts
+            if age > BREAKING_MAX_AGE_HOURS * 3600 or age < -3600:
+                continue
+            if _is_blocked_url(link) or _is_blocked_title(raw_title):
+                continue
+            tokens = extract_key_tokens(title)
+            if not tokens:
+                continue
+            candidates.append(
+                {
+                    "title": title,
+                    "link": link,
+                    "source": source,
+                    "publishedTs": published_ts,
+                    "tokens": tokens,
+                }
+            )
+    except Exception as exc:
+        errors.append(f"gnews: {str(exc)[:120]}")
+
+    candidates.sort(key=lambda item: (-float(item["publishedTs"]), item["title"]))
+    selected: list[dict] = []
+    selected_titles: list[str] = []
+    for candidate in candidates:
+        if any(
+            issues_similar_tokens(candidate["tokens"], prev["tokens"])
+            or titles_match(candidate["title"], prev["title"])
+            for prev in selected
+        ):
+            continue
+        selected.append(candidate)
+        selected_titles.append(candidate["title"])
+        if len(selected) >= 8:
+            break
+
+    def resolve_url(link: str) -> str:
+        if _google_news_token(link):
+            try:
+                return decode_google_news_url(link, timeout=8)
+            except Exception:
+                return ""
+        return link
+
+    resolved: list[str] = []
+    if selected:
+        with ThreadPoolExecutor(max_workers=min(8, len(selected))) as executor:
+            resolved = list(executor.map(resolve_url, [c["link"] for c in selected]))
+
+    items: list[dict] = []
+    seen_titles: list[str] = []
+    for candidate, original_url in zip(selected, resolved):
+        if not original_url or not original_url.startswith(("http://", "https://")):
+            continue
+        if _is_blocked_url(original_url):
+            continue
+        dt = datetime.datetime.fromtimestamp(
+            float(candidate["publishedTs"]), tz=datetime.timezone.utc
+        ).astimezone(now_kst().tzinfo)
+        items.append(
+            {
+                "title": candidate["title"],
+                "url": original_url,
+                "source": candidate["source"],
+                "publishedAt": dt.isoformat(timespec="seconds"),
+            }
+        )
+        seen_titles.append(candidate["title"])
+        if len(items) >= BREAKING_MAX_ITEMS:
+            break
+
+    # 구글 뉴스 결과가 부족하면 네이버 뉴스 검색의 최신 속보로 보완
+    if len(items) < BREAKING_MAX_ITEMS:
+        try:
+            page = http_get(
+                NAVER_BREAKING_SEARCH_URL.format(query=urllib.parse.quote("속보")),
+                decode="utf-8",
+                timeout=10,
+            )
+            seen_urls = {item["url"] for item in items}
+            for match in re.finditer(
+                r'<a[^>]+href="(https://n\.news\.naver\.com/(?:mnews/)?article/[^"]+)"[^>]*>(.*?)</a>',
+                page,
+                re.S,
+            ):
+                url = H.unescape(match.group(1)).split("#", 1)[0].strip()
+                raw = H.unescape(re.sub(r"<[^>]+>", " ", match.group(2)))
+                title = re.sub(r"\s+", " ", raw).strip()
+                title = title.replace("네이버뉴스", " ").replace("새 창 열림", " ")
+                title = re.sub(r"\s+", " ", title).strip()
+                if len(title) < 4 or not re.search(r"속보|긴급|급보", title):
+                    continue
+                if url in seen_urls or _is_blocked_url(url):
+                    continue
+                tokens = extract_key_tokens(title)
+                if not tokens:
+                    continue
+                if any(
+                    issues_similar_tokens(tokens, extract_key_tokens(prev))
+                    or titles_match(title, prev)
+                    for prev in seen_titles
+                ):
+                    continue
+                seen_urls.add(url)
+                seen_titles.append(title)
+                items.append(
+                    {
+                        "title": title,
+                        "url": url,
+                        "source": "네이버 뉴스",
+                        "publishedAt": now_kst().isoformat(timespec="seconds"),
+                    }
+                )
+                if len(items) >= BREAKING_MAX_ITEMS:
+                    break
+        except Exception as exc:
+            errors.append(f"naver: {str(exc)[:120]}")
+
+    if not items and errors and not candidates:
+        raise RuntimeError(" / ".join(errors))
+    return items[:BREAKING_MAX_ITEMS]
+
+
 # ---------------------------------------------------------------- collectors
 def fetch_zum() -> list[dict]:
     page = http_get(ZUM_URL)
@@ -4012,9 +4189,10 @@ def build_data(debug: bool = False) -> dict:
         "gnews": _fetch_gnews_ranking,
         "signal": _fetch_signal_trends,
         "gtrends": _fetch_google_trends_ranking,
+        "breaking": _fetch_breaking_news,
     }
     results: dict[str, list[dict]] = {}
-    with ThreadPoolExecutor(max_workers=5) as executor:
+    with ThreadPoolExecutor(max_workers=6) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
@@ -4079,6 +4257,7 @@ def build_data(debug: bool = False) -> dict:
                 }
             )
     trend_entries = signal_entries + gtrend_entries
+    breaking_items = list(results.get("breaking") or [])[:BREAKING_MAX_ITEMS]
 
     # ---------- 뉴스 모드: 네이트 + 네이버 + 구글 뉴스 클러스터링/점수화 ----------
     news_clusters: list[dict] = []
@@ -4320,12 +4499,14 @@ def build_data(debug: bool = False) -> dict:
         "images": image_count,
         "contents": content_count,
         "summaries": summary_count,
+        "breaking": len(breaking_items),
     }
     return {
         "updatedAt": updated,
         "source": "네이트 관심뉴스 × 네이버 언론사별 랭킹 × 구글 뉴스 KR",
         "sourceNames": SOURCE_NAMES,
         "items": items,
+        "breaking": breaking_items,
         "search": search_combined,
         "searchCombined": search_combined,
         "stats": stats,
@@ -4782,6 +4963,7 @@ def sync_to_supabase(data: dict) -> dict:
                 else None
             ),
             "sourceNames": data.get("sourceNames"),
+            "breaking": data.get("breaking") or [],
             "stats": data.get("stats"),
             "sourceStatus": data.get("sourceStatus"),
             "errors": data.get("errors"),

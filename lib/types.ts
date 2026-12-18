@@ -46,6 +46,13 @@ export interface SearchCombined {
   items: Item[];
 }
 
+export interface BreakingNewsItem {
+  title: string;
+  url: string;
+  source?: string;
+  publishedAt?: string;
+}
+
 export interface AppData {
   updatedAt: string;
   foldDurationMs?: number;
@@ -53,6 +60,7 @@ export interface AppData {
   searchLimit?: number;
   source?: string;
   items: Item[];
+  breaking?: BreakingNewsItem[];
   searchCombined?: SearchCombined;
   search?: SearchCombined;
   sourceNames?: Record<string, string>;

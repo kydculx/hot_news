@@ -798,3 +798,130 @@ body.folding .tile.touch-hover .tile-photo img {
 .hidden {
   display: none !important;
 }
+
+/* ---------- breaking news ticker ---------- */
+.breaking-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  width: 100%;
+  height: 36px;
+  background: #070b12;
+  border-top: 1px solid #1a2433;
+  color: #e2e8f0;
+}
+
+.breaking-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0 13px;
+  background: #2a1116;
+  color: #fda4af;
+  border-right: 1px solid #3a1a22;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.breaking-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.breaking-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  height: 100%;
+  animation: breakingMarquee var(--breaking-duration, 30s) linear infinite;
+  will-change: transform;
+}
+
+.breaking-group {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.breaking-unit {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.breaking-link {
+  display: inline-block;
+  padding: 0 13px;
+  color: #dbe7f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.1px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.breaking-link:hover,
+.breaking-link:focus-visible {
+  color: #ffffff;
+  text-decoration: underline;
+  outline: none;
+}
+
+.breaking-sep {
+  display: block;
+  flex: none;
+  width: 1px;
+  height: 13px;
+  background: #334155;
+}
+
+.breaking-bar:hover .breaking-track,
+.breaking-bar:focus-within .breaking-track {
+  animation-play-state: paused;
+}
+
+@keyframes breakingMarquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 860px) {
+  .breaking-bar {
+    height: 32px;
+  }
+
+  .breaking-label {
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .breaking-link {
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .breaking-sep {
+    height: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breaking-track {
+    animation: none;
+  }
+
+  .breaking-viewport {
+    overflow-x: auto;
+  }
+}

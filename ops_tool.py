@@ -270,6 +270,7 @@ SOURCE_DISPLAY = {
     "gnews": "구글 뉴스 KR",
     "signal": "시그널 실시간 검색어",
     "gtrends": "구글 트렌드 KR",
+    "breaking": "실시간 속보",
     "zum": "Zum 실시간",
     "msn": "MSN",
     "daum": "다음",
