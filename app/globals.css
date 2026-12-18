@@ -696,8 +696,6 @@ body.folding .tile.touch-hover .tile-photo img {
   min-height: 0;
   overflow: hidden;
   background: #0e1622;
-  animation: loadingTileBase 2.6s ease-in-out infinite;
-  animation-delay: calc(var(--i, 0) * 90ms);
 }
 
 .loading-tile:nth-child(n + 16) {
@@ -710,29 +708,19 @@ body.folding .tile.touch-hover .tile-photo img {
   inset: 0;
   pointer-events: none;
   background: linear-gradient(
-    105deg,
-    transparent 26%,
-    rgba(125, 211, 252, 0.02) 38%,
-    rgba(255, 255, 255, 0.035) 44%,
-    rgba(255, 255, 255, 0.095) 50%,
-    rgba(255, 255, 255, 0.035) 56%,
-    rgba(125, 211, 252, 0.02) 62%,
-    transparent 74%
+    90deg,
+    transparent 0%,
+    rgba(125, 211, 252, 0.015) 16%,
+    rgba(255, 255, 255, 0.028) 30%,
+    rgba(255, 255, 255, 0.075) 50%,
+    rgba(255, 255, 255, 0.028) 70%,
+    rgba(125, 211, 252, 0.015) 84%,
+    transparent 100%
   );
   transform: translateX(-100%);
-  filter: blur(9px);
-  animation: loadingTileShimmer 2.3s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-  animation-delay: calc(var(--i, 0) * 130ms);
-}
-
-@keyframes loadingTileBase {
-  0%,
-  100% {
-    background-color: #0d1521;
-  }
-  50% {
-    background-color: #101a28;
-  }
+  filter: blur(14px);
+  animation: loadingTileShimmer var(--shimmer-duration, 2.8s)
+    cubic-bezier(0.37, 0, 0.63, 1) var(--shimmer-delay, 0s) infinite;
 }
 
 @keyframes loadingTileShimmer {
