@@ -27,7 +27,18 @@ function tickerItems(items?: BreakingNewsItem[]): BreakingNewsItem[] {
 
 export default function BreakingTicker({ items }: BreakingTickerProps) {
   const list = tickerItems(items);
-  if (!list.length) return null;
+  if (!list.length) {
+    return (
+      <footer className="breaking-bar shrink-0" aria-label="실시간 속보">
+        <div className="breaking-label">속보</div>
+        <div className="breaking-viewport">
+          <div className="breaking-empty">
+            최근 30분 이내 속보가 없습니다
+          </div>
+        </div>
+      </footer>
+    );
+  }
 
   const estimatedWidth = list.reduce(
     (sum, item) => sum + Math.max(150, item.title.length * 12.5 + 64),
