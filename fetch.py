@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 16
+SUMMARY_CACHE_VERSION = 17
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1593,16 +1593,29 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "  <step label=\"과정\">짧은 내용</step>\n"
         "  <step label=\"결과\">짧은 내용</step>\n"
         "  </diagram>\n"
-        "- 원인→과정→결과, 사건 전개, 절차, 시간 순서처럼 흐름이 있는 내용은 표보다 flow 도식을 "
+        "- 원인→과정→결과, 사건 전개, 절차, 시간 순서처럼 흐름이 있는 내용은 표보다 flow 또는 timeline 도식을 "
         "우선 사용해라. 항목별 정리나 양쪽 비교는 표 또는 compare 도식을 상황에 맞게 골라라.\n"
-        "- 도식 type은 flow(순서·원인→결과) 또는 compare(양쪽 비교)만 사용해라. compare는 step 2개를 써라. "
-        "step은 2~5개, 각 step 내용은 한 문장 이하로 짧게 쓰고 label은 짧게 적어라. 도식 앞뒤에는 도식을 "
-        "설명하는 짧은 문단을 넣어라.\n"
-        "- 도식 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
+        "- 도식 type은 flow(순서·원인→결과), timeline(날짜·시각별 사건 전개), compare(양쪽 비교)만 사용해라. "
+        "timeline은 label에 날짜나 시각을 적고 step 2~5개를 써라. compare는 step 2개를 써라. step은 2~5개, "
+        "각 step 내용은 한 문장 이하로 짧게 쓰고 label은 짧게 적어라. 도식 앞뒤에는 도식을 설명하는 짧은 "
+        "문단을 넣어라.\n"
+        "- 핵심 숫자(비율, 금액, 인원, 기간 등) 2~4개를 한눈에 보여주면 이해가 쉬운 기사는 아래 stats 블록을 "
+        "넣어라. 각 stat의 내용은 짧은 숫자와 단위만 쓰고 label에 설명을 적어라.\n"
+        "  <stats title=\"핵심 숫자\">\n"
+        "  <stat label=\"매출 증가율\">366%</stat>\n"
+        "  <stat label=\"분기 매출\">636억 달러</stat>\n"
+        "  </stats>\n"
+        "- 숫자 크기를 막대로 비교하면 이해가 쉬운 기사(지지율, 비율, 순위, 매출 비교 등)는 아래 bars 블록을 "
+        "넣어라. bar는 2~5개, value에는 비교할 숫자만 쓰고 태그 안에는 화면에 보여줄 값을 써라.\n"
+        "  <bars title=\"비교\">\n"
+        "  <bar label=\"찬성\" value=\"54\">54%</bar>\n"
+        "  <bar label=\"반대\" value=\"41\">41%</bar>\n"
+        "  </bars>\n"
+        "- 도식·stats·bars 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
         "- 본문 HTML은 <p>, 위 두 종류의 <span>, 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td>, "
-        "그리고 도식 블록을 위한 <diagram>, <step> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, "
-        "<li> 등 다른 태그는 쓰지 마라.\n"
+        "도식을 위한 <diagram>, <step>, 숫자 카드를 위한 <stats>, <stat>, 막대 비교를 위한 <bars>, <bar> "
+        "태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
         "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
         "않는 한국어 제목으로 새로 써라. 30자 이내, 따옴표나 이모지 없이 한 줄로 써라.\n"
         "- 제목이나 본문에 기사에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
@@ -1879,7 +1892,7 @@ def _diagram_attr(name: str, text: str) -> str:
 def _build_diagram_html(attrs: str, inner: str) -> str:
     """모델이 쓴 <diagram>/<step> 블록을 안전한 도식 HTML로 변환한다."""
     diagram_type = _diagram_attr("type", attrs).lower()
-    if diagram_type not in ("flow", "compare"):
+    if diagram_type not in ("flow", "compare", "timeline"):
         diagram_type = "flow"
     title = clean(_diagram_attr("title", attrs))[:80]
     steps: list[tuple[str, str]] = []
@@ -1921,6 +1934,100 @@ def _build_diagram_html(attrs: str, inner: str) -> str:
         + '<div class="diagram-steps">'
         + "".join(step_parts)
         + "</div></figure>"
+    )
+
+
+def _parse_first_number(raw: str) -> float | None:
+    text = re.sub(r"[,\s]", "", str(raw or ""))
+    match = re.search(r"-?\d+(?:\.\d+)?", text)
+    if not match:
+        return None
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return None
+
+
+def _build_stats_html(attrs: str, inner: str) -> str:
+    """<stats>/<stat> 블록을 핵심 숫자 카드 HTML로 변환한다."""
+    title = clean(_diagram_attr("title", attrs))[:60]
+    stats: list[tuple[str, str]] = []
+    for stat_match in re.finditer(
+        r"<stat\b([^>]*)>(.*?)</stat>", str(inner or ""), re.I | re.S
+    ):
+        label = clean(_diagram_attr("label", stat_match.group(1)))[:48]
+        value = clean(re.sub(r"<[^>]+>", " ", stat_match.group(2)))[:32]
+        if not value:
+            continue
+        stats.append((value, label))
+        if len(stats) >= 4:
+            break
+    if len(stats) < 2:
+        return ""
+    title_html = (
+        f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
+        if title
+        else ""
+    )
+    cards = "".join(
+        '<div class="stat-card">'
+        f'<div class="stat-value">{H.escape(value)}</div>'
+        + (f'<div class="stat-label">{H.escape(label)}</div>' if label else "")
+        + "</div>"
+        for value, label in stats
+    )
+    return (
+        f'<figure class="news-stats">{title_html}'
+        f'<div class="stats-grid">{cards}</div></figure>'
+    )
+
+
+def _build_bars_html(attrs: str, inner: str) -> str:
+    """<bars>/<bar> 블록을 가로 막대 비교 HTML로 변환한다."""
+    title = clean(_diagram_attr("title", attrs))[:60]
+    bars: list[tuple[str, float, str]] = []
+    for bar_match in re.finditer(
+        r"<bar\b([^>]*)>(.*?)</bar>", str(inner or ""), re.I | re.S
+    ):
+        bar_attrs = bar_match.group(1)
+        label = clean(_diagram_attr("label", bar_attrs))[:48]
+        raw_value = _diagram_attr("value", bar_attrs)
+        display = clean(re.sub(r"<[^>]+>", " ", bar_match.group(2)))[:28]
+        number = _parse_first_number(raw_value if raw_value else display)
+        if number is None or number < 0 or not label:
+            continue
+        if not display:
+            display = raw_value or f"{number:g}"
+        bars.append((label, number, display))
+        if len(bars) >= 5:
+            break
+    if len(bars) < 2:
+        return ""
+    max_value = max(value for _, value, _ in bars)
+    if max_value <= 0:
+        return ""
+    title_html = (
+        f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
+        if title
+        else ""
+    )
+    rows: list[str] = []
+    for label, value, display in bars:
+        width = 0.0 if value <= 0 else max(0.0, min(100.0, (value / max_value) * 100.0))
+        rows.append(
+            '<div class="bar-row">'
+            '<div class="bar-head">'
+            f'<span class="bar-label">{H.escape(label)}</span>'
+            f'<span class="bar-value">{H.escape(display)}</span>'
+            "</div>"
+            '<div class="bar-track">'
+            f'<div class="bar-fill" style="width:{width:.1f}%;"></div>'
+            "</div>"
+            "</div>"
+        )
+    return (
+        f'<figure class="news-bars">{title_html}'
+        f'<div class="bars-list">{"".join(rows)}</div></figure>'
     )
 
 
@@ -2112,13 +2219,16 @@ def _format_summary_paragraphs(summary: str) -> str:
     raw = str(summary or "")
     if not raw.strip():
         return ""
-    diagram_re = re.compile(r"(<diagram\b[^>]*>.*?</diagram>)", re.I | re.S)
+    block_re = re.compile(
+        r"(<diagram\b[^>]*>.*?</diagram>|<stats\b[^>]*>.*?</stats>|<bars\b[^>]*>.*?</bars>)",
+        re.I | re.S,
+    )
     pieces: list[tuple[str, str]] = []
     pos = 0
-    for match in diagram_re.finditer(raw):
+    for match in block_re.finditer(raw):
         if match.start() > pos:
             pieces.append(("text", raw[pos : match.start()]))
-        pieces.append(("diagram", match.group(1)))
+        pieces.append(("block", match.group(1)))
         pos = match.end()
     if pos < len(raw):
         pieces.append(("text", raw[pos:]))
@@ -2127,14 +2237,27 @@ def _format_summary_paragraphs(summary: str) -> str:
 
     parts: list[str] = []
     for kind, content in pieces:
-        if kind == "diagram":
+        if kind == "block":
+            figure_html = ""
             dm = re.match(
                 r"<diagram\b([^>]*)>(.*?)</diagram>", content, re.I | re.S
             )
             if dm:
                 figure_html = _build_diagram_html(dm.group(1), dm.group(2))
-                if figure_html:
-                    parts.append(figure_html)
+            else:
+                sm = re.match(
+                    r"<stats\b([^>]*)>(.*?)</stats>", content, re.I | re.S
+                )
+                if sm:
+                    figure_html = _build_stats_html(sm.group(1), sm.group(2))
+                else:
+                    bm = re.match(
+                        r"<bars\b([^>]*)>(.*?)</bars>", content, re.I | re.S
+                    )
+                    if bm:
+                        figure_html = _build_bars_html(bm.group(1), bm.group(2))
+            if figure_html:
+                parts.append(figure_html)
             continue
         parts.extend(_format_text_blocks(content))
     return "\n".join(parts)
@@ -2342,7 +2465,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
     if not value:
         return value
     token_re = re.compile(
-        r"(<table>.*?</table>|<figure class=\"news-diagram[^>]*>.*?</figure>|<p>.*?</p>)",
+        r"(<table>.*?</table>|<figure class=\"news-(?:diagram|stats|bars)[^>]*>.*?</figure>|<p>.*?</p>)",
         re.I | re.S,
     )
     blocks: list[tuple[str, str]] = []
@@ -2464,12 +2587,12 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
                     score = sum(1 for term in term_keys if term in plain.lower())
                     if score > 0:
                         candidates.append((score, -len(plain), idx, sentence, inner))
-                    plain_candidates.append((-len(plain), idx, sentence, inner))
+                    plain_candidates.append((0, -len(plain), idx, sentence, inner))
         chosen = None
         if candidates:
             chosen = max(candidates, key=lambda item: (item[0], item[1]))
         elif plain_candidates:
-            chosen = max(plain_candidates, key=lambda item: item[0])
+            chosen = max(plain_candidates, key=lambda item: item[1])
         if chosen is None:
             return 0
         idx = chosen[2]

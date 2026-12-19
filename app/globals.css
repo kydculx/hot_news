@@ -525,7 +525,9 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
-.article-content .news-diagram {
+.article-content .news-diagram,
+.article-content .news-stats,
+.article-content .news-bars {
   margin: 0.95em 0;
   padding: 12px;
   background: #0f1520;
@@ -599,7 +601,125 @@ body.folding .tile.touch-hover .tile-photo img {
   border-color: #475569;
 }
 
+.article-content .diagram-timeline .diagram-steps {
+  flex-direction: column;
+  gap: 0;
+  margin-left: 5px;
+}
+
+.article-content .diagram-timeline .diagram-step {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0 9px 16px;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid #263244;
+}
+
+.article-content .diagram-timeline .diagram-step:last-child {
+  border-left-color: transparent;
+}
+
+.article-content .diagram-timeline .diagram-step::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 13px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+}
+
+.article-content .diagram-timeline .diagram-step-label {
+  margin: 0;
+  padding-top: 1px;
+}
+
+.article-content .stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.article-content .stat-card {
+  padding: 10px 12px;
+  background: #131c29;
+  border: 1px solid #31435b;
+}
+
+.article-content .stat-value {
+  color: #f8fafc;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: -0.4px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.article-content .stat-label {
+  margin-top: 4px;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.article-content .bars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.article-content .bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.article-content .bar-label {
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  word-break: keep-all;
+}
+
+.article-content .bar-value {
+  flex: none;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.article-content .bar-track {
+  height: 8px;
+  overflow: hidden;
+  background: #1a2433;
+}
+
+.article-content .bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #7dd3fc);
+}
+
 @media (max-width: 640px) {
+  .article-content .diagram-timeline .diagram-step {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
+  .article-content .stat-value {
+    font-size: 19px;
+  }
+
   .article-content .diagram-flow .diagram-steps {
     flex-direction: column;
     gap: 18px;

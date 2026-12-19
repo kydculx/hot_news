@@ -94,18 +94,35 @@ const ALLOWED_STYLE_PROPERTIES = new Set([
   "border-top-right-radius",
   "border-bottom-right-radius",
   "border-bottom-left-radius",
+  "width",
 ]);
 
 const SAFE_DIAGRAM_CLASSES = new Set([
   "news-diagram",
   "diagram-flow",
   "diagram-compare",
+  "diagram-timeline",
   "diagram-title",
   "diagram-steps",
   "diagram-step",
   "diagram-step-label",
   "diagram-step-text",
+  "news-stats",
+  "stats-grid",
+  "stat-card",
+  "stat-value",
+  "stat-label",
+  "news-bars",
+  "bars-list",
+  "bar-row",
+  "bar-head",
+  "bar-label",
+  "bar-value",
+  "bar-track",
+  "bar-fill",
 ]);
+
+const SAFE_BAR_WIDTH_RE = /^(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)%$/;
 
 const UNSAFE_CSS_VALUE_RE =
   /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding|var\s*\(|image-set\s*\(|element\s*\(|paint\s*\(|cross-fade\s*\()/i;
@@ -153,7 +170,8 @@ function isSafeBoxValue(value: string, maxPx: number): boolean {
 
 function sanitizeInlineStyle(
   doc: Document,
-  raw: string
+  raw: string,
+  allowBarWidth = false
 ): Array<[string, string]> {
   if (!raw.trim()) return [];
   const probe = doc.createElement("span");
@@ -187,6 +205,9 @@ function sanitizeInlineStyle(
       !isSafeBoxValue(value, 24)
     ) {
       continue;
+    }
+    if (property === "width") {
+      if (!allowBarWidth || !SAFE_BAR_WIDTH_RE.test(value)) continue;
     }
     safe.push([property, value]);
   }
@@ -281,7 +302,8 @@ export function sanitizeArticleHtml(raw: string): string {
         .filter((className) => SAFE_DIAGRAM_CLASSES.has(className));
       const safeStyles = sanitizeInlineStyle(
         doc,
-        element.getAttribute("style") ?? ""
+        element.getAttribute("style") ?? "",
+        safeClasses.includes("bar-fill")
       );
 
       walk(element);
