@@ -856,7 +856,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onPointerLeave={handleMapPointerEnd}
           onContextMenu={(event) => event.preventDefault()}
         >
-          {loading ? <TileLoadingGrid /> : null}
+          {loading ? (
+            <TileLoadingGrid
+              slotCount={modeLimit(data, mode) ?? DEFAULT_SETTINGS.newsLimit}
+            />
+          ) : null}
 
           {data && size.w > 0 && size.h > 0 && list.length === 0 ? (
             <div className="p-5 text-xs text-[#94a3b8]">

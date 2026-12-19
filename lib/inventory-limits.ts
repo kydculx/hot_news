@@ -11,8 +11,8 @@ export const REFRESH_INTERVAL_MIN = 10;
 export const REFRESH_INTERVAL_MAX = 3600;
 export const FOLD_DURATION_MIN = 0.1;
 export const DEFAULT_SETTINGS: AppSettings = {
-  newsLimit: 15,
-  searchLimit: 15,
+  newsLimit: 18,
+  searchLimit: 18,
   refreshInterval: 60,
   foldDurationSec: 1.44,
 };

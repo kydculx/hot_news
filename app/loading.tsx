@@ -32,6 +32,10 @@ export default function Loading() {
       <main className="relative min-h-0 flex-1">
         <TileLoadingGrid />
       </main>
+      <div className="breaking-bar shrink-0" aria-hidden="true">
+        <div className="breaking-label">속보</div>
+        <div className="breaking-viewport" />
+      </div>
     </div>
   );
 }
