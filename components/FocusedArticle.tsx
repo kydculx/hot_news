@@ -1,7 +1,11 @@
 "use client";
 
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
@@ -16,35 +20,40 @@ export interface FocusOrigin {
 
 interface FocusedArticleProps {
   item: Item;
+  prevItem?: Item | null;
+  nextItem?: Item | null;
   origin: FocusOrigin | null;
   isSearch: boolean;
   onClose: () => void;
+  onNavigate?: (direction: "prev" | "next") => boolean;
 }
 
-export default function FocusedArticle({
+interface ArticleSlideProps {
+  item: Item;
+  isSearch: boolean;
+  active: boolean;
+  contentRef?: RefObject<HTMLDivElement | null>;
+  heroTextRef?: RefObject<HTMLDivElement | null>;
+  closeRef?: RefObject<HTMLButtonElement | null>;
+  badgeRef?: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+}
+
+function ArticleSlide({
   item,
-  origin,
   isSearch,
+  active,
+  contentRef,
+  heroTextRef,
+  closeRef,
+  badgeRef,
   onClose,
-}: FocusedArticleProps) {
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const backdropRef = useRef<HTMLDivElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
-  const badgeRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const heroTextRef = useRef<HTMLDivElement | null>(null);
-  const closingRef = useRef(false);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    lastY: number;
-    startTime: number;
-    lastTime: number;
-    active: boolean;
-  } | null>(null);
-  const dragOffsetRef = useRef(0);
+}: ArticleSlideProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedImage(null);
+  }, [item.image]);
 
   const aiTitle = item.aiTitle?.trim() || "";
   const title = aiTitle || item.title || item.keyword;
@@ -62,12 +71,217 @@ export default function FocusedArticle({
   const pillLabel = isSearch
     ? "실시간 검색"
     : item.categoryLabel || "핫뉴스";
+  const fallbackBg: CSSProperties = {
+    background: `radial-gradient(120% 90% at 20% 0%, rgba(125,211,252,.16), transparent 60%), ${tileBackground(item)}`,
+  };
+
+  return (
+    <div className="detail-slide" aria-hidden={active ? undefined : "true"}>
+      {/* 상단 이미지/키워드 영역 */}
+      <div
+        className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden"
+        data-focus-hero={active ? "true" : undefined}
+        style={{ touchAction: "none" }}
+      >
+        {item.image && failedImage !== item.image ? (
+          <img
+            src={item.image}
+            alt=""
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedImage(item.image ?? null)}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0" style={fallbackBg} />
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
+
+        <div
+          ref={active ? badgeRef : undefined}
+          className="absolute left-4 top-4 z-10 flex items-center gap-2"
+        >
+          <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
+            {pillLabel}
+          </span>
+        </div>
+
+        <button
+          ref={active ? closeRef : undefined}
+          type="button"
+          onClick={onClose}
+          tabIndex={active ? undefined : -1}
+          aria-label="닫기"
+          title="닫기 (Esc)"
+          className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
+        >
+          ×
+        </button>
+
+        <div
+          ref={active ? heroTextRef : undefined}
+          className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
+        >
+          {!isSearch ? (
+            <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
+              {item.keyword}
+            </div>
+          ) : null}
+          <h2
+            className={`${isSearch ? "" : "mt-1 "}line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]`}
+          >
+            {isSearch ? item.keyword : title}
+          </h2>
+        </div>
+      </div>
+
+      {/* 본문 스크롤 영역 */}
+      <div
+        ref={active ? contentRef : undefined}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
+      >
+        {isSearch ? (
+          <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
+            {aiTitle || item.title || item.keyword}
+          </div>
+        ) : null}
+
+        {aiSummary ? (
+          <div className="mb-2 inline-flex items-center rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.3px] text-[#7dd3fc]">
+            쉽게설명
+          </div>
+        ) : null}
+
+        {body ? (
+          htmlBody ? (
+            <div
+              className="article-content"
+              dangerouslySetInnerHTML={{ __html: htmlBody }}
+            />
+          ) : (
+            <p className="m-0 whitespace-pre-line text-[16px] leading-[1.72] text-[#cbd5e1] [word-break:keep-all]">
+              {body}
+            </p>
+          )
+        ) : (
+          <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
+            본문 요약이 없습니다. 원문 기사에서 확인하세요.
+          </p>
+        )}
+
+        {related.length ? (
+          <div className="mt-5">
+            <div className="mb-2 text-[10px] font-extrabold uppercase tracking-[1px] text-[#64748b]">
+              관련 기사
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {related.map((relatedItem, index) => (
+                <div
+                  key={`${relatedItem.url ?? relatedItem.title ?? "rel"}-${index}`}
+                  className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
+                >
+                  <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
+                  <span className="min-w-0 flex-1 [word-break:keep-all]">
+                    {relatedItem.title || relatedItem.url}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#1a2433] pt-4 text-[12px]">
+          {links.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`font-bold no-underline transition-colors hover:underline ${
+                link.primary ? "text-[#fbbf24]" : "text-[#7dd3fc]"
+              }`}
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function FocusedArticle({
+  item,
+  prevItem = null,
+  nextItem = null,
+  origin,
+  isSearch,
+  onClose,
+  onNavigate,
+}: FocusedArticleProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const badgeRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const heroTextRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const closingRef = useRef(false);
+  const pagingRef = useRef(false);
+  const navigationTimerRef = useRef<number | null>(null);
+  const originRef = useRef(origin);
+  originRef.current = origin;
+  const gestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    startTime: number;
+    lastTime: number;
+    fromHero: boolean;
+    mode: "horizontal" | "vertical" | "ignore" | null;
+  } | null>(null);
+  const dragOffsetRef = useRef(0);
+  const lastItemKeyRef = useRef(item.keyword);
+
+  const currentTitle = item.aiTitle?.trim() || item.title || item.keyword;
+
+  useEffect(() => {
+    return () => {
+      if (navigationTimerRef.current !== null) {
+        window.clearTimeout(navigationTimerRef.current);
+      }
+    };
+  }, []);
+
+  /* 좌우 슬라이드로 기사가 바뀐 뒤 트랙을 가운데로 조용히 정렬 */
+  useLayoutEffect(() => {
+    if (lastItemKeyRef.current === item.keyword) return;
+    lastItemKeyRef.current = item.keyword;
+    const track = trackRef.current;
+    if (track) {
+      track.style.transition = "none";
+      track.style.transform = "translateX(-100%)";
+    }
+    if (contentRef.current) {
+      contentRef.current.scrollTop = 0;
+    }
+    gestureRef.current = null;
+    dragOffsetRef.current = 0;
+    pagingRef.current = false;
+  }, [item.keyword]);
 
   const requestClose = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    if (navigationTimerRef.current !== null) {
+      window.clearTimeout(navigationTimerRef.current);
+      navigationTimerRef.current = null;
+    }
+    pagingRef.current = false;
     const dragOffsetY = dragOffsetRef.current;
-    dragRef.current = null;
+    gestureRef.current = null;
     dragOffsetRef.current = 0;
     const card = cardRef.current;
     if (card) {
@@ -122,15 +336,20 @@ export default function FocusedArticle({
       onClose();
       return;
     }
+    const closeOrigin = originRef.current;
     let keyframes: Keyframe[];
-    if (origin) {
+    if (closeOrigin) {
       const target = card.getBoundingClientRect();
       const dx =
-        origin.left + origin.width / 2 - (target.left + target.width / 2);
+        closeOrigin.left +
+        closeOrigin.width / 2 -
+        (target.left + target.width / 2);
       const dy =
-        origin.top + origin.height / 2 - (target.top + target.height / 2);
-      const sx = Math.max(0.04, origin.width / Math.max(1, target.width));
-      const sy = Math.max(0.04, origin.height / Math.max(1, target.height));
+        closeOrigin.top +
+        closeOrigin.height / 2 -
+        (target.top + target.height / 2);
+      const sx = Math.max(0.04, closeOrigin.width / Math.max(1, target.width));
+      const sy = Math.max(0.04, closeOrigin.height / Math.max(1, target.height));
       keyframes = [
         {
           transform: `translate(0px, ${dragOffsetY}px) scale(1, 1)`,
@@ -223,10 +442,7 @@ export default function FocusedArticle({
       });
     }
     // 카드가 확대되는 동안 제목·버튼·본문이 순차적으로 부드럽게 나타남
-    const fadeControlsIn = [
-      { opacity: 0 },
-      { opacity: 1 },
-    ];
+    const fadeControlsIn = [{ opacity: 0 }, { opacity: 1 }];
     closeBtn?.animate(fadeControlsIn, {
       duration: 320,
       delay: 300,
@@ -274,27 +490,26 @@ export default function FocusedArticle({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
     // origin은 열릴 때 한 번만 캡처된 값이라 마운트 시 1회만 실행
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fallbackBg: CSSProperties = {
-    background: `radial-gradient(120% 90% at 20% 0%, rgba(125,211,252,.16), transparent 60%), ${tileBackground(item)}`,
-  };
-
-  const handleHeroPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-    if (closingRef.current) return;
+    if (closingRef.current || pagingRef.current) return;
     const target = event.target as Element | null;
-    if (target?.closest("button, a")) return;
+    if (target?.closest("button, a, input, textarea, select")) return;
     dragOffsetRef.current = 0;
     const now = performance.now();
-    dragRef.current = {
+    gestureRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
       lastY: event.clientY,
       startTime: now,
       lastTime: now,
-      active: false,
+      fromHero: Boolean(target?.closest("[data-focus-hero]")),
+      mode: null,
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -303,69 +518,60 @@ export default function FocusedArticle({
     }
   };
 
-  const handleHeroPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    drag.lastY = event.clientY;
-    drag.lastTime = performance.now();
-    if (!drag.active) {
+  const handleCardPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    gesture.lastX = event.clientX;
+    gesture.lastY = event.clientY;
+    gesture.lastTime = performance.now();
+    if (!gesture.mode) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (dy > 0 && dy > Math.abs(dx) * 1.15) {
-        drag.active = true;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+        gesture.mode = "horizontal";
+        const track = trackRef.current;
+        if (track) track.style.transition = "none";
+      } else if (gesture.fromHero && dy > 0 && dy > Math.abs(dx) * 1.15) {
+        gesture.mode = "vertical";
         const card = cardRef.current;
         if (card) card.style.transition = "none";
       } else {
-        dragRef.current = null;
+        gesture.mode = "ignore";
         return;
       }
     }
-    if (drag.active) {
-      event.preventDefault();
+    if (gesture.mode === "horizontal") {
+      if (event.cancelable) event.preventDefault();
+      const track = trackRef.current;
+      if (!track) return;
+      let offset = dx;
+      const cardWidth = cardRef.current?.offsetWidth ?? 320;
+      const blockedRight = dx > 0 && !prevItem;
+      const blockedLeft = dx < 0 && !nextItem;
+      if (blockedRight || blockedLeft) {
+        const maxPull = cardWidth * 0.22;
+        offset =
+          Math.sign(offset) * Math.min(maxPull, Math.abs(offset) * 0.28);
+      } else {
+        offset = Math.max(-cardWidth, Math.min(cardWidth, offset));
+      }
+      track.style.transition = "none";
+      track.style.transform = `translateX(calc(-100% + ${offset}px))`;
+      return;
+    }
+    if (gesture.mode === "vertical") {
+      if (event.cancelable) event.preventDefault();
       const offsetY = Math.max(0, dy);
       dragOffsetRef.current = offsetY;
       const card = cardRef.current;
-      if (card) {
-        card.style.translate = `0px ${offsetY}px`;
-      }
+      if (card) card.style.translate = `0px ${offsetY}px`;
     }
   };
 
-  const handleHeroPointerEnd = (
-    event: ReactPointerEvent<HTMLDivElement>,
-    cancelled: boolean
-  ) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch {
-      // ignore
-    }
-    if (!drag.active) return;
-    const card = cardRef.current;
-    drag.lastY = event.clientY;
-    const dy = drag.lastY - drag.startY;
-    dragOffsetRef.current = Math.max(0, dy);
-    const elapsed = Math.max(1, drag.lastTime - drag.startTime);
-    const velocity = dy / elapsed;
-    const threshold = Math.max(56, (card?.offsetHeight ?? 480) * 0.12);
-    const shouldClose =
-      !cancelled && (dy >= threshold || (dy > 28 && velocity > 0.55));
-    if (!card) {
-      if (shouldClose) requestClose();
-      return;
-    }
-    if (shouldClose) {
-      // requestClose가 현재 내려온 위치(dragOffsetRef)를 시작점으로 사용한다.
-      requestClose();
-      return;
-    }
+  const resetCardToOrigin = (card: HTMLDivElement) => {
     dragOffsetRef.current = 0;
-    card.style.transition =
-      "translate 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+    card.style.transition = "translate 220ms cubic-bezier(0.22, 1, 0.36, 1)";
     card.style.translate = "0px 0px";
     window.setTimeout(() => {
       if (cardRef.current === card && !closingRef.current) {
@@ -373,6 +579,91 @@ export default function FocusedArticle({
         card.style.translate = "";
       }
     }, 240);
+  };
+
+  const pageTrackTo = (direction: "prev" | "next") => {
+    const track = trackRef.current;
+    if (!track) return false;
+    pagingRef.current = true;
+    track.style.transition =
+      "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
+    track.style.transform =
+      direction === "next" ? "translateX(-200%)" : "translateX(0%)";
+    if (navigationTimerRef.current !== null) {
+      window.clearTimeout(navigationTimerRef.current);
+    }
+    navigationTimerRef.current = window.setTimeout(() => {
+      navigationTimerRef.current = null;
+      pagingRef.current = false;
+      if (closingRef.current) return;
+      const moved = onNavigate?.(direction) ?? false;
+      if (!moved && trackRef.current) {
+        trackRef.current.style.transition =
+          "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+        trackRef.current.style.transform = "translateX(-100%)";
+      }
+    }, 300);
+    return true;
+  };
+
+  const handleCardPointerEnd = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    cancelled: boolean
+  ) => {
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    gestureRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    if (!gesture.mode || gesture.mode === "ignore") return;
+    gesture.lastX = event.clientX;
+    gesture.lastY = event.clientY;
+    gesture.lastTime = performance.now();
+    const card = cardRef.current;
+    if (!card || closingRef.current) return;
+
+    if (gesture.mode === "vertical") {
+      const dy = gesture.lastY - gesture.startY;
+      dragOffsetRef.current = Math.max(0, dy);
+      const elapsed = Math.max(1, gesture.lastTime - gesture.startTime);
+      const velocity = dy / elapsed;
+      const threshold = Math.max(56, (card.offsetHeight ?? 480) * 0.12);
+      const shouldClose =
+        !cancelled && (dy >= threshold || (dy > 28 && velocity > 0.55));
+      if (shouldClose) {
+        requestClose();
+        return;
+      }
+      resetCardToOrigin(card);
+      return;
+    }
+
+    if (gesture.mode === "horizontal") {
+      const dx = gesture.lastX - gesture.startX;
+      const elapsed = Math.max(1, gesture.lastTime - gesture.startTime);
+      const velocity = dx / elapsed;
+      const width = card.offsetWidth || 320;
+      const threshold = Math.max(56, width * 0.18);
+      const direction = dx < 0 ? "next" : "prev";
+      const hasNeighbor = direction === "next" ? Boolean(nextItem) : Boolean(prevItem);
+      const shouldNavigate =
+        !cancelled &&
+        hasNeighbor &&
+        Boolean(onNavigate) &&
+        (Math.abs(dx) >= threshold ||
+          (Math.abs(dx) > 28 && Math.abs(velocity) > 0.55));
+      const track = trackRef.current;
+      if (!track) return;
+      if (shouldNavigate && pageTrackTo(direction)) {
+        return;
+      }
+      track.style.transition =
+        "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+      track.style.transform = "translateX(-100%)";
+    }
   };
 
   return (
@@ -388,138 +679,53 @@ export default function FocusedArticle({
           ref={cardRef}
           role="dialog"
           aria-modal="true"
-          aria-label={title}
+          aria-label={currentTitle}
           className="focus-card pointer-events-auto relative flex flex-col overflow-hidden rounded-2xl border border-[#2a3648] bg-[#0d131d] shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
+          style={{ touchAction: "pan-y" }}
+          onPointerDown={handleCardPointerDown}
+          onPointerMove={handleCardPointerMove}
+          onPointerUp={(event) => handleCardPointerEnd(event, false)}
+          onPointerCancel={(event) => handleCardPointerEnd(event, true)}
         >
-          {/* 상단 이미지/키워드 영역 */}
-          <div
-            className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden"
-            style={{ touchAction: "none" }}
-            onPointerDown={handleHeroPointerDown}
-            onPointerMove={handleHeroPointerMove}
-            onPointerUp={(event) => handleHeroPointerEnd(event, false)}
-            onPointerCancel={(event) => handleHeroPointerEnd(event, true)}
-          >
-            {item.image && failedImage !== item.image ? (
-              <img
-                src={item.image}
-                alt=""
-                draggable={false}
-                referrerPolicy="no-referrer"
-                onError={() => setFailedImage(item.image ?? null)}
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-            ) : (
-              <div className="absolute inset-0" style={fallbackBg} />
-            )}
-            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
-
+          <div className="detail-viewport">
             <div
-              ref={badgeRef}
-              className="absolute left-4 top-4 z-10 flex items-center gap-2"
+              ref={trackRef}
+              className="detail-track"
+              style={{ transform: "translateX(-100%)" }}
             >
-              <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
-                {pillLabel}
-              </span>
-            </div>
-
-            <button
-              ref={closeRef}
-              type="button"
-              onClick={requestClose}
-              aria-label="닫기"
-              title="닫기 (Esc)"
-              className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
-            >
-              ×
-            </button>
-
-            <div
-              ref={heroTextRef}
-              className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
-            >
-              {!isSearch ? (
-                <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
-                  {item.keyword}
-                </div>
-              ) : null}
-              <h2
-                className={`${isSearch ? "" : "mt-1 "}line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]`}
-              >
-                {isSearch ? item.keyword : title}
-              </h2>
-            </div>
-          </div>
-
-          {/* 본문 스크롤 영역 */}
-          <div
-            ref={contentRef}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
-          >
-            {isSearch ? (
-              <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
-                {aiTitle || item.title || item.keyword}
-              </div>
-            ) : null}
-
-            {aiSummary ? (
-              <div className="mb-2 inline-flex items-center rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.3px] text-[#7dd3fc]">
-                쉽게설명
-              </div>
-            ) : null}
-
-            {body ? (
-              htmlBody ? (
-                <div
-                  className="article-content"
-                  dangerouslySetInnerHTML={{ __html: htmlBody }}
+              {prevItem ? (
+                <ArticleSlide
+                  key="slot-prev"
+                  item={prevItem}
+                  isSearch={isSearch}
+                  active={false}
+                  onClose={requestClose}
                 />
               ) : (
-                <p className="m-0 whitespace-pre-line text-[16px] leading-[1.72] text-[#cbd5e1] [word-break:keep-all]">
-                  {body}
-                </p>
-              )
-            ) : (
-              <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
-                본문 요약이 없습니다. 원문 기사에서 확인하세요.
-              </p>
-            )}
-
-            {related.length ? (
-              <div className="mt-5">
-                <div className="mb-2 text-[10px] font-extrabold uppercase tracking-[1px] text-[#64748b]">
-                  관련 기사
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  {related.map((relatedItem, index) => (
-                    <div
-                      key={`${relatedItem.url ?? relatedItem.title ?? "rel"}-${index}`}
-                      className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
-                    >
-                      <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
-                      <span className="min-w-0 flex-1 [word-break:keep-all]">
-                        {relatedItem.title || relatedItem.url}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#1a2433] pt-4 text-[12px]">
-              {links.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`font-bold no-underline transition-colors hover:underline ${
-                    link.primary ? "text-[#fbbf24]" : "text-[#7dd3fc]"
-                  }`}
-                >
-                  {link.label}
-                </a>
-              ))}
+                <div className="detail-slide" aria-hidden="true" />
+              )}
+              <ArticleSlide
+                key="slot-current"
+                item={item}
+                isSearch={isSearch}
+                active
+                contentRef={contentRef}
+                heroTextRef={heroTextRef}
+                closeRef={closeRef}
+                badgeRef={badgeRef}
+                onClose={requestClose}
+              />
+              {nextItem ? (
+                <ArticleSlide
+                  key="slot-next"
+                  item={nextItem}
+                  isSearch={isSearch}
+                  active={false}
+                  onClose={requestClose}
+                />
+              ) : (
+                <div className="detail-slide" aria-hidden="true" />
+              )}
             </div>
           </div>
         </div>

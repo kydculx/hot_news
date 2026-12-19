@@ -570,6 +570,47 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         ? list.find((item) => item.keyword === selectedSearchKeyword)
         : undefined;
 
+  const selectedIndex = selectedItem
+    ? list.findIndex((item) => item.keyword === selectedItem.keyword)
+    : -1;
+  const prevDetailItem =
+    selectedIndex > 0 ? list[selectedIndex - 1] : null;
+  const nextDetailItem =
+    selectedIndex >= 0 && selectedIndex < list.length - 1
+      ? list[selectedIndex + 1]
+      : null;
+
+  const navigateDetail = (direction: "prev" | "next"): boolean => {
+    if (!selectedItem) return false;
+    const currentIndex = list.findIndex(
+      (item) => item.keyword === selectedItem.keyword
+    );
+    if (currentIndex < 0) return false;
+    const nextIndex =
+      direction === "next" ? currentIndex + 1 : currentIndex - 1;
+    if (nextIndex < 0 || nextIndex >= list.length) return false;
+    const nextArticle = list[nextIndex];
+    if (!nextArticle) return false;
+    const mapBox = mapRef.current?.getBoundingClientRect();
+    const rect = rects[nextArticle.keyword];
+    setFocusOrigin(
+      mapBox && rect
+        ? {
+            left: mapBox.left + rect.x,
+            top: mapBox.top + rect.y,
+            width: rect.w,
+            height: rect.h,
+          }
+        : null
+    );
+    if (mode === "search") {
+      setSelectedSearchKeyword(nextArticle.keyword);
+    } else {
+      setSelectedKeyword(nextArticle.keyword);
+    }
+    return true;
+  };
+
   const closeFocused = () => {
     if (mode === "search") {
       setSelectedSearchKeyword(null);
@@ -833,11 +874,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       {selectedItem ? (
         <FocusedArticle
-          key={`${mode}:${selectedItem.keyword}`}
+          key={`detail:${mode}`}
           item={selectedItem}
+          prevItem={prevDetailItem}
+          nextItem={nextDetailItem}
           origin={focusOrigin}
           isSearch={mode === "search"}
           onClose={closeFocused}
+          onNavigate={navigateDetail}
         />
       ) : null}
     </div>

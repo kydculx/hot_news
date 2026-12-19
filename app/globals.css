@@ -375,6 +375,36 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
+.detail-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.detail-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transform: translateX(-100%);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.detail-slide {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.detail-slide[aria-hidden="true"] {
+  pointer-events: none;
+}
+
 /* 기사 본문 HTML 서식 */
 .article-content {
   color: #cbd5e1;
