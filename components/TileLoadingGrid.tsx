@@ -25,12 +25,15 @@ export default function TileLoadingGrid({
       setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
     window.addEventListener("resize", measure);
+    window.addEventListener("orientationchange", measure);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener("resize", measure);
+      window.removeEventListener("orientationchange", measure);
     };
   }, []);
 
@@ -41,44 +44,46 @@ export default function TileLoadingGrid({
       })),
     [slotCount]
   );
+  const measured = size.w > 0 && size.h > 0;
   const rects = useMemo(
-    () => layoutBentoRects(slots, size.w, size.h),
-    [slots, size.w, size.h]
+    () => (measured ? layoutBentoRects(slots, size.w, size.h) : {}),
+    [measured, slots, size.w, size.h]
   );
 
   return (
     <div
       ref={rootRef}
-      className="loading-tiles"
+      className={`loading-tiles${measured ? " is-measured" : ""}`}
       role="status"
       aria-label="기사를 불러오는 중"
     >
-      {size.w > 0 && size.h > 0
-        ? slots.map((slot, index) => {
-            const rect = rects[slot.key];
-            if (!rect) return null;
-            // 타일마다 다른 주기와 위상으로 독립적으로(비동기처럼) 반짝이게 한다.
-            const duration = (2.4 + ((index * 37) % 17) / 10).toFixed(2);
-            const delay = -(((index * 53 + 11) % 31) / 10).toFixed(1);
-            return (
-              <div
-                key={slot.key}
-                className="loading-tile"
-                style={
-                  {
-                    left: `${rect.x}px`,
-                    top: `${rect.y}px`,
-                    width: `${rect.w}px`,
-                    height: `${rect.h}px`,
-                    "--i": index,
-                    "--shimmer-duration": `${duration}s`,
-                    "--shimmer-delay": `${delay}s`,
-                  } as CSSProperties
-                }
-              />
-            );
-          })
-        : null}
+      {slots.map((slot, index) => {
+        const rect = measured ? rects[slot.key] : null;
+        // 타일마다 다른 주기와 위상으로 독립적으로(비동기처럼) 반짝이게 한다.
+        const duration = (2.4 + ((index * 37) % 17) / 10).toFixed(2);
+        const delay = -(((index * 53 + 11) % 31) / 10).toFixed(1);
+        return (
+          <div
+            key={slot.key}
+            className="loading-tile"
+            style={
+              {
+                ...(rect
+                  ? {
+                      left: `${rect.x}px`,
+                      top: `${rect.y}px`,
+                      width: `${rect.w}px`,
+                      height: `${rect.h}px`,
+                    }
+                  : null),
+                "--i": index,
+                "--shimmer-duration": `${duration}s`,
+                "--shimmer-delay": `${delay}s`,
+              } as CSSProperties
+            }
+          />
+        );
+      })}
     </div>
   );
 }

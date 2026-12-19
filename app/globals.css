@@ -1084,14 +1084,37 @@ body.folding .tile.touch-hover .tile-photo img {
 .loading-tiles {
   position: absolute;
   inset: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
   overflow: hidden;
   background: #0b0f16;
 }
 
+.loading-tiles.is-measured {
+  display: block;
+  padding: 0;
+}
+
 .loading-tile {
-  position: absolute;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   background: #0e1622;
+}
+
+.loading-tiles.is-measured .loading-tile {
+  position: absolute;
+}
+
+@media (min-width: 1000px) {
+  .loading-tiles:not(.is-measured) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .loading-tile::after {
