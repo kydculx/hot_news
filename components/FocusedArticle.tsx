@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
+import { shareArticleAsImage } from "@/lib/share-image";
 import type { Item } from "@/lib/types";
 
 export interface FocusOrigin {
@@ -35,6 +36,7 @@ interface ArticleSlideProps {
   contentRef?: RefObject<HTMLDivElement | null>;
   heroTextRef?: RefObject<HTMLDivElement | null>;
   closeRef?: RefObject<HTMLButtonElement | null>;
+  shareRef?: RefObject<HTMLButtonElement | null>;
   badgeRef?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
 }
@@ -86,15 +88,65 @@ function ArticleSlide({
   contentRef,
   heroTextRef,
   closeRef,
+  shareRef,
   badgeRef,
   onClose,
 }: ArticleSlideProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [shareNotice, setShareNotice] = useState("");
   const articleRef = useRef<HTMLDivElement | null>(null);
+  const slideRef = useRef<HTMLDivElement | null>(null);
+  const shareNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setFailedImage(null);
   }, [item.image]);
+
+  useEffect(() => {
+    setShareNotice("");
+    if (shareNoticeTimerRef.current !== null) {
+      window.clearTimeout(shareNoticeTimerRef.current);
+      shareNoticeTimerRef.current = null;
+    }
+  }, [item.keyword]);
+
+  useEffect(() => {
+    return () => {
+      if (shareNoticeTimerRef.current !== null) {
+        window.clearTimeout(shareNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showShareNotice = (message: string) => {
+    setShareNotice(message);
+    if (shareNoticeTimerRef.current !== null) {
+      window.clearTimeout(shareNoticeTimerRef.current);
+    }
+    shareNoticeTimerRef.current = window.setTimeout(() => {
+      shareNoticeTimerRef.current = null;
+      setShareNotice("");
+    }, 2400);
+  };
+
+  const handleShare = async () => {
+    const slide = slideRef.current;
+    if (!slide || sharing) return;
+    setSharing(true);
+    try {
+      const outcome = await shareArticleAsImage(
+        slide,
+        isSearch ? item.keyword : title
+      );
+      if (outcome === "saved") showShareNotice("이미지로 저장했어요");
+    } catch (error) {
+      console.warn("article image share failed:", error);
+      showShareNotice("이미지를 만들지 못했어요");
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const aiTitle = item.aiTitle?.trim() || "";
   const title = aiTitle || item.title || item.keyword;
@@ -125,6 +177,11 @@ function ArticleSlide({
       })
       .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
     if (!rows.length) return;
+
+    rows.forEach((row) => {
+      row.fill.dataset.finalWidth = `${row.targetWidth}%`;
+      row.value.dataset.finalText = row.finalText;
+    });
 
     const reduceMotion =
       typeof window.matchMedia === "function" &&
@@ -202,7 +259,11 @@ function ArticleSlide({
   };
 
   return (
-    <div className="detail-slide" aria-hidden={active ? undefined : "true"}>
+    <div
+      ref={slideRef}
+      className="detail-slide"
+      aria-hidden={active ? undefined : "true"}
+    >
       {/* 상단 이미지/키워드 영역 */}
       <div
         className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden"
@@ -233,16 +294,64 @@ function ArticleSlide({
         </div>
 
         <button
+          ref={active ? shareRef : undefined}
+          type="button"
+          onClick={handleShare}
+          tabIndex={active ? undefined : -1}
+          disabled={sharing}
+          aria-label="이미지로 공유"
+          aria-busy={sharing || undefined}
+          title={sharing ? "이미지를 만드는 중" : "이미지로 공유"}
+          data-capture-hide="true"
+          className="absolute right-14 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-75"
+        >
+          {sharing ? (
+            <span
+              aria-hidden="true"
+              className="h-[17px] w-[17px] animate-spin rounded-full border-2 border-white/25 border-t-white"
+            />
+          ) : (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-[17px] w-[17px]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+          )}
+        </button>
+        <button
           ref={active ? closeRef : undefined}
           type="button"
           onClick={onClose}
           tabIndex={active ? undefined : -1}
           aria-label="닫기"
           title="닫기 (Esc)"
+          data-capture-hide="true"
           className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
         >
           ×
         </button>
+
+        {shareNotice ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-capture-hide="true"
+            className="pointer-events-none absolute right-3 top-14 z-30 whitespace-nowrap rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-[11px] font-bold text-[#e2e8f0] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-sm"
+          >
+            {shareNotice}
+          </div>
+        ) : null}
 
         <div
           ref={active ? heroTextRef : undefined}
@@ -264,6 +373,7 @@ function ArticleSlide({
       {/* 본문 스크롤 영역 */}
       <div
         ref={active ? contentRef : undefined}
+        data-article-scroll="true"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
       >
         {isSearch ? (
@@ -349,6 +459,7 @@ export default function FocusedArticle({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const shareRef = useRef<HTMLButtonElement | null>(null);
   const badgeRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
@@ -421,12 +532,14 @@ export default function FocusedArticle({
     const content = contentRef.current;
     const heroText = heroTextRef.current;
     const closeBtn = closeRef.current;
+    const shareBtn = shareRef.current;
     const badge = badgeRef.current;
     backdrop?.getAnimations().forEach((animation) => animation.cancel());
     card?.getAnimations().forEach((animation) => animation.cancel());
     content?.getAnimations().forEach((animation) => animation.cancel());
     heroText?.getAnimations().forEach((animation) => animation.cancel());
     closeBtn?.getAnimations().forEach((animation) => animation.cancel());
+    shareBtn?.getAnimations().forEach((animation) => animation.cancel());
     badge?.getAnimations().forEach((animation) => animation.cancel());
 
     // 본문/제목/버튼이 먼저 부드럽게 사라진 뒤 카드가 제자리로 접힘
@@ -444,6 +557,11 @@ export default function FocusedArticle({
     });
     const fadeControlsOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
     closeBtn?.animate(fadeControlsOut, {
+      duration: 150,
+      easing: "ease-in-out",
+      fill: "forwards",
+    });
+    shareBtn?.animate(fadeControlsOut, {
       duration: 150,
       easing: "ease-in-out",
       fill: "forwards",
@@ -525,6 +643,7 @@ export default function FocusedArticle({
     const content = contentRef.current;
     const heroText = heroTextRef.current;
     const closeBtn = closeRef.current;
+    const shareBtn = shareRef.current;
     const badge = badgeRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -573,6 +692,12 @@ export default function FocusedArticle({
     // 카드가 확대되는 동안 제목·버튼·본문이 순차적으로 부드럽게 나타남
     const fadeControlsIn = [{ opacity: 0 }, { opacity: 1 }];
     closeBtn?.animate(fadeControlsIn, {
+      duration: 320,
+      delay: 300,
+      easing: "ease-in-out",
+      fill: "both",
+    });
+    shareBtn?.animate(fadeControlsIn, {
       duration: 320,
       delay: 300,
       easing: "ease-in-out",
@@ -845,6 +970,7 @@ export default function FocusedArticle({
                 contentRef={contentRef}
                 heroTextRef={heroTextRef}
                 closeRef={closeRef}
+                shareRef={shareRef}
                 badgeRef={badgeRef}
                 onClose={requestClose}
               />
