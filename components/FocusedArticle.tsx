@@ -346,7 +346,9 @@ export default function FocusedArticle({
     }
     if (!drag.active) return;
     const card = cardRef.current;
+    drag.lastY = event.clientY;
     const dy = drag.lastY - drag.startY;
+    dragOffsetRef.current = Math.max(0, dy);
     const elapsed = Math.max(1, drag.lastTime - drag.startTime);
     const velocity = dy / elapsed;
     const threshold = Math.max(56, (card?.offsetHeight ?? 480) * 0.12);
