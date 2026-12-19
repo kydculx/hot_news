@@ -9,7 +9,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
-import { shareArticleAsImage } from "@/lib/share-image";
+import {
+  captureArticleImage,
+  shareArticleImageBlob,
+} from "@/lib/share-image";
 import type { Item } from "@/lib/types";
 
 export interface FocusOrigin {
@@ -98,6 +101,11 @@ function ArticleSlide({
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
+  const captureGenRef = useRef(0);
+  const preparedShareRef = useRef<{ gen: number; blob: Blob } | null>(null);
+  const pendingShareRef = useRef<{ gen: number; promise: Promise<Blob> } | null>(
+    null
+  );
 
   useEffect(() => {
     setFailedImage(null);
@@ -133,12 +141,41 @@ function ArticleSlide({
   const handleShare = async () => {
     const slide = slideRef.current;
     if (!slide || sharing) return;
+    const shareTitle = isSearch ? item.keyword : title;
+    const gen = captureGenRef.current;
+    const prepared = preparedShareRef.current;
+
+    // 미리 만들어 둔 이미지가 있으면 클릭 즉시 공유 창을 열어 사용자 제스처를 유지한다.
+    if (prepared && prepared.gen === gen) {
+      setSharing(true);
+      try {
+        const outcome = await shareArticleImageBlob(prepared.blob, shareTitle);
+        if (outcome === "saved") showShareNotice("이미지로 저장했어요");
+      } catch (error) {
+        console.warn("article image share failed:", error);
+        showShareNotice("이미지를 공유하지 못했어요");
+      } finally {
+        setSharing(false);
+      }
+      return;
+    }
+
     setSharing(true);
     try {
-      const outcome = await shareArticleAsImage(
-        slide,
-        isSearch ? item.keyword : title
-      );
+      let blob: Blob;
+      const pending = pendingShareRef.current;
+      if (pending && pending.gen === gen) {
+        blob = await pending.promise;
+      } else {
+        const promise = captureArticleImage(slide);
+        pendingShareRef.current = { gen, promise };
+        blob = await promise;
+      }
+      if (gen === captureGenRef.current) {
+        preparedShareRef.current = { gen, blob };
+        pendingShareRef.current = null;
+      }
+      const outcome = await shareArticleImageBlob(blob, shareTitle);
       if (outcome === "saved") showShareNotice("이미지로 저장했어요");
     } catch (error) {
       console.warn("article image share failed:", error);
@@ -157,6 +194,38 @@ function ArticleSlide({
     const sanitized = sanitizeArticleHtml(body);
     return sanitized.trim() ? sanitized : null;
   }, [body]);
+
+  /* 상세가 열린 뒤 공유용 전체 이미지를 미리 만들어 둔다. */
+  useEffect(() => {
+    if (!active) return;
+    const gen = ++captureGenRef.current;
+    preparedShareRef.current = null;
+    pendingShareRef.current = null;
+    const timer = window.setTimeout(() => {
+      if (gen !== captureGenRef.current) return;
+      if (preparedShareRef.current?.gen === gen) return;
+      if (pendingShareRef.current?.gen === gen) return;
+      const slide = slideRef.current;
+      if (!slide) return;
+      const promise = captureArticleImage(slide);
+      pendingShareRef.current = { gen, promise };
+      promise
+        .then((blob) => {
+          if (gen !== captureGenRef.current) return;
+          preparedShareRef.current = { gen, blob };
+          pendingShareRef.current = null;
+        })
+        .catch(() => {
+          if (gen === captureGenRef.current) pendingShareRef.current = null;
+        });
+    }, 650);
+    return () => {
+      window.clearTimeout(timer);
+      captureGenRef.current += 1;
+      preparedShareRef.current = null;
+      pendingShareRef.current = null;
+    };
+  }, [active, item.keyword, item.image, htmlBody, title, isSearch]);
 
   useLayoutEffect(() => {
     if (!active) return;

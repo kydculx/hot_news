@@ -121,7 +121,7 @@ function finalizeShareClone(clone: HTMLElement, width: number): void {
   }
 }
 
-async function captureArticleBlob(source: HTMLElement): Promise<Blob> {
+export async function captureArticleImage(source: HTMLElement): Promise<Blob> {
   const width = Math.max(
     280,
     Math.round(source.offsetWidth || source.getBoundingClientRect().width || 720)
@@ -232,11 +232,10 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
-export async function shareArticleAsImage(
-  source: HTMLElement,
+export async function shareArticleImageBlob(
+  blob: Blob,
   title: string
 ): Promise<ShareImageOutcome> {
-  const blob = await captureArticleBlob(source);
   const filename = `${SITE_NAME}_${sanitizeFilenamePart(title)}.png`;
   const file = new File([blob], filename, { type: "image/png" });
 
