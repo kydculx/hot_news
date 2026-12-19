@@ -569,6 +569,7 @@ export default function FocusedArticle({
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const shareRef = useRef<HTMLButtonElement | null>(null);
+  const navRef = useRef<HTMLDivElement | null>(null);
   const badgeRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
@@ -642,6 +643,7 @@ export default function FocusedArticle({
     const heroText = heroTextRef.current;
     const closeBtn = closeRef.current;
     const shareBtn = shareRef.current;
+    const nav = navRef.current;
     const badge = badgeRef.current;
     backdrop?.getAnimations().forEach((animation) => animation.cancel());
     card?.getAnimations().forEach((animation) => animation.cancel());
@@ -649,6 +651,7 @@ export default function FocusedArticle({
     heroText?.getAnimations().forEach((animation) => animation.cancel());
     closeBtn?.getAnimations().forEach((animation) => animation.cancel());
     shareBtn?.getAnimations().forEach((animation) => animation.cancel());
+    nav?.getAnimations().forEach((animation) => animation.cancel());
     badge?.getAnimations().forEach((animation) => animation.cancel());
 
     // 본문/제목/버튼이 먼저 부드럽게 사라진 뒤 카드가 제자리로 접힘
@@ -671,6 +674,11 @@ export default function FocusedArticle({
       fill: "forwards",
     });
     shareBtn?.animate(fadeControlsOut, {
+      duration: 150,
+      easing: "ease-in-out",
+      fill: "forwards",
+    });
+    nav?.animate(fadeControlsOut, {
       duration: 150,
       easing: "ease-in-out",
       fill: "forwards",
@@ -753,6 +761,7 @@ export default function FocusedArticle({
     const heroText = heroTextRef.current;
     const closeBtn = closeRef.current;
     const shareBtn = shareRef.current;
+    const nav = navRef.current;
     const badge = badgeRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -807,6 +816,12 @@ export default function FocusedArticle({
       fill: "both",
     });
     shareBtn?.animate(fadeControlsIn, {
+      duration: 320,
+      delay: 300,
+      easing: "ease-in-out",
+      fill: "both",
+    });
+    nav?.animate(fadeControlsIn, {
       duration: 320,
       delay: 300,
       easing: "ease-in-out",
@@ -1096,15 +1111,23 @@ export default function FocusedArticle({
               )}
             </div>
           </div>
+        </div>
 
-          {/* 데스크톱 이전/다음 기사 버튼 */}
+        {/* 데스크톱 이전/다음 기사 버튼: 카드 바깥 좌우에 배치 */}
+        <div
+          ref={navRef}
+          className="pointer-events-none absolute inset-0 z-10 max-[860px]:hidden"
+        >
           <button
             type="button"
             aria-label="이전 기사"
             title="이전 기사"
             disabled={!prevItem || isPaging}
             onClick={() => pageTrackTo("prev")}
-            className="absolute left-3 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[24px] font-bold leading-none text-[#e2e8f0] backdrop-blur-sm transition-all duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/15 disabled:hover:bg-black/45 max-[860px]:hidden"
+            style={{
+              right: "calc(50% + min(380px, 50vw - 16px) + 10px)",
+            }}
+            className="pointer-events-auto absolute top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-[#0d131d]/90 text-[24px] font-bold leading-none text-[#e2e8f0] shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-sm transition-all duration-150 hover:border-white/35 hover:bg-[#172131] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/20 disabled:hover:bg-[#0d131d]/90 disabled:hover:text-[#e2e8f0]"
           >
             ‹
           </button>
@@ -1114,7 +1137,10 @@ export default function FocusedArticle({
             title="다음 기사"
             disabled={!nextItem || isPaging}
             onClick={() => pageTrackTo("next")}
-            className="absolute right-3 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[24px] font-bold leading-none text-[#e2e8f0] backdrop-blur-sm transition-all duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/15 disabled:hover:bg-black/45 max-[860px]:hidden"
+            style={{
+              left: "calc(50% + min(380px, 50vw - 16px) + 10px)",
+            }}
+            className="pointer-events-auto absolute top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-[#0d131d]/90 text-[24px] font-bold leading-none text-[#e2e8f0] shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-sm transition-all duration-150 hover:border-white/35 hover:bg-[#172131] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/20 disabled:hover:bg-[#0d131d]/90 disabled:hover:text-[#e2e8f0]"
           >
             ›
           </button>
