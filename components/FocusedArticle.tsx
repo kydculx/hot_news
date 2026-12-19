@@ -10,10 +10,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { articleLinkItems, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import {
+  buildShareImageFilename,
   captureArticleImage,
   shareArticleImageBlob,
 } from "@/lib/share-image";
 import type { Item } from "@/lib/types";
+
+import ShareImageDialog from "./ShareImageDialog";
 
 export interface FocusOrigin {
   left: number;
@@ -98,6 +101,11 @@ function ArticleSlide({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
+  const [sharePreview, setSharePreview] = useState<{
+    blob: Blob;
+    filename: string;
+    title: string;
+  } | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
@@ -114,6 +122,7 @@ function ArticleSlide({
 
   useEffect(() => {
     setShareNotice("");
+    setSharePreview(null);
     if (shareNoticeTimerRef.current !== null) {
       window.clearTimeout(shareNoticeTimerRef.current);
       shareNoticeTimerRef.current = null;
@@ -151,7 +160,13 @@ function ArticleSlide({
       setSharing(true);
       try {
         const outcome = await shareArticleImageBlob(prepared.blob, shareTitle);
-        if (outcome === "saved") showShareNotice("이미지로 저장했어요");
+        if (outcome === "preview") {
+          setSharePreview({
+            blob: prepared.blob,
+            filename: buildShareImageFilename(shareTitle),
+            title: shareTitle,
+          });
+        }
       } catch (error) {
         console.warn("article image share failed:", error);
         showShareNotice("이미지를 공유하지 못했어요");
@@ -177,7 +192,13 @@ function ArticleSlide({
         pendingShareRef.current = null;
       }
       const outcome = await shareArticleImageBlob(blob, shareTitle);
-      if (outcome === "saved") showShareNotice("이미지로 저장했어요");
+      if (outcome === "preview") {
+        setSharePreview({
+          blob,
+          filename: buildShareImageFilename(shareTitle),
+          title: shareTitle,
+        });
+      }
     } catch (error) {
       console.warn("article image share failed:", error);
       showShareNotice("이미지를 만들지 못했어요");
@@ -522,6 +543,15 @@ function ArticleSlide({
           ))}
         </div>
       </div>
+
+      {sharePreview ? (
+        <ShareImageDialog
+          blob={sharePreview.blob}
+          filename={sharePreview.filename}
+          title={sharePreview.title}
+          onClose={() => setSharePreview(null)}
+        />
+      ) : null}
     </div>
   );
 }

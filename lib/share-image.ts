@@ -1,6 +1,6 @@
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
-export type ShareImageOutcome = "shared" | "saved" | "cancelled";
+export type ShareImageOutcome = "shared" | "cancelled" | "preview";
 
 const MAX_IMAGE_BYTES = 8_000_000;
 const MAX_CANVAS_AREA = 6_000_000;
@@ -232,18 +232,32 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
+export function buildShareImageFilename(title: string): string {
+  return `${SITE_NAME}_${sanitizeFilenamePart(title)}.png`;
+}
+
+export function saveShareImage(blob: Blob, filename: string): void {
+  downloadBlob(blob, filename);
+}
+
 export async function shareArticleImageBlob(
   blob: Blob,
   title: string
 ): Promise<ShareImageOutcome> {
-  const filename = `${SITE_NAME}_${sanitizeFilenamePart(title)}.png`;
+  const filename = buildShareImageFilename(title);
   const file = new File([blob], filename, { type: "image/png" });
 
-  if (
-    typeof navigator.share === "function" &&
-    typeof navigator.canShare === "function" &&
-    navigator.canShare({ files: [file] })
-  ) {
+  let canUseNativeShare = false;
+  try {
+    canUseNativeShare =
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [file] });
+  } catch {
+    canUseNativeShare = false;
+  }
+
+  if (canUseNativeShare) {
     try {
       // 이미지 파일만 전달한다. 링크나 부가 텍스트는 함께 보내지 않는다.
       await navigator.share({ files: [file] });
@@ -253,6 +267,6 @@ export async function shareArticleImageBlob(
     }
   }
 
-  downloadBlob(blob, filename);
-  return "saved";
+  // PC 등 파일 공유 API가 없는 환경에서는 이미지 공유 창을 띄운다.
+  return "preview";
 }
