@@ -474,6 +474,57 @@ body.folding .tile.touch-hover .tile-photo img {
   border-top: 1px solid #1e2938;
 }
 
+.article-content table {
+  width: 100%;
+  margin: 0.9em 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  overflow: hidden;
+  background: #0f1520;
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.article-content caption {
+  margin-bottom: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.article-content th,
+.article-content td {
+  padding: 8px 10px;
+  border: 1px solid #263244;
+  text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.article-content th {
+  background: #172131;
+  color: #f1f5f9;
+  font-weight: 800;
+}
+
+.article-content tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+@media (max-width: 640px) {
+  .article-content table {
+    font-size: 13px;
+  }
+
+  .article-content th,
+  .article-content td {
+    padding: 7px 8px;
+  }
+}
+
 /* ---------- update fold animation ---------- */
 .page-turn {
   position: absolute;

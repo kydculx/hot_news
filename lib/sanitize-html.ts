@@ -30,6 +30,14 @@ const ALLOWED_TAGS = new Set([
   "figcaption",
   "code",
   "pre",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "th",
+  "td",
+  "caption",
 ]);
 
 const DROP_CONTENT_TAGS = new Set([

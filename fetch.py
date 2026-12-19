@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 14
+SUMMARY_CACHE_VERSION = 15
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1579,9 +1579,15 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 같은 종류의 강조가 붙어 이어지는 말은 따로 나누지 말고 자연스러운 한 구로 묶어라.\n"
         "- 날짜·시간·숫자는 정말 핵심적인 것만 굵게 강조하고, 지나가는 모든 숫자를 다 강조하지 마라. "
         "사건 시각처럼 꼭 필요한 숫자는 '17일 오후 2시12분'처럼 한 덩어리로 감싸라.\n"
+        "- 숫자 비교, 순위, 일정, 지역 목록, 원인과 결과, 찬반 의견처럼 표로 정리하면 훨씬 이해하기 쉬운 "
+        "내용은 글 중간에 <table>...</table> 표를 만들어 넣어라. 표가 자연스럽지 않은 기사는 억지로 넣지 마라.\n"
+        "- 표는 <table><thead><tr><th>항목</th>...</tr></thead><tbody><tr><td>내용</td>...</tr></tbody></table> "
+        "형식으로 쓰고, 행은 2~5개 정도로 짧게, 셀에는 핵심만 쉬운 말로 써라. 표 앞뒤에는 표를 설명하는 "
+        "짧은 문단을 넣어라.\n"
+        "- 표 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
-        "- 본문 HTML은 <p> 태그와 위 두 종류의 <span> 태그만 사용해라. <br>, <strong>, <b>, <em>, "
-        "<div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
+        "- 본문 HTML은 <p>, 위 두 종류의 <span>, 그리고 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td> "
+        "태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
         "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
         "않는 한국어 제목으로 새로 써라. 30자 이내, 따옴표나 이모지 없이 한 줄로 써라.\n"
         "- 제목이나 본문에 기사에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
@@ -1839,6 +1845,37 @@ def _expand_spans_to_words_and_merge(paragraph: str) -> str:
     return merged
 
 
+_EASY_TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption"}
+_EASY_TABLE_TAG_RE = re.compile(r"^<\s*(/?)\s*([a-zA-Z0-9]+)")
+
+
+def _normalize_easy_table(raw: str) -> str:
+    """표 HTML에서 허용된 표 태그만 남기고 속성/강조 태그를 제거한다."""
+    tokens = re.split(r"(<[^>]+>)", str(raw or ""))
+    out: list[str] = []
+    for token in tokens:
+        if not token:
+            continue
+        if not token.startswith("<"):
+            out.append(re.sub(r"\s+", " ", token))
+            continue
+        lower = token.strip().lower()
+        if lower.startswith("<br"):
+            out.append(" ")
+            continue
+        match = _EASY_TABLE_TAG_RE.match(lower)
+        if not match:
+            continue
+        closing, tag = bool(match.group(1)), match.group(2)
+        if tag in _EASY_TABLE_TAGS:
+            out.append(f"</{tag}>" if closing else f"<{tag}>")
+    html = "".join(out)
+    html = re.sub(r">\s+<", "><", html)
+    if not re.search(r"<tr\b", html, re.I) or not re.search(r"<t[dh]\b", html, re.I):
+        return ""
+    return html
+
+
 def _normalize_article_markup(value: str) -> str:
     """모델 출력 HTML에서 <p>, 하이라이트 <span>, 굵게 강조 <span>만 남긴다."""
     tokens = re.split(r"(<[^>]+>)", str(value or ""))
@@ -1857,6 +1894,11 @@ def _normalize_article_markup(value: str) -> str:
             out.append("<p>")
         elif lower.startswith("<br"):
             out.append("\n")
+        elif re.match(r"<\s*/?\s*(?:table|thead|tbody|tfoot|tr|th|td|caption)(?:\s|>|/)", lower):
+            table_match = _EASY_TABLE_TAG_RE.match(lower)
+            if table_match:
+                closing, tag = bool(table_match.group(1)), table_match.group(2)
+                out.append(f"</{tag}>" if closing else f"<{tag}>")
         elif (
             lower.startswith("</span")
             or lower.startswith("</mark")
@@ -1967,20 +2009,29 @@ def _split_block_to_short_paragraphs(block: str) -> list[str]:
 
 
 def _format_summary_paragraphs(summary: str) -> str:
-    """쉬운 기사 본문을 짧은 <p> 문단 HTML로 정리한다."""
+    """쉬운 기사 본문을 짧은 <p> 문단과 <table> 표 HTML로 정리한다."""
     value = _normalize_article_markup(summary)
     if not value.strip():
         return ""
-    value = re.sub(r"\s*</p>\s*<p>\s*", "\n\n", value, flags=re.I)
-    value = value.replace("<p>", "\n\n").replace("</p>", "\n\n")
-    raw_blocks = [block for block in re.split(r"\n+", value) if block.strip()]
-    paragraphs: list[str] = []
-    for block in raw_blocks:
-        paragraphs.extend(_split_block_to_short_paragraphs(block))
-    if not paragraphs:
+    table_re = re.compile(r"(<table>.*?</table>)", re.I | re.S)
+    parts: list[str] = []
+    for part in table_re.split(value):
+        if not part.strip():
+            continue
+        if part.lstrip().lower().startswith("<table"):
+            table_html = _normalize_easy_table(part)
+            if table_html:
+                parts.append(table_html)
+            continue
+        text = re.sub(r"\s*</p>\s*<p>\s*", "\n\n", part, flags=re.I)
+        text = text.replace("<p>", "\n\n").replace("</p>", "\n\n")
+        raw_blocks = [block for block in re.split(r"\n+", text) if block.strip()]
+        for block in raw_blocks:
+            for paragraph in _split_block_to_short_paragraphs(block):
+                parts.append(f"<p>{paragraph}</p>")
+    if not parts:
         return ""
-    return "\n".join(f"<p>{paragraph}</p>" for paragraph in paragraphs)
-
+    return "\n".join(parts)
 
 def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
     """첫 문단에 '이 기사는 ...에 대한 내용이에요.' 소개 문장을 보장한다."""
@@ -2180,40 +2231,70 @@ def _clean_inline_spans(
 
 
 def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
-    """핵심 문구 하이라이트와 중요 단어 굵은 강조를 각각 유지·정리한다."""
+    """핵심 문구 하이라이트와 중요 단어 굵은 강조를 각각 유지·정리한다. 표는 그대로 보존한다."""
     value = str(summary or "")
     if not value:
         return value
-    paragraphs = re.findall(r"<p>(.*?)</p>", value, re.S | re.I)
-    if not paragraphs:
-        paragraphs = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
+    token_re = re.compile(r"(<table>.*?</table>|<p>.*?</p>)", re.I | re.S)
+    blocks: list[tuple[str, str]] = []
+    pos = 0
+    for match in token_re.finditer(value):
+        if match.start() > pos:
+            stray = value[pos : match.start()]
+            if stray.strip():
+                blocks.append(("p", stray.strip()))
+        token = match.group(1)
+        if token.lstrip().lower().startswith("<table"):
+            table_html = _normalize_easy_table(token)
+            if table_html:
+                blocks.append(("table", table_html))
+        else:
+            inner_match = re.match(r"<p>(.*?)</p>", token, re.S | re.I)
+            if inner_match:
+                blocks.append(("p", inner_match.group(1)))
+        pos = match.end()
+    if pos < len(value):
+        stray = value[pos:]
+        if stray.strip():
+            blocks.append(("p", stray.strip()))
+    if not blocks:
+        blocks = [
+            ("p", paragraph.strip())
+            for paragraph in re.split(r"\n+", value)
+            if paragraph.strip()
+        ]
+
     seen_highlights: set[str] = set()
     seen_bold: set[str] = set()
-    result: list[str] = []
+    result: list[tuple[str, str]] = []
     intro_indices: set[int] = set()
     highlight_total = 0
     bold_total = 0
-    for idx, paragraph in enumerate(paragraphs):
-        plain_paragraph = re.sub(r"<[^>]+>", "", paragraph).strip()
+    for idx, (kind, content) in enumerate(blocks):
+        if kind == "table":
+            result.append(("table", content))
+            continue
+        plain_paragraph = re.sub(r"<[^>]+>", "", content).strip()
         if idx == 0 and re.match(r"^(?:이|이번)\s*기사는", plain_paragraph):
             intro_indices.add(idx)
-            plain = re.sub(r"<[^>]+>", "", paragraph).strip()
-            result.append(f"<p>{plain}</p>")
+            result.append(("p", plain_paragraph))
             continue
-        paragraph = _expand_spans_to_words_and_merge(paragraph)
+        content = _expand_spans_to_words_and_merge(content)
         cleaned, hl_kept, bold_kept = _clean_inline_spans(
-            paragraph, seen_highlights, seen_bold
+            content, seen_highlights, seen_bold
         )
         highlight_total += hl_kept
         bold_total += bold_kept
-        result.append(f"<p>{cleaned}</p>")
+        result.append(("p", cleaned))
+
+    terms = _highlight_terms(keyword, title)
 
     def body_terms() -> list[str]:
         counts: dict[str, int] = {}
-        for idx, wrapped in enumerate(result):
-            if idx in intro_indices:
+        for idx, (kind, inner) in enumerate(result):
+            if kind != "p" or idx in intro_indices:
                 continue
-            plain = clean(re.sub(r"<[^>]+>", " ", wrapped))
+            plain = clean(re.sub(r"<[^>]+>", " ", inner))
             for raw_token in re.findall(r"[가-힣A-Za-z]{2,}", plain):
                 token = _strip_korean_particle(raw_token)
                 low = token.lower()
@@ -2234,41 +2315,34 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
         )
         return ordered[:8]
 
-    def add_fallback(span_open: str, terms: list[str]) -> int:
+    def add_fallback(span_open: str, fallback_terms: list[str]) -> int:
         nonlocal result
         used_terms: set[str] = set()
-        fallback: list[str] = []
+        next_result: list[tuple[str, str]] = []
         added_total = 0
-        for idx, wrapped in enumerate(result):
-            inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
-            inner = inner_match.group(1) if inner_match else wrapped
+        for idx, (kind, inner) in enumerate(result):
+            if kind != "p":
+                next_result.append((kind, inner))
+                continue
             if idx in intro_indices:
-                fallback.append(f"<p>{inner}</p>")
+                next_result.append((kind, inner))
                 continue
             updated, added = _add_inline_span_to_paragraph(
-                inner,
-                terms,
-                used_terms,
-                span_open,
-                max_marks=1,
+                inner, fallback_terms, used_terms, span_open, max_marks=1
             )
             added_total += added
-            fallback.append(f"<p>{updated}</p>")
-        result = fallback
+            next_result.append(("p", updated))
+        result = next_result
         return added_total
-
-    terms = _highlight_terms(keyword, title)
 
     def add_sentence_highlight() -> int:
         nonlocal result
         term_keys = [term.lower() for term in terms if len(term) >= 2]
         candidates: list[tuple[int, int, int, str, str]] = []
         plain_candidates: list[tuple[int, int, str, str]] = []
-        for idx, wrapped in enumerate(result):
-            if idx in intro_indices:
+        for idx, (kind, inner) in enumerate(result):
+            if kind != "p" or idx in intro_indices:
                 continue
-            inner_match = re.match(r"<p>(.*?)</p>$", wrapped, re.S)
-            inner = inner_match.group(1) if inner_match else wrapped
             has_span = "<span" in inner
             for sentence in re.split(r"(?<=[.!?])\s+", inner):
                 plain = clean(re.sub(r"<[^>]+>", " ", sentence))
@@ -2299,7 +2373,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
         updated_inner = inner.replace(sentence, replacement, 1)
         if updated_inner == inner:
             return 0
-        result[idx] = f"<p>{updated_inner}</p>"
+        result[idx] = ("p", updated_inner)
         return 1
 
     if highlight_total == 0:
@@ -2313,7 +2387,11 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             bold_total += add_fallback(_BOLD_SPAN_OPEN, bold_terms)
         if bold_total == 0:
             bold_total += add_fallback(_BOLD_SPAN_OPEN, body_terms())
-    return "\n".join(result)
+
+    return "\n".join(
+        inner if kind == "table" else f"<p>{inner}</p>"
+        for kind, inner in result
+    )
 
 def _apply_ai_summaries(
     targets: list[dict],
