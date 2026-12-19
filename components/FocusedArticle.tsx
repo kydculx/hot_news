@@ -244,6 +244,7 @@ export default function FocusedArticle({
   } | null>(null);
   const dragOffsetRef = useRef(0);
   const lastItemKeyRef = useRef(item.keyword);
+  const [isPaging, setIsPaging] = useState(false);
 
   const currentTitle = item.aiTitle?.trim() || item.title || item.keyword;
 
@@ -270,6 +271,7 @@ export default function FocusedArticle({
     gestureRef.current = null;
     dragOffsetRef.current = 0;
     pagingRef.current = false;
+    setIsPaging(false);
   }, [item.keyword]);
 
   const requestClose = () => {
@@ -583,8 +585,11 @@ export default function FocusedArticle({
 
   const pageTrackTo = (direction: "prev" | "next") => {
     const track = trackRef.current;
-    if (!track) return false;
+    if (!track || pagingRef.current || closingRef.current) return false;
+    if (direction === "prev" && !prevItem) return false;
+    if (direction === "next" && !nextItem) return false;
     pagingRef.current = true;
+    setIsPaging(true);
     track.style.transition =
       "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
     track.style.transform =
@@ -595,6 +600,7 @@ export default function FocusedArticle({
     navigationTimerRef.current = window.setTimeout(() => {
       navigationTimerRef.current = null;
       pagingRef.current = false;
+      setIsPaging(false);
       if (closingRef.current) return;
       const moved = onNavigate?.(direction) ?? false;
       if (!moved && trackRef.current) {
@@ -728,6 +734,28 @@ export default function FocusedArticle({
               )}
             </div>
           </div>
+
+          {/* 데스크톱 이전/다음 기사 버튼 */}
+          <button
+            type="button"
+            aria-label="이전 기사"
+            title="이전 기사"
+            disabled={!prevItem || isPaging}
+            onClick={() => pageTrackTo("prev")}
+            className="absolute left-3 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[24px] font-bold leading-none text-[#e2e8f0] backdrop-blur-sm transition-all duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/15 disabled:hover:bg-black/45 max-[860px]:hidden"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="다음 기사"
+            title="다음 기사"
+            disabled={!nextItem || isPaging}
+            onClick={() => pageTrackTo("next")}
+            className="absolute right-3 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[24px] font-bold leading-none text-[#e2e8f0] backdrop-blur-sm transition-all duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-25 disabled:hover:border-white/15 disabled:hover:bg-black/45 max-[860px]:hidden"
+          >
+            ›
+          </button>
         </div>
       </div>
     </>
