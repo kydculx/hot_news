@@ -158,11 +158,13 @@ export default function FocusedArticle({
         },
       ];
     }
+    const dragged = dragOffsetY > 0.5;
     const animation = card.animate(keyframes, {
-      duration: 520,
-      delay: 110,
+      duration: dragged ? 460 : 520,
+      delay: dragged ? 0 : 110,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-      fill: "forwards",
+      // 드래그로 닫을 때는 대기 없이 내려온 위치에서 바로 타일 자리로 이동한다.
+      fill: "both",
     });
     animation.finished
       .catch(() => undefined)
