@@ -842,21 +842,26 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
-/* 도식 흐름 애니메이션: 현재 상세 페이지만 순차 등장 후 화살표·점이 은은하게 흐른다 */
+/* 도식 흐름 애니메이션: 단계가 순차 등장한 뒤 빛이 흐름을 따라 이동하며 반복 */
 .article-content .diagram-step:nth-child(1) {
   --diagram-step-delay: 70ms;
+  --diagram-pulse-delay: 0ms;
 }
 .article-content .diagram-step:nth-child(2) {
   --diagram-step-delay: 190ms;
+  --diagram-pulse-delay: 320ms;
 }
 .article-content .diagram-step:nth-child(3) {
   --diagram-step-delay: 310ms;
+  --diagram-pulse-delay: 640ms;
 }
 .article-content .diagram-step:nth-child(4) {
   --diagram-step-delay: 430ms;
+  --diagram-pulse-delay: 960ms;
 }
 .article-content .diagram-step:nth-child(5) {
   --diagram-step-delay: 550ms;
+  --diagram-pulse-delay: 1280ms;
 }
 
 .detail-slide:not([aria-hidden="true"]) .news-diagram .diagram-step {
@@ -864,21 +869,64 @@ body.folding .tile.touch-hover .tile-photo img {
   animation-delay: var(--diagram-step-delay, 0ms);
 }
 
+.detail-slide:not([aria-hidden="true"]) .diagram-flow .diagram-step {
+  animation:
+    diagramStepIn 440ms cubic-bezier(0.22, 1, 0.36, 1)
+      var(--diagram-step-delay, 0ms) both,
+    diagramStepPulse 5000ms ease-in-out
+      calc(var(--diagram-pulse-delay, 0ms) + 650ms) infinite;
+}
+
+.detail-slide:not([aria-hidden="true"]) .diagram-timeline .diagram-step {
+  animation:
+    diagramStepIn 440ms cubic-bezier(0.22, 1, 0.36, 1)
+      var(--diagram-step-delay, 0ms) both,
+    timelineStepPulse 5000ms ease-in-out
+      calc(var(--diagram-pulse-delay, 0ms) + 650ms) infinite;
+}
+
 .detail-slide:not([aria-hidden="true"])
   .diagram-flow
   .diagram-step
   + .diagram-step::before {
-  animation:
-    diagramArrowIn 300ms ease both,
-    diagramArrowPulse 1500ms ease-in-out
-      calc(var(--diagram-step-delay, 0ms) + 420ms) infinite alternate;
+  opacity: 0.42;
+  animation: diagramArrowFlow 5000ms ease-in-out
+    calc(var(--diagram-pulse-delay, 0ms) + 380ms) infinite both;
+}
+
+.article-content .diagram-timeline .diagram-step::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: linear-gradient(
+    180deg,
+    rgba(125, 211, 252, 0.95),
+    rgba(125, 211, 252, 0.35)
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.article-content .diagram-timeline .diagram-step:last-child::after {
+  height: 14px;
 }
 
 .detail-slide:not([aria-hidden="true"])
   .diagram-timeline
   .diagram-step::before {
-  animation: timelineDotPulse 2200ms ease-in-out
-    calc(var(--diagram-step-delay, 0ms) + 300ms) infinite;
+  opacity: 0.9;
+  animation: timelineDotPulse 5000ms ease-in-out
+    calc(var(--diagram-pulse-delay, 0ms) + 650ms) infinite both;
+}
+
+.detail-slide:not([aria-hidden="true"])
+  .diagram-timeline
+  .diagram-step::after {
+  animation: timelineLineFlow 5000ms ease-in-out
+    calc(var(--diagram-pulse-delay, 0ms) + 650ms) infinite both;
 }
 
 @keyframes diagramStepIn {
@@ -892,41 +940,111 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
-@keyframes diagramArrowIn {
-  from {
-    opacity: 0;
+@keyframes diagramStepPulse {
+  0%,
+  100% {
+    background-color: #131c29;
+    border-color: #31435b;
+    box-shadow: none;
   }
-  to {
-    opacity: 1;
+  7%,
+  21% {
+    background-color: #1b3046;
+    border-color: #7dd3fc;
+    box-shadow:
+      0 0 16px rgba(125, 211, 252, 0.3),
+      inset 0 0 12px rgba(125, 211, 252, 0.1);
+  }
+  29% {
+    background-color: #131c29;
+    border-color: #31435b;
+    box-shadow: none;
   }
 }
 
-@keyframes diagramArrowPulse {
-  from {
-    opacity: 0.45;
+@keyframes timelineStepPulse {
+  0%,
+  100% {
+    background-color: transparent;
+    box-shadow: none;
   }
-  to {
+  7%,
+  21% {
+    background-color: rgba(125, 211, 252, 0.08);
+    box-shadow: inset 0 0 12px rgba(125, 211, 252, 0.08);
+  }
+  29% {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+
+@keyframes diagramArrowFlow {
+  0%,
+  100% {
+    opacity: 0.42;
+    color: #7dd3fc;
+    text-shadow: none;
+  }
+  8%,
+  21% {
     opacity: 1;
+    color: #e0f2fe;
+    text-shadow: 0 0 8px rgba(125, 211, 252, 0.85);
+  }
+  31% {
+    opacity: 0.42;
+    color: #7dd3fc;
+    text-shadow: none;
   }
 }
 
 @keyframes timelineDotPulse {
   0%,
   100% {
+    opacity: 0.9;
+    background-color: #38bdf8;
     box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
-    opacity: 0.85;
   }
-  50% {
-    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.16);
+  7%,
+  21% {
     opacity: 1;
+    background-color: #bae6fd;
+    box-shadow:
+      0 0 0 5px rgba(56, 189, 248, 0.16),
+      0 0 12px rgba(125, 211, 252, 0.85);
+  }
+  31% {
+    opacity: 0.9;
+    background-color: #38bdf8;
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+@keyframes timelineLineFlow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  7%,
+  21% {
+    opacity: 1;
+  }
+  31% {
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .detail-slide .news-diagram .diagram-step,
   .detail-slide .news-diagram .diagram-step + .diagram-step::before,
-  .detail-slide .diagram-timeline .diagram-step::before {
+  .detail-slide .diagram-timeline .diagram-step::before,
+  .detail-slide .diagram-timeline .diagram-step::after {
     animation: none !important;
+  }
+
+  .article-content .diagram-timeline .diagram-step::after {
+    display: none;
   }
 }
 
