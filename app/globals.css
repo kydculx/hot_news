@@ -386,32 +386,35 @@ body.folding .tile.touch-hover .tile-photo img {
     linear-gradient(#000 0 0);
   mask-composite: exclude;
   opacity: 0;
-  filter: drop-shadow(0 0 5px rgba(125, 211, 252, 0.4));
-  animation: tileEdgeGlow var(--edge-glow-duration, 2.4s)
-    cubic-bezier(0.37, 0, 0.63, 1) var(--edge-glow-delay, 0ms) forwards;
+  animation:
+    tileEdgeGlowSpin var(--edge-glow-duration, 2.4s) linear
+      var(--edge-glow-delay, 0ms) forwards,
+    tileEdgeGlowFade var(--edge-glow-duration, 2.4s) linear
+      var(--edge-glow-delay, 0ms) forwards;
   mix-blend-mode: screen;
   will-change: opacity;
 }
 
-@keyframes tileEdgeGlow {
-  0% {
+@keyframes tileEdgeGlowSpin {
+  from {
     --edge-glow-angle: 0deg;
+  }
+  to {
+    --edge-glow-angle: 360deg;
+  }
+}
+
+@keyframes tileEdgeGlowFade {
+  0% {
     opacity: 0;
   }
   10% {
-    --edge-glow-angle: 36deg;
     opacity: 0.95;
   }
-  50% {
-    --edge-glow-angle: 180deg;
+  85% {
     opacity: 0.95;
-  }
-  90% {
-    --edge-glow-angle: 324deg;
-    opacity: 0.9;
   }
   100% {
-    --edge-glow-angle: 360deg;
     opacity: 0;
   }
 }
