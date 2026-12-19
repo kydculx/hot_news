@@ -525,6 +525,98 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
+.article-content .news-diagram {
+  margin: 0.95em 0;
+  padding: 12px;
+  background: #0f1520;
+  border: 1px solid #263244;
+}
+
+.article-content .diagram-title {
+  margin: 0 0 10px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+  text-align: left;
+  word-break: keep-all;
+}
+
+.article-content .diagram-steps {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+}
+
+.article-content .diagram-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 10px;
+  background: #131c29;
+  border: 1px solid #31435b;
+}
+
+.article-content .diagram-step-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.article-content .diagram-step-text {
+  display: block;
+  color: #dbe7f5;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.article-content .diagram-flow .diagram-step + .diagram-step::before {
+  content: "→";
+  position: absolute;
+  left: -15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #7dd3fc;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.article-content .diagram-compare .diagram-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.article-content .diagram-compare .diagram-step + .diagram-step {
+  border-color: #475569;
+}
+
+@media (max-width: 640px) {
+  .article-content .diagram-flow .diagram-steps {
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .article-content .diagram-flow .diagram-step + .diagram-step::before {
+    content: "↓";
+    left: 50%;
+    top: -16px;
+    transform: translateX(-50%);
+  }
+
+  .article-content .diagram-compare .diagram-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- update fold animation ---------- */
 .page-turn {
   position: absolute;

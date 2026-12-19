@@ -45,7 +45,7 @@ CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
 SUMMARY_CACHE_FILE = BASE_DIR / "summary_cache.json"
-SUMMARY_CACHE_VERSION = 15
+SUMMARY_CACHE_VERSION = 16
 SUMMARY_MAX_CHARS = 12000
 SUMMARY_BUDGET_SECONDS = 220
 SUMMARY_MAX_WORKERS = 3
@@ -1585,9 +1585,24 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "형식으로 쓰고, 행은 2~5개 정도로 짧게, 셀에는 핵심만 쉬운 말로 써라. 표 앞뒤에는 표를 설명하는 "
         "짧은 문단을 넣어라.\n"
         "- 표 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
+        "- 절차, 원인→과정→결과, 시간 순서, 찬반·주장과 실제 비교처럼 간단한 도식으로 보여주면 이해가 "
+        "쉬운 내용은 글 중간에 아래 형식의 도식 블록을 넣어라. 실제 그림 대신 글상자와 화살표로 표현한다. "
+        "도식이 억지스러운 기사에는 넣지 마라.\n"
+        "  <diagram type=\"flow\" title=\"도식 제목\">\n"
+        "  <step label=\"원인\">짧은 내용</step>\n"
+        "  <step label=\"과정\">짧은 내용</step>\n"
+        "  <step label=\"결과\">짧은 내용</step>\n"
+        "  </diagram>\n"
+        "- 원인→과정→결과, 사건 전개, 절차, 시간 순서처럼 흐름이 있는 내용은 표보다 flow 도식을 "
+        "우선 사용해라. 항목별 정리나 양쪽 비교는 표 또는 compare 도식을 상황에 맞게 골라라.\n"
+        "- 도식 type은 flow(순서·원인→결과) 또는 compare(양쪽 비교)만 사용해라. compare는 step 2개를 써라. "
+        "step은 2~5개, 각 step 내용은 한 문장 이하로 짧게 쓰고 label은 짧게 적어라. 도식 앞뒤에는 도식을 "
+        "설명하는 짧은 문단을 넣어라.\n"
+        "- 도식 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
-        "- 본문 HTML은 <p>, 위 두 종류의 <span>, 그리고 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td> "
-        "태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
+        "- 본문 HTML은 <p>, 위 두 종류의 <span>, 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td>, "
+        "그리고 도식 블록을 위한 <diagram>, <step> 태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, "
+        "<li> 등 다른 태그는 쓰지 마라.\n"
         "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
         "않는 한국어 제목으로 새로 써라. 30자 이내, 따옴표나 이모지 없이 한 줄로 써라.\n"
         "- 제목이나 본문에 기사에 없는 사실을 왜곡하거나 만들어내지 마라.\n"
@@ -1849,6 +1864,66 @@ _EASY_TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "th", "td", "capti
 _EASY_TABLE_TAG_RE = re.compile(r"^<\s*(/?)\s*([a-zA-Z0-9]+)")
 
 
+def _diagram_attr(name: str, text: str) -> str:
+    match = re.search(
+        rf"{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))",
+        str(text or ""),
+        re.I,
+    )
+    if not match:
+        return ""
+    value = match.group(1) or match.group(2) or match.group(3) or ""
+    return H.unescape(value).strip()
+
+
+def _build_diagram_html(attrs: str, inner: str) -> str:
+    """모델이 쓴 <diagram>/<step> 블록을 안전한 도식 HTML로 변환한다."""
+    diagram_type = _diagram_attr("type", attrs).lower()
+    if diagram_type not in ("flow", "compare"):
+        diagram_type = "flow"
+    title = clean(_diagram_attr("title", attrs))[:80]
+    steps: list[tuple[str, str]] = []
+    for step_match in re.finditer(
+        r"<step\b([^>]*)>(.*?)</step>", str(inner or ""), re.I | re.S
+    ):
+        label = clean(_diagram_attr("label", step_match.group(1)))[:36]
+        text = clean(re.sub(r"<[^>]+>", " ", step_match.group(2)))[:140]
+        if not text:
+            continue
+        steps.append((label, text))
+        if len(steps) >= 5:
+            break
+    if len(steps) < 2:
+        return ""
+    if diagram_type == "compare" and len(steps) > 2:
+        steps = steps[:2]
+    title_html = (
+        f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
+        if title
+        else ""
+    )
+    step_parts: list[str] = []
+    for label, text in steps:
+        label_html = (
+            f'<span class="diagram-step-label">{H.escape(label)}</span>'
+            if label
+            else ""
+        )
+        step_parts.append(
+            '<div class="diagram-step">'
+            + label_html
+            + f'<span class="diagram-step-text">{H.escape(text)}</span>'
+            + "</div>"
+        )
+    return (
+        f'<figure class="news-diagram diagram-{diagram_type}">'
+        + title_html
+        + '<div class="diagram-steps">'
+        + "".join(step_parts)
+        + "</div></figure>"
+    )
+
+
 def _normalize_easy_table(raw: str) -> str:
     """표 HTML에서 허용된 표 태그만 남기고 속성/강조 태그를 제거한다."""
     tokens = re.split(r"(<[^>]+>)", str(raw or ""))
@@ -2008,11 +2083,11 @@ def _split_block_to_short_paragraphs(block: str) -> list[str]:
     return [group for group in groups if _plain_text_len(group) > 0]
 
 
-def _format_summary_paragraphs(summary: str) -> str:
-    """쉬운 기사 본문을 짧은 <p> 문단과 <table> 표 HTML로 정리한다."""
-    value = _normalize_article_markup(summary)
+def _format_text_blocks(raw: str) -> list[str]:
+    """표/도식이 아닌 일반 본문 조각을 문단과 표 HTML로 정리한다."""
+    value = _normalize_article_markup(raw)
     if not value.strip():
-        return ""
+        return []
     table_re = re.compile(r"(<table>.*?</table>)", re.I | re.S)
     parts: list[str] = []
     for part in table_re.split(value):
@@ -2029,8 +2104,39 @@ def _format_summary_paragraphs(summary: str) -> str:
         for block in raw_blocks:
             for paragraph in _split_block_to_short_paragraphs(block):
                 parts.append(f"<p>{paragraph}</p>")
-    if not parts:
+    return parts
+
+
+def _format_summary_paragraphs(summary: str) -> str:
+    """쉬운 기사 본문을 짧은 <p> 문단, <table> 표, 도식 HTML로 정리한다."""
+    raw = str(summary or "")
+    if not raw.strip():
         return ""
+    diagram_re = re.compile(r"(<diagram\b[^>]*>.*?</diagram>)", re.I | re.S)
+    pieces: list[tuple[str, str]] = []
+    pos = 0
+    for match in diagram_re.finditer(raw):
+        if match.start() > pos:
+            pieces.append(("text", raw[pos : match.start()]))
+        pieces.append(("diagram", match.group(1)))
+        pos = match.end()
+    if pos < len(raw):
+        pieces.append(("text", raw[pos:]))
+    if not pieces:
+        pieces.append(("text", raw))
+
+    parts: list[str] = []
+    for kind, content in pieces:
+        if kind == "diagram":
+            dm = re.match(
+                r"<diagram\b([^>]*)>(.*?)</diagram>", content, re.I | re.S
+            )
+            if dm:
+                figure_html = _build_diagram_html(dm.group(1), dm.group(2))
+                if figure_html:
+                    parts.append(figure_html)
+            continue
+        parts.extend(_format_text_blocks(content))
     return "\n".join(parts)
 
 def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
@@ -2235,7 +2341,10 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
     value = str(summary or "")
     if not value:
         return value
-    token_re = re.compile(r"(<table>.*?</table>|<p>.*?</p>)", re.I | re.S)
+    token_re = re.compile(
+        r"(<table>.*?</table>|<figure class=\"news-diagram[^>]*>.*?</figure>|<p>.*?</p>)",
+        re.I | re.S,
+    )
     blocks: list[tuple[str, str]] = []
     pos = 0
     for match in token_re.finditer(value):
@@ -2248,6 +2357,8 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             table_html = _normalize_easy_table(token)
             if table_html:
                 blocks.append(("table", table_html))
+        elif token.lstrip().lower().startswith("<figure"):
+            blocks.append(("figure", token.strip()))
         else:
             inner_match = re.match(r"<p>(.*?)</p>", token, re.S | re.I)
             if inner_match:
@@ -2271,8 +2382,8 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
     highlight_total = 0
     bold_total = 0
     for idx, (kind, content) in enumerate(blocks):
-        if kind == "table":
-            result.append(("table", content))
+        if kind != "p":
+            result.append((kind, content))
             continue
         plain_paragraph = re.sub(r"<[^>]+>", "", content).strip()
         if idx == 0 and re.match(r"^(?:이|이번)\s*기사는", plain_paragraph):
@@ -2389,7 +2500,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
             bold_total += add_fallback(_BOLD_SPAN_OPEN, body_terms())
 
     return "\n".join(
-        inner if kind == "table" else f"<p>{inner}</p>"
+        inner if kind != "p" else f"<p>{inner}</p>"
         for kind, inner in result
     )
 

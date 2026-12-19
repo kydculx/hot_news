@@ -96,6 +96,17 @@ const ALLOWED_STYLE_PROPERTIES = new Set([
   "border-bottom-left-radius",
 ]);
 
+const SAFE_DIAGRAM_CLASSES = new Set([
+  "news-diagram",
+  "diagram-flow",
+  "diagram-compare",
+  "diagram-title",
+  "diagram-steps",
+  "diagram-step",
+  "diagram-step-label",
+  "diagram-step-text",
+]);
+
 const UNSAFE_CSS_VALUE_RE =
   /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding|var\s*\(|image-set\s*\(|element\s*\(|paint\s*\(|cross-fade\s*\()/i;
 
@@ -264,6 +275,10 @@ export function sanitizeArticleHtml(raw: string): string {
       const src = tag === "img" ? element.getAttribute("src") : null;
       const alt = tag === "img" ? element.getAttribute("alt") ?? "" : "";
       const title = element.getAttribute("title");
+      const rawClass = element.getAttribute("class") ?? "";
+      const safeClasses = rawClass
+        .split(/\s+/)
+        .filter((className) => SAFE_DIAGRAM_CLASSES.has(className));
       const safeStyles = sanitizeInlineStyle(
         doc,
         element.getAttribute("style") ?? ""
@@ -276,6 +291,15 @@ export function sanitizeArticleHtml(raw: string): string {
       }
       if (title && title.trim()) {
         element.setAttribute("title", title.trim());
+      }
+      if (
+        safeClasses.length &&
+        (tag === "figure" ||
+          tag === "figcaption" ||
+          tag === "div" ||
+          tag === "span")
+      ) {
+        element.setAttribute("class", Array.from(new Set(safeClasses)).join(" "));
       }
       for (const [property, value] of safeStyles) {
         element.style.setProperty(property, value);
