@@ -318,7 +318,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 count > 1
                   ? index * 220 + Math.round(Math.random() * 160)
                   : 0,
-              duration: Math.round(2200 + Math.random() * 1000),
+              duration: Math.round(1100 + Math.random() * 500),
             };
             specs.set(key, spec);
             maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);

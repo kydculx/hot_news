@@ -387,9 +387,9 @@ body.folding .tile.touch-hover .tile-photo img {
   mask-composite: exclude;
   opacity: 0;
   animation:
-    tileEdgeGlowSpin var(--edge-glow-duration, 2.4s) linear
+    tileEdgeGlowSpin var(--edge-glow-duration, 1.2s) linear
       var(--edge-glow-delay, 0ms) forwards,
-    tileEdgeGlowFade var(--edge-glow-duration, 2.4s) linear
+    tileEdgeGlowFade var(--edge-glow-duration, 1.2s) linear
       var(--edge-glow-delay, 0ms) forwards;
   mix-blend-mode: screen;
   will-change: opacity;
