@@ -43,6 +43,7 @@ export default function FocusedArticle({
     lastTime: number;
     active: boolean;
   } | null>(null);
+  const dragOffsetRef = useRef(0);
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const aiTitle = item.aiTitle?.trim() || "";
@@ -65,7 +66,9 @@ export default function FocusedArticle({
   const requestClose = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    const dragOffsetY = dragOffsetRef.current;
     dragRef.current = null;
+    dragOffsetRef.current = 0;
     const card = cardRef.current;
     if (card) {
       card.style.transition = "";
@@ -130,7 +133,7 @@ export default function FocusedArticle({
       const sy = Math.max(0.04, origin.height / Math.max(1, target.height));
       keyframes = [
         {
-          transform: "translate(0px, 0px) scale(1, 1)",
+          transform: `translate(0px, ${dragOffsetY}px) scale(1, 1)`,
           borderRadius: "16px",
           opacity: 1,
           offset: 0,
@@ -145,8 +148,14 @@ export default function FocusedArticle({
       ];
     } else {
       keyframes = [
-        { transform: "scale(1)", opacity: 1 },
-        { transform: "scale(0.9)", opacity: 0 },
+        {
+          transform: `translate(0px, ${dragOffsetY}px) scale(1)`,
+          opacity: 1,
+        },
+        {
+          transform: `translate(0px, ${Math.round(dragOffsetY * 0.35)}px) scale(0.9)`,
+          opacity: 0,
+        },
       ];
     }
     const animation = card.animate(keyframes, {
@@ -274,6 +283,7 @@ export default function FocusedArticle({
     if (closingRef.current) return;
     const target = event.target as Element | null;
     if (target?.closest("button, a")) return;
+    dragOffsetRef.current = 0;
     const now = performance.now();
     dragRef.current = {
       pointerId: event.pointerId,
@@ -311,9 +321,11 @@ export default function FocusedArticle({
     }
     if (drag.active) {
       event.preventDefault();
+      const offsetY = Math.max(0, dy);
+      dragOffsetRef.current = offsetY;
       const card = cardRef.current;
       if (card) {
-        card.style.translate = `0px ${Math.max(0, dy)}px`;
+        card.style.translate = `0px ${offsetY}px`;
       }
     }
   };
@@ -343,18 +355,20 @@ export default function FocusedArticle({
       return;
     }
     if (shouldClose) {
-      card.style.transition = "";
-      card.style.translate = "";
+      // requestClose가 현재 내려온 위치(dragOffsetRef)를 시작점으로 사용한다.
       requestClose();
       return;
     }
-    card.style.transition = "translate 180ms cubic-bezier(0.22, 1, 0.36, 1)";
-    card.style.translate = "";
+    dragOffsetRef.current = 0;
+    card.style.transition =
+      "translate 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+    card.style.translate = "0px 0px";
     window.setTimeout(() => {
       if (cardRef.current === card && !closingRef.current) {
         card.style.transition = "";
+        card.style.translate = "";
       }
-    }, 200);
+    }, 240);
   };
 
   return (
