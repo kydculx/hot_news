@@ -162,7 +162,10 @@ body {
 .tile-photo::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -30px;
+  right: 0;
+  bottom: -30px;
+  left: 0;
   z-index: 2;
   pointer-events: none;
   background: linear-gradient(
@@ -299,7 +302,10 @@ body.folding .tile.touch-hover .tile-photo img {
 .tile.tile-shimmer::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -20px;
+  right: 0;
+  bottom: -20px;
+  left: 0;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(
@@ -1000,7 +1006,10 @@ body.folding .tile.touch-hover .tile-photo img {
 .loading-tile::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -30px;
+  right: 0;
+  bottom: -30px;
+  left: 0;
   pointer-events: none;
   background: linear-gradient(
     90deg,
