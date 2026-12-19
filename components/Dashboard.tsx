@@ -83,6 +83,7 @@ interface ShimmerSpec {
 interface EdgeGlowSpec {
   delay: number;
   duration: number;
+  startAngle: number;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -325,6 +326,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   ? index * 220 + Math.round(Math.random() * 160)
                   : 0,
               duration: Math.round(1100 + Math.random() * 500),
+              startAngle: Math.round(Math.random() * 360),
             };
             specs.set(key, spec);
             maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
@@ -906,6 +908,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     ? {
                         "--edge-glow-delay": `${edgeGlow.delay}ms`,
                         "--edge-glow-duration": `${edgeGlow.duration}ms`,
+                        "--edge-glow-start": `${edgeGlow.startAngle}deg`,
+                        "--edge-glow-end": `${edgeGlow.startAngle + 540}deg`,
                       }
                     : null),
                   ...(locked ? { transition: "none" } : null),
