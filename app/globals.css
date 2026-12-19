@@ -369,7 +369,7 @@ body.folding .tile.touch-hover .tile-photo img {
   padding: 2px;
   pointer-events: none;
   background: conic-gradient(
-    from var(--edge-glow-angle, 0deg),
+    from calc(var(--edge-glow-angle, 0deg) + var(--edge-glow-start, 0deg)),
     rgba(125, 211, 252, 0) 0deg 280deg,
     rgba(125, 211, 252, 0.2) 310deg,
     rgba(186, 230, 253, 0.7) 334deg,
@@ -397,10 +397,10 @@ body.folding .tile.touch-hover .tile-photo img {
 
 @keyframes tileEdgeGlowSpin {
   from {
-    --edge-glow-angle: var(--edge-glow-start, 0deg);
+    --edge-glow-angle: 0deg;
   }
   to {
-    --edge-glow-angle: var(--edge-glow-end, 540deg);
+    --edge-glow-angle: 540deg;
   }
 }
 

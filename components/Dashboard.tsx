@@ -909,7 +909,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                         "--edge-glow-delay": `${edgeGlow.delay}ms`,
                         "--edge-glow-duration": `${edgeGlow.duration}ms`,
                         "--edge-glow-start": `${edgeGlow.startAngle}deg`,
-                        "--edge-glow-end": `${edgeGlow.startAngle + 540}deg`,
                       }
                     : null),
                   ...(locked ? { transition: "none" } : null),
