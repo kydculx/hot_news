@@ -40,7 +40,7 @@ OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
 CONTENT_MAX_CHARS = 8000
 CONTENT_CACHE_CHARS = 12000
-CONTENT_CACHE_VERSION = 5
+CONTENT_CACHE_VERSION = 6
 CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
@@ -61,9 +61,11 @@ DEFAULT_NEWS_LIMIT = 18
 DEFAULT_SEARCH_LIMIT = 18
 _RUNTIME_LIMITS: tuple[int, int] | None = None
 IMAGE_CACHE_FILE = BASE_DIR / "image_cache.json"
-IMAGE_CACHE_VERSION = 2
-IMAGE_BUDGET_SECONDS = 10
+IMAGE_CACHE_VERSION = 3
+IMAGE_BUDGET_SECONDS = 20
 IMAGE_NEGATIVE_TTL = 6 * 60 * 60
+IMAGE_TRANSIENT_ERROR_TTL = 5 * 60
+IMAGE_CACHE_TTL = 2 * 60 * 60
 IMAGE_MAX_BYTES = 8_000_000
 
 BLOCKED_DOMAINS = ("investing.com",)
@@ -572,9 +574,11 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
     if image and _looks_like_logo(image):
         image = ""
     if image:
+        fresh = now - float(entry.get("at") or 0) < IMAGE_CACHE_TTL
         if (
             entry.get("verified") is True
             and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+            and fresh
         ):
             entry.update(
                 {
@@ -587,39 +591,78 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
                 }
             )
             return entry
-        if _image_url_ok(image):
-            entry.update(
-                {
-                    "image": image,
-                    "origin": image,
-                    "at": now,
-                    "error": "",
-                    "verified": True,
-                    "version": IMAGE_CACHE_VERSION,
-                }
-            )
-            return entry
+        # 오래된 캐시나 이전 버전의 이미지는 페이지가 바뀌었을 수 있으므로 다시 확인한다.
         image = ""
         entry["image"] = ""
         entry.pop("origin", None)
-    if entry.get("error") and now - float(entry.get("at") or 0) < IMAGE_NEGATIVE_TTL:
-        return entry
+    if (
+        entry.get("error")
+        and not image
+        and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+    ):
+        error_text = str(entry.get("error") or "")
+        permanent_error = error_text in (
+            "no image meta",
+            "msn feed image only",
+            "blocked domain",
+            "decode failed",
+            "image too large",
+        )
+        error_ttl = (
+            IMAGE_NEGATIVE_TTL if permanent_error else IMAGE_TRANSIENT_ERROR_TTL
+        )
+        if now - float(entry.get("at") or 0) < error_ttl:
+            return entry
 
     if "msn.com" in article_url:
-        entry.update({"publisher": article_url, "image": "", "error": "msn feed image only", "at": now})
+        entry.update(
+            {
+                "publisher": article_url,
+                "image": "",
+                "error": "msn feed image only",
+                "at": now,
+                "version": IMAGE_CACHE_VERSION,
+            }
+        )
         return entry
     if _is_blocked_url(article_url):
-        entry.update({"publisher": article_url, "image": "", "error": "blocked domain", "blocked": True, "at": now})
+        entry.update(
+            {
+                "publisher": article_url,
+                "image": "",
+                "error": "blocked domain",
+                "blocked": True,
+                "at": now,
+                "version": IMAGE_CACHE_VERSION,
+            }
+        )
         return entry
 
     publisher = str(entry.get("publisher") or "")
     if not publisher:
         publisher = decode_google_news_url(article_url) if _google_news_token(article_url) else article_url
     if not publisher:
-        entry.update({"publisher": "", "image": "", "error": "decode failed", "at": now})
+        entry.update(
+            {
+                "publisher": "",
+                "image": "",
+                "error": "decode failed",
+                "at": now,
+                "version": IMAGE_CACHE_VERSION,
+            }
+        )
         return entry
     if _is_blocked_url(publisher):
-        entry.update({"publisher": publisher, "image": "", "error": "blocked domain", "blocked": True, "at": now})
+        entry.update(
+            {
+                "publisher": publisher,
+                "image": "",
+                "error": "blocked domain",
+                "blocked": True,
+                "at": now,
+                "version": IMAGE_CACHE_VERSION,
+            }
+        )
         return entry
 
     try:
@@ -628,6 +671,7 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
             timeout=8,
             referer="https://news.google.com/" if _google_news_token(article_url) else None,
         )
+        page_title = clean(_page_title(html))
         chosen = _pick_article_image(html, final_url)
         if chosen:
             entry.update(
@@ -635,6 +679,7 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
                     "image": chosen,
                     "origin": chosen,
                     "publisher": final_url,
+                    "pageTitle": page_title,
                     "at": now,
                     "error": "",
                     "verified": True,
@@ -642,15 +687,32 @@ def resolve_article_image(article_url: str, cached: dict | None = None) -> dict:
                 }
             )
         else:
-            entry.update({"publisher": final_url, "image": "", "error": "no image meta", "at": now})
+            entry.update(
+                {
+                    "publisher": final_url,
+                    "pageTitle": page_title,
+                    "image": "",
+                    "error": "no image meta",
+                    "at": now,
+                    "version": IMAGE_CACHE_VERSION,
+                }
+            )
         return entry
     except Exception as exc:
-        entry.update({"publisher": publisher, "image": "", "error": str(exc)[:160], "at": now})
+        entry.update(
+            {
+                "publisher": publisher,
+                "image": "",
+                "error": str(exc)[:160],
+                "at": now,
+                "version": IMAGE_CACHE_VERSION,
+            }
+        )
         return entry
 
 
 def enrich_images(items: list[dict], search_items: list[dict], budget: float = IMAGE_BUDGET_SECONDS,
-                  max_workers: int = 4) -> int:
+                  max_workers: int = 6) -> int:
     """데이터의 기사/관련기사에 원문 사진 URL(image)을 붙인다. 캐시 우선."""
     cache = _load_image_cache()
     changed = False
@@ -663,15 +725,21 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
 
     tasks: list[str] = []
     seen = set()
+    url_titles: dict[str, list[str]] = {}
 
     def add(obj) -> None:
         if not isinstance(obj, dict):
             return
-        supplied = str(obj.get("image") or "")
-        if supplied.startswith(("http://", "https://")) and not _looks_like_logo(supplied):
-            return
+        # 이미지가 붙어 있어도 반드시 기사 URL 자체의 캐시로 검증한다.
         url = url_of(obj)
-        if url and url not in seen:
+        if not url:
+            return
+        title = clean(str(obj.get("title") or obj.get("keyword") or ""))
+        if title:
+            titles = url_titles.setdefault(url, [])
+            if title not in titles:
+                titles.append(title)
+        if url not in seen:
             seen.add(url)
             tasks.append(url)
 
@@ -679,35 +747,55 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
         add(item)
     for item in search_items or []:
         add(item)
-    for item in items or []:
-        for related in (item.get("related") or [])[:4]:
-            add(related)
+    # related는 화면에 이미지를 표시하지 않으므로 대표 기사 이미지 확인에 예산을 집중한다.
 
     pending: list[str] = []
+    forced_refresh: set[str] = set()
     now = time.time()
     for url in tasks:
         entry = cache.get(url) or {}
         image = str(entry.get("image") or "")
-        if (
+        fresh = now - float(entry.get("at") or 0) < IMAGE_CACHE_TTL
+        verified = (
             image.startswith(("http://", "https://"))
             and not _looks_like_logo(image)
             and entry.get("verified") is True
             and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
-        ):
+        )
+        title_conflict = False
+        if verified and fresh and entry.get("pageTitle"):
+            hints = url_titles.get(url) or []
+            page_title = str(entry.get("pageTitle") or "")
+            if hints and not any(
+                titles_match(hint, page_title)
+                or _text_matches_issue(hint, "", candidate_title=page_title)
+                for hint in hints
+            ):
+                # 같은 URL이라도 라이브 페이지처럼 제목/본문이 교체된 경우가 있다.
+                title_conflict = True
+        if verified and fresh and not title_conflict:
             continue
         if (
             entry.get("error")
             and not image
-            and now - float(entry.get("at") or 0) < IMAGE_NEGATIVE_TTL
+            and fresh
+            and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+            and not title_conflict
         ):
             continue
+        if title_conflict:
+            forced_refresh.add(url)
         pending.append(url)
 
     if pending:
         deadline = time.time() + max(1.0, float(budget))
         executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
         futures = {
-            executor.submit(resolve_article_image, url, cache.get(url) or {}): url
+            executor.submit(
+                resolve_article_image,
+                url,
+                {} if url in forced_refresh else (cache.get(url) or {}),
+            ): url
             for url in pending
         }
         try:
@@ -726,52 +814,30 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
     if changed:
         _save_image_cache(cache)
 
-    def verify_supplied_image(url: str) -> bool:
-        nonlocal changed
-        key = "verify:" + url
-        now = time.time()
-        mark = cache.get(key) or {}
-        if (
-            mark.get("ok") is True
-            and int(mark.get("version") or 0) >= IMAGE_CACHE_VERSION
-        ):
-            return True
-        if (
-            mark.get("error")
-            and now - float(mark.get("at") or 0) < IMAGE_NEGATIVE_TTL
-        ):
-            return False
-        ok = _image_url_ok(url)
-        cache[key] = {
-            "ok": ok,
-            "error": "" if ok else "invalid image",
-            "version": IMAGE_CACHE_VERSION,
-            "at": now,
-        }
-        changed = True
-        return ok
-
     def attach(obj) -> None:
         if not isinstance(obj, dict):
             return
-        supplied = str(obj.get("image") or "")
-        sourced = (
-            supplied.startswith(("http://", "https://"))
-            and not _looks_like_logo(supplied)
-            and verify_supplied_image(supplied)
-        )
-        entry = cache.get(url_of(obj)) or {}
-        image = supplied if sourced else str(entry.get("image") or "")
+        own_url = url_of(obj)
+        entry = (cache.get(own_url) or {}) if own_url else {}
+        image = str(entry.get("image") or "")
         entry_verified = (
-            image == str(entry.get("image") or "")
+            bool(own_url)
+            and image.startswith(("http://", "https://"))
+            and not _looks_like_logo(image)
             and entry.get("verified") is True
             and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
         )
-        if (
-            image.startswith(("http://", "https://"))
-            and not _looks_like_logo(image)
-            and ((image == supplied and sourced) or entry_verified)
-        ):
+        if entry_verified and entry.get("pageTitle"):
+            page_title = str(entry.get("pageTitle") or "")
+            obj_title = clean(str(obj.get("title") or obj.get("keyword") or ""))
+            if obj_title and not (
+                titles_match(obj_title, page_title)
+                or _text_matches_issue(obj_title, "", candidate_title=page_title)
+            ):
+                entry_verified = False
+        # 기사 URL이 있으면 그 URL에서 직접 확인한 이미지만 사용한다.
+        # 다른 검색 결과에서 가져온 supplied 이미지나 이전 URL의 이미지는 버린다.
+        if entry_verified:
             obj["image"] = image
             obj.pop("imageOrigin", None)
         else:
@@ -790,8 +856,6 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
             return
         if publisher.startswith(("http://", "https://")) and "news.google.com" not in publisher:
             obj["originalUrl"] = publisher
-        elif sourced and "msn.com" in str(obj.get("url") or ""):
-            obj["originalUrl"] = obj["url"]
         else:
             obj.pop("originalUrl", None)
 
@@ -812,7 +876,7 @@ def enrich_images(items: list[dict], search_items: list[dict], budget: float = I
 _BODY_ATTR_RE = re.compile(
     r"(articlebody|article-body|article_body|articlebodycontent|dic_area|"
     r"newsct_article|article-view|article_content|articlecontent|"
-    r"news_view|view-content|articleBodyContents|news_text|news_textarea)",
+    r"news_view|view-content|articleBodyContents|news_text|news_textarea|newscontent)",
     re.I,
 )
 _NOISE_TEXT_RE = re.compile(
@@ -1141,6 +1205,14 @@ def _extract_article_content(html: str) -> str:
         parts.append(" ".join(paragraphs))
 
     combined = " ".join(parts).strip()
+    if combined and not containers and not script_texts:
+        anchor_tokens = extract_key_tokens(_page_title(html)) | extract_key_tokens(
+            meta[:400]
+        )
+        combined_tokens = extract_key_tokens(combined)
+        if anchor_tokens and combined_tokens and not (anchor_tokens & combined_tokens):
+            # 페이지 하단 추천기사/많이 본 뉴스 문단을 본문으로 오인한 경우 폐기한다.
+            combined = ""
     if len(combined) < 80:
         for candidate in jsonld + ([meta] if meta else []):
             if len(candidate) >= 40 and candidate[:40] not in combined:
@@ -1258,29 +1330,47 @@ def enrich_contents(
     cache = _load_content_cache()
     changed = False
     targets: list[tuple[dict, str]] = []
+    url_hints: dict[str, list[tuple[str, str]]] = {}
     for obj in list(items or []) + list(search_items or []):
         if not isinstance(obj, dict):
             continue
         url = str(obj.get("originalUrl") or obj.get("url") or "").strip()
         if url.startswith(("http://", "https://")):
             targets.append((obj, url))
+            hint = (
+                clean(str(obj.get("title") or "")),
+                clean(str(obj.get("keyword") or "")),
+            )
+            url_hints.setdefault(url, []).append(hint)
 
     now = time.time()
     pending: list[str] = []
+    forced_refresh: set[str] = set()
     seen: set[str] = set()
     for url in {url for _, url in targets}:
         entry = cache.get(url) or {}
         content = str(entry.get("content") or "")
-        if (
-            content
-            and entry.get("version") == CONTENT_CACHE_VERSION
-            and now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
-        ):
+        fresh = now - float(entry.get("at") or 0) < CONTENT_CACHE_TTL
+        version_ok = entry.get("version") == CONTENT_CACHE_VERSION
+        cache_ok = bool(content and version_ok and fresh)
+        conflict = False
+        if cache_ok:
+            page_title = clean(str(entry.get("pageTitle") or ""))
+            hints = [hint for hint in url_hints.get(url, []) if hint[0] or hint[1]]
+            if page_title and hints:
+                if not any(
+                    _page_matches_issue(title, keyword, page_title, content)
+                    for title, keyword in hints
+                ):
+                    conflict = True
+        if cache_ok and not conflict:
             continue
         if (
             entry.get("error")
             and not content
-            and now - float(entry.get("at") or 0) < CONTENT_ERROR_TTL
+            and version_ok
+            and fresh
+            and not conflict
         ):
             continue
         if "msn.com" in url:
@@ -1294,13 +1384,19 @@ def enrich_contents(
             continue
         if url not in seen:
             seen.add(url)
+            if conflict:
+                forced_refresh.add(url)
             pending.append(url)
 
     if pending:
         deadline = time.time() + max(1.0, float(budget))
         executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
         futures = {
-            executor.submit(resolve_article_content, url, cache.get(url) or {}): url
+            executor.submit(
+                resolve_article_content,
+                url,
+                {} if url in forced_refresh else (cache.get(url) or {}),
+            ): url
             for url in pending
         }
         try:
@@ -1418,7 +1514,8 @@ def enrich_contents(
         obj_title = clean(str(obj.get("title") or ""))
         keyword = clean(str(obj.get("keyword") or ""))
         candidate_urls = [url] + list(fallback_map.get(url, []))
-        valid_contents: list[str] = []
+        best_content = ""
+        best_url = ""
         for candidate_url in candidate_urls:
             entry = cache.get(candidate_url) or {}
             raw_content = clean(str(entry.get("content") or ""))
@@ -1427,10 +1524,30 @@ def enrich_contents(
             page_title = clean(str(entry.get("pageTitle") or ""))
             if not _page_matches_issue(obj_title, keyword, page_title, raw_content):
                 continue
-            # 대표 URL 페이지 제목이 현재 제목과 관련 없으면 그 본문/스니펫은 버린다.
-            valid_contents.append(raw_content)
-        best = max(valid_contents, key=len, default="")
-        content = _trim_content(best)
+            if len(raw_content) > len(best_content):
+                best_content = raw_content
+                best_url = candidate_url
+        if best_content and best_url and best_url != url:
+            # 대표 URL의 본문을 못 구했거나 다른 같은 이슈 기사 본문만 검증되면
+            # 그 기사를 대표로 승격해 제목·URL·이미지가 서로 같은 기사를 가리키게 한다.
+            alts = obj.get("alt_urls") if isinstance(obj.get("alt_urls"), list) else []
+            alts = [str(a).strip() for a in alts if str(a).strip() and str(a).strip() != best_url]
+            if url and url not in alts:
+                alts.append(url)
+            obj["alt_urls"] = alts
+            obj["url"] = best_url
+            host = (urllib.parse.urlparse(best_url).hostname or "").lower()
+            if "nate.com" in host:
+                obj["urlSource"] = "nate"
+            elif "naver.com" in host:
+                obj["urlSource"] = "naver"
+            elif "google.com" in host:
+                obj["urlSource"] = "gnews"
+            obj.pop("originalUrl", None)
+            obj["image"] = ""
+            obj.pop("imageProvider", None)
+            obj.pop("imageOrigin", None)
+        content = _trim_content(best_content)
         raw_summary = clean(str(obj.get("summary") or ""))
         summary = (
             raw_summary
@@ -1735,6 +1852,40 @@ def _parse_ai_summary_payload(raw: str, fallback_title: str) -> tuple[str, str]:
     return title, summary
 
 
+_AI_LEAK_RE = re.compile(
+    r"(?:BindingFlags|"
+    r"\bWait\b[^\n]{0,60}\b(?:I|let|need|output|title)\b|"
+    r"\bI\s+need\s+(?:to|a|the)\b|"
+    r"\bLet['’]?s\s+(?:use|write|output|fix|try)\b|"
+    r"\bWe['’]?ll\s+use\b|"
+    r"\bActually\b[^\n]{0,30}\b(?:final|title|use|output)\b|"
+    r"\bfinal\s+title\s*:|\boutput\s+title\b|\bBody\s*:|"
+    r"<p>\s*(?:Wait|Hmm|Okay|Alright)\b)",
+    re.I,
+)
+
+
+def _ai_payload_invalid(ai_title: str, summary: str) -> bool:
+    """모델이 제목/본문 대신 추론·코드 조각을 섞어 출력한 경우를 걸러낸다."""
+    title = str(ai_title or "").strip()
+    body = str(summary or "").strip()
+    if not title or not body:
+        return True
+    if re.search(r"[<>`{}\n\r]", title) or len(title) > 80:
+        return True
+    if not re.search(r"[가-힣A-Za-z0-9]", title):
+        return True
+    combined = f"{title}\n{body}"
+    if "```" in combined:
+        return True
+    if _AI_LEAK_RE.search(combined):
+        return True
+    # 본문은 실제 HTML 문단/블록으로 시작해야 하며, 설명 문장만 덩그러니 있으면 버린다.
+    if not re.search(r"<(?:p|table|figure|diagram|stats|bars)\b", body, re.I):
+        return True
+    return False
+
+
 def _generate_summary_with_fallback(
     title: str, text: str, timeout: float
 ) -> tuple[str, str, str]:
@@ -1744,9 +1895,9 @@ def _generate_summary_with_fallback(
         try:
             raw = _call_opencode_generate(prompt, provider, model_id, timeout)
             ai_title, summary = _parse_ai_summary_payload(raw, title)
-            if summary:
+            if summary and not _ai_payload_invalid(ai_title, summary):
                 return ai_title, summary, f"{provider}/{model_id}"
-            failures.append(f"{provider}/{model_id}: 빈 응답")
+            failures.append(f"{provider}/{model_id}: 비정상 AI 출력")
         except Exception as exc:
             failures.append(f"{provider}/{model_id}: {str(exc)[:180]}")
     raise RuntimeError(" | ".join(failures)[:600] or "사용 가능한 무료 요약 모델 없음")
@@ -2856,10 +3007,13 @@ def _apply_ai_summaries(
             obj_version = int(obj.get("aiSummaryVersion") or 0)
         except (TypeError, ValueError):
             obj_version = 0
+        existing_summary = str(obj.get("aiSummary") or "").strip()
+        existing_title = str(obj.get("aiTitle") or "").strip()
         if (
             obj_version >= SUMMARY_CACHE_VERSION
-            and str(obj.get("aiSummary") or "").strip()
-            and str(obj.get("aiTitle") or "").strip()
+            and existing_summary
+            and existing_title
+            and not _ai_payload_invalid(existing_title, existing_summary)
         ):
             stats["items"] += 1
             continue
@@ -2880,6 +3034,9 @@ def _apply_ai_summaries(
             and entry.get("version") == SUMMARY_CACHE_VERSION
             and bool(str(entry.get("summary") or "").strip())
             and bool(str(entry.get("title") or "").strip())
+            and not _ai_payload_invalid(
+                str(entry.get("title") or ""), str(entry.get("summary") or "")
+            )
         )
         if usable:
             continue
@@ -2943,6 +3100,9 @@ def _apply_ai_summaries(
             and entry.get("version") == SUMMARY_CACHE_VERSION
             and str(entry.get("summary") or "").strip()
             and str(entry.get("title") or "").strip()
+            and not _ai_payload_invalid(
+                str(entry.get("title") or ""), str(entry.get("summary") or "")
+            )
         ):
             continue
         summary = str(entry.get("summary") or "").strip()
@@ -3039,6 +3199,9 @@ def backfill_inventory_summaries(
         has_summary = bool(
             str(data.get("aiSummary") or "").strip()
             and str(data.get("aiTitle") or "").strip()
+            and not _ai_payload_invalid(
+                str(data.get("aiTitle") or ""), str(data.get("aiSummary") or "")
+            )
         )
         if has_summary and (
             not refresh or data_version >= SUMMARY_CACHE_VERSION
@@ -3177,44 +3340,63 @@ def _text_matches_issue(
     content: str = "",
 ) -> bool:
     """제목/키워드와 후보 기사 제목·검색 스니펫·본문이 같은 이슈인지 교차검증한다."""
-    target_tokens = _issue_title_tokens(target_title, keyword)
-    if not target_tokens:
-        return True
+    title_value = clean(str(target_title or ""))
+    keyword_value = clean(str(keyword or ""))
+    title_tokens = extract_key_tokens(title_value)
+    keyword_tokens = extract_key_tokens(keyword_value)
+    target_tokens = title_tokens | keyword_tokens
     ct = clean(candidate_title)
     if ct:
-        if str(target_title or "").strip() and titles_match(str(target_title), ct):
+        if title_value and titles_match(title_value, ct):
             return True
         ct_tokens = extract_key_tokens(ct)
-        if issues_similar_tokens(target_tokens, ct_tokens):
+        if target_tokens and issues_similar_tokens(target_tokens, ct_tokens):
             return True
-        compact_target = compact_keyword(clean(str(target_title or "")))
         compact_ct = compact_keyword(ct)
-        if len(compact_target) >= 4 and compact_target in compact_ct:
-            return True
-        compact_kw = compact_keyword(clean(keyword))
+        if len(keyword_tokens) == 1:
+            token = next(iter(keyword_tokens))
+            if len(token) >= 2 and token in compact_ct:
+                return True
+        if keyword_tokens:
+            compact_kw = compact_keyword(keyword_value)
+            if len(compact_kw) >= 3 and compact_kw in compact_ct:
+                return True
+        if title_tokens:
+            compact_target = compact_keyword(title_value)
+            if len(compact_target) >= 4 and compact_target in compact_ct:
+                return True
+        if target_tokens:
+            return False
+        compact_kw = compact_keyword(keyword_value)
         if len(compact_kw) >= 2 and compact_kw in compact_ct:
             return True
-        # 후보 제목 토큰이 전혀 겹치지 않으면 본문에 우연히 같은 단어가 있어도 제외
-        if ct_tokens and not (target_tokens & ct_tokens):
-            return False
-        haystack_tokens = extract_key_tokens(f"{ct} {snippet} {content[:1500]}")
-        common = target_tokens & haystack_tokens
-        if not common:
-            return False
-        if (
-            len(target_tokens) >= 3
-            and len(common) < 2
-            and keyword_similarity(str(target_title or ""), ct) < 0.35
-        ):
-            return False
-        return True
-    haystack = clean(f"{snippet} {content[:1000]}")
+        compact_title = compact_keyword(title_value)
+        return len(compact_title) >= 2 and compact_title in compact_ct
+
+    haystack = clean(f"{snippet} {content[:1500]}")
     if not haystack:
         return False
+    compact_hay = compact_keyword(haystack[:2000])
+    if not target_tokens:
+        compact_kw = compact_keyword(keyword_value)
+        compact_title = compact_keyword(title_value)
+        return (
+            len(compact_kw) >= 2 and compact_kw in compact_hay
+        ) or (
+            len(compact_title) >= 4 and compact_title in compact_hay
+        )
     haystack_tokens = extract_key_tokens(haystack)
-    if target_tokens & haystack_tokens:
+    if issues_similar_tokens(target_tokens, haystack_tokens):
         return True
-    return keyword_similarity(str(target_title or keyword), haystack[:300]) >= 0.28
+    if len(keyword_tokens) == 1:
+        token = next(iter(keyword_tokens))
+        if len(token) >= 2 and token in compact_hay:
+            return True
+    if title_tokens:
+        compact_title = compact_keyword(title_value)
+        if len(compact_title) >= 4 and compact_title in compact_hay:
+            return True
+    return False
 
 
 def _content_matches_target(
@@ -3222,24 +3404,53 @@ def _content_matches_target(
     keyword: str,
     content: str,
 ) -> bool:
-    target_tokens = _issue_title_tokens(target_title, keyword)
-    if not target_tokens:
-        return True
+    title_value = clean(str(target_title or ""))
+    keyword_value = clean(str(keyword or ""))
+    title_tokens = extract_key_tokens(title_value)
+    keyword_tokens = extract_key_tokens(keyword_value)
+    target_tokens = title_tokens | keyword_tokens
     value = clean(content)
     if not value:
         return False
     sample = value[:3000]
+    compact_sample = compact_keyword(sample)
+    if not target_tokens:
+        compact_kw = compact_keyword(keyword_value)
+        compact_title = compact_keyword(title_value)
+        return (
+            len(compact_kw) >= 2 and compact_kw in compact_sample
+        ) or (
+            len(compact_title) >= 4 and compact_title in compact_sample
+        )
     content_tokens = extract_key_tokens(sample)
-    if target_tokens & content_tokens:
+    if issues_similar_tokens(target_tokens, content_tokens):
         return True
-    compact_kw = compact_keyword(clean(keyword))
-    if len(compact_kw) >= 2 and compact_kw in compact_keyword(sample):
-        return True
-    compact_title = compact_keyword(clean(target_title))
-    if len(compact_title) >= 4 and compact_title in compact_keyword(value[:1500]):
-        return True
-    return keyword_similarity(str(target_title or keyword), sample[:300]) >= 0.25
-
+    common_title = title_tokens & content_tokens
+    common_keyword = keyword_tokens & content_tokens
+    if title_tokens and any(len(token) >= 3 for token in common_title):
+        if (
+            not keyword_tokens
+            or bool(title_tokens & keyword_tokens)
+            or issues_similar_tokens(keyword_tokens, content_tokens)
+            or any(len(token) >= 3 for token in common_keyword)
+        ):
+            return True
+    if keyword_tokens and any(len(token) >= 3 for token in common_keyword):
+        if not title_tokens or issues_similar_tokens(title_tokens, content_tokens):
+            return True
+    if len(keyword_tokens) == 1:
+        token = next(iter(keyword_tokens))
+        if len(token) >= 2 and token in compact_sample:
+            return True
+    if keyword_tokens:
+        compact_kw = compact_keyword(keyword_value)
+        if len(compact_kw) >= 3 and compact_kw in compact_sample:
+            return True
+    if title_tokens:
+        compact_title = compact_keyword(title_value)
+        if len(compact_title) >= 4 and compact_title in compact_sample:
+            return True
+    return False
 
 def _page_matches_issue(
     target_title: str,
@@ -3370,6 +3581,64 @@ _KEY_STOPWORDS = {
     "현재", "단상", "현장", "인터뷰", "단독입수", "종합2보", "속보2보",
     "세계", "국제", "사회", "경제", "정치", "문화", "스포츠", "연예",
     "오전", "오후", "어제", "오늘의", "가장", "매우", "매일", "자체",
+    # 사건·상태·역할을 나타내는 일반 명사 (기사 간 우연한 연결 방지)
+    "사망", "사망자", "숨짐", "숨진", "숨졌다", "부상", "부상자", "중상", "경상",
+    "발생", "발생한", "발견", "확인", "확인된", "확인됐", "조사", "수사", "검거",
+    "체포", "구속", "기소", "재판", "선고", "징역", "벌금", "집행유예", "혐의",
+    "의혹", "비판", "반박", "반발", "주장", "입장", "발언", "해명", "사과", "요구",
+    "촉구", "강조", "지적", "설명", "밝힘", "밝혀", "밝혔", "공개", "발표", "계획",
+    "추진", "검토", "시작", "종료", "마감", "돌입", "착수", "중단", "취소", "연기",
+    "개최", "진행", "운영", "실시", "마련", "제공", "지원", "확대", "축소", "강화",
+    "개선", "해결", "방안", "대책", "대응", "조치", "영향", "피해", "가해", "가해자",
+    "피의자", "용의자", "피해자", "관계자", "담당자", "당국", "경찰", "검찰", "법원",
+    "국회", "청와대", "대통령실", "대통령", "여당", "야당", "정치권", "시민", "주민",
+    "학생", "학생들", "교사", "교수", "연구원", "전문가", "전문", "매체", "언론",
+    "보도", "취재", "특보", "그래픽", "자료", "화면", "장면", "모습", "사건", "사고",
+    "문제", "경우", "사실", "내용", "이유", "원인", "결과", "과정", "경위", "배경",
+    "전말", "진상", "규명", "수습", "복구", "보상", "처벌", "처분", "면담", "회동",
+    "회담", "정상회담", "만남", "방문", "출국", "입국", "귀국", "이동", "행진",
+    "집회", "시위", "성명", "논평", "기자회견", "브리핑", "토론", "설문", "투표",
+    "연구", "분석", "전망", "평가", "진단", "예측", "우려", "기대", "관심", "주목",
+    "화제", "이슈", "트렌드", "검색어", "실검", "랭킹", "순위", "주요", "핵심",
+    "긴급", "현지", "현지시간", "외신", "정리", "요약", "알려진", "알려졌", "전해진",
+    "전해졌", "나타난", "나타나", "드러난", "드러났", "이어지는", "이어진", "이어지며",
+    "예정인", "예정된", "관련한", "관련된", "따른", "의한", "위한", "통한",
+    # 시간·부사·기능어
+    "만에", "이번엔", "이날", "당시", "이전", "직후", "직전", "동안", "사이", "부터",
+    "까지", "에서", "으로", "하고", "하며", "하지만", "그러나", "그런데", "그래서",
+    "때문", "때문에", "또한", "이어", "이어서", "이어져", "이어졌", "계속", "여전히",
+    "너무", "정말", "자주", "한번", "두번", "첫", "최초", "마지막", "유일", "최고",
+    "최저", "역대", "사상", "처음", "새", "새로운", "다른", "같은", "이런", "그런",
+    "저런", "어떤", "모든", "여러", "많은", "적지", "상당", "일부", "전체", "각", "매",
+    "때", "것", "수", "등", "등등", "따라", "의해", "있어", "있습니다", "있었다",
+    "없다", "없어", "없습니다", "했다", "한다", "한다는", "했다는", "됩니다", "됐다",
+    "됐습니다", "이다", "입니다", "이라고", "라는", "라며", "하면서", "보다", "처럼",
+    "같이", "더", "덜", "잘", "못", "안", "밖", "앞", "뒤", "위", "아래", "안팎",
+    "가운데", "측", "측은", "이대로면", "거론한", "암울한", "떨었었는데", "잊지",
+    "못해", "숨지자", "드러나", "전했", "덧붙였", "숨졌", "사라져", "사라졌", "늘어",
+    "늘었다", "줄어", "줄었다", "오르며", "내리며", "올랐", "내렸", "치솟자", "찾았다",
+    "찾아나선", "막아선", "내밀었다", "공감했지", "뒷받침", "이유가", "뭐길래", "줄줄",
+    "지금", "사람", "사람들", "여성", "남성", "아이", "어린이", "청소년", "노인",
+    "장년", "누구", "무엇", "어디", "언제", "어떻게", "왜", "아주", "조금",
+    "올해", "내년", "지난해", "매년", "이달", "이번달", "지난달", "다음달",
+    "새벽", "아침", "점심", "저녁", "밤", "낮", "주말", "평일", "휴일", "연휴",
+    # 넓은 지역·범위 (특정 사건 연결 고리로 쓰이지 않도록)
+    "서울", "경기", "지역", "전국", "지방", "수도권", "온라인", "오프라인", "국내",
+    "해외", "상반기", "하반기", "대한민국",
+    # 영문 일반 스포츠·미디어 단어
+    "live", "match", "matches", "stats", "score", "scores", "updates", "commentary",
+    "text", "premier", "league", "football", "soccer", "sport", "sports", "video",
+    "watch", "result", "results", "highlights", "team", "teams", "player", "players",
+    "coach", "manager", "season", "game", "games", "goal", "goals", "assist", "win",
+    "wins", "loss", "draw", "vs", "the", "and", "for", "with", "from", "this", "that",
+    "after", "before", "over", "into", "out", "new", "top", "best", "how", "why",
+    "what", "who", "when", "where", "is", "are", "was", "were", "be", "been", "has",
+    "have", "had", "will", "can", "may", "not", "but", "its", "his", "her", "their",
+    "our", "your", "more", "most", "all", "one", "two", "three", "first", "last",
+    "next", "update", "breaking", "exclusive", "report", "reports", "latest", "today",
+    "now", "than", "then", "also", "just", "about", "against", "between", "during",
+    "under", "again", "only", "very", "much", "many", "some", "any", "each", "other",
+    "such",
 }
 _HIGHLIGHT_SPAN_OPEN = (
     '<span style="background:rgba(56,189,248,0.14);color:#7dd3fc;'
@@ -3385,19 +3654,49 @@ def _strip_korean_particle(word: str) -> str:
     return word
 
 
+_KEY_WORD_ALIASES = {
+    "티비": "tv",
+    "텔레비전": "tv",
+}
+_NUMERIC_COUNTER_CHARS_RE = re.compile(
+    r"[년월일시분초명개곳건회차위등표원억만천조대세층호점배주살달러째쪽번편팀골정도]"
+)
+_NUMERIC_UNIT_WORD_RE = re.compile(
+    r"^(?:kg|km|cm|mm|gb|tb|mb|kb|m|g|k|p)$"
+)
+
+
+def _normalize_numeric_token(word: str) -> str:
+    """숫자·단위만으로 된 토큰은 버리고, 고유 명칭(7만전자 등)은 유지한다."""
+    if not re.search(r"\d", word):
+        return word
+    remainder = re.sub(r"\d+", "", word)
+    remainder = _NUMERIC_COUNTER_CHARS_RE.sub("", remainder)
+    remainder = re.sub(r"[%％.,+~\-/]", "", remainder)
+    if _NUMERIC_UNIT_WORD_RE.match(remainder):
+        return ""
+    if len(remainder) < 2 or not re.search(r"[가-힣a-z]{2,}", remainder):
+        return ""
+    if remainder in _KEY_STOPWORDS:
+        return ""
+    return word
+
+
 def extract_key_tokens(text: str) -> set[str]:
-    """제목/키워드에서 말머리·특수문자·조사·불용어·순수 숫자를 제거한 핵심어 집합."""
+    """제목/키워드에서 말머리·특수문자·조사·불용어·숫자/단위를 제거한 핵심어 집합."""
     value = clean(str(text or ""))
     value = re.sub(r"[^\w가-힣\s]", " ", value, flags=re.UNICODE)
     tokens: set[str] = set()
     for raw_word in value.split():
-        word = raw_word.lower().strip()
-        if not word or word.isdigit():
+        raw_low = raw_word.lower().strip("_")
+        if not raw_low:
             continue
-        word = re.sub(r"\d+보$", "", word)
-        if not word or word.isdigit():
-            continue
+        word = _KEY_WORD_ALIASES.get(raw_low, raw_low)
+        # 조사를 먼저 떼어낸 뒤, 단어 뒤에 붙은 숫자와 숫자·단위 토큰을 정리한다.
+        # (예: 굿파트너2 → 굿파트너, 38점으로 → 38점 → 제거)
         word = _strip_korean_particle(word)
+        word = re.sub(r"(?<=[가-힣a-z])\d+$", "", word)
+        word = _normalize_numeric_token(word)
         if len(word) < 2 or word.isdigit():
             continue
         if word in _KEY_STOPWORDS:
@@ -3417,37 +3716,92 @@ def issues_similar_tokens(a: set[str], b: set[str]) -> bool:
     return False
 
 
+def trend_news_matches_keyword(keyword: str, title: str) -> bool:
+    """구글 트렌드 RSS의 뉴스 제목이 실제로 그 검색어와 관련 있는지 검증한다."""
+    kw = clean(str(keyword or ""))
+    ct = clean(str(title or ""))
+    if not kw or not ct:
+        return False
+    if titles_match(kw, ct):
+        return True
+    kt = extract_key_tokens(kw)
+    tt = extract_key_tokens(ct)
+    if not kt or not tt:
+        return False
+    if issues_similar_tokens(kt, tt):
+        return True
+    compact_kw = compact_keyword(kw)
+    compact_title = compact_keyword(ct)
+    if len(compact_kw) >= 3 and compact_kw in compact_title:
+        return True
+    if len(kt) == 1:
+        token = next(iter(kt))
+        if len(token) >= 2 and token in compact_title:
+            return True
+    return False
+
+def _cluster_rank(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 9999
+
+
+def _cluster_match_score(a: set[str], b: set[str]) -> tuple[int, float, float] | None:
+    if not issues_similar_tokens(a, b):
+        return None
+    common = a & b
+    return (
+        len(common),
+        round(len(common) / max(1, len(b)), 4),
+        round(len(common) / max(1, len(a | b)), 4),
+    )
+
+
 def cluster_entries(entries: list[dict]) -> list[list[dict]]:
-    """핵심어 겹침 규칙으로 기사·트렌드 항목을 같은 이슈로 묶는다."""
-    n = len(entries)
-    parent = list(range(n))
+    """트렌드/뉴스 앵커와 직접 겹치는 항목만 같은 이슈로 묶는다.
 
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+    연결 관계를 연쇄적으로 합치는 union-find 대신, 먼저 처리한 트렌드 키워드나
+    최상위 기사 제목을 앵커로 고정한다. 새 항목은 앵커와 직접 핵심 토큰이
+    겹칠 때만 합류하므로 일반 단어를 매개로 한 무관 기사 혼입을 막는다.
+    """
+    trend_entries = [e for e in entries if e.get("kind") == "trend"]
+    indexed_news = [
+        (index, entry)
+        for index, entry in enumerate(entries)
+        if entry.get("kind") != "trend"
+    ]
+    indexed_news.sort(
+        key=lambda pair: (
+            _cluster_rank(pair[1].get("rank")),
+            _source_priority(str(pair[1].get("source") or "")),
+            pair[0],
+        )
+    )
+    ordered = trend_entries + [entry for _, entry in indexed_news]
 
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    for i in range(n):
-        ti = entries[i].get("tokens") or set()
-        ui = str(entries[i].get("url") or "").strip()
-        for j in range(i + 1, n):
-            tj = entries[j].get("tokens") or set()
-            uj = str(entries[j].get("url") or "").strip()
-            if ti and tj and issues_similar_tokens(ti, tj):
-                union(i, j)
-            elif ui and uj and ui == uj:
-                union(i, j)
-
-    groups: dict[int, list[dict]] = {}
-    for index, entry in enumerate(entries):
-        groups.setdefault(find(index), []).append(entry)
-    return list(groups.values())
+    clusters: list[dict] = []
+    for entry in ordered:
+        tokens = set(entry.get("tokens") or set())
+        if not tokens:
+            continue
+        best_cluster: dict | None = None
+        best_score: tuple[int, float, float] | None = None
+        for cluster in clusters:
+            for anchor in cluster["anchors"]:
+                score = _cluster_match_score(tokens, anchor)
+                if score is None:
+                    continue
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best_cluster = cluster
+        if best_cluster is None:
+            clusters.append({"anchors": [tokens], "members": [entry]})
+            continue
+        best_cluster["members"].append(entry)
+        if entry.get("kind") == "trend" and tokens not in best_cluster["anchors"]:
+            best_cluster["anchors"].append(tokens)
+    return [cluster["members"] for cluster in clusters]
 
 
 def derive_short_keyword(title: str, max_len: int = 20) -> str:
@@ -3490,19 +3844,84 @@ def _source_priority(source: str) -> int:
         return len(SOURCE_ORDER)
 
 
-def _representative_entry(members: list[dict]) -> dict | None:
+def _representative_entry(
+    members: list[dict],
+    focus_token_sets: list[set[str]] | None = None,
+) -> dict | None:
+    """이슈 중심성이 가장 높은 기사를 대표로 고른다.
+
+    트렌드 이슈(search)는 트렌드 키워드와 핵심 토큰이 가장 많이 겹치는 기사를,
+    뉴스 클러스터는 다른 멤버들과 가장 넓게 연결된 기사를 우선한다.
+    제목 알파벳순 같은 무작위 기준은 사용하지 않는다.
+    """
     if not members:
         return None
-    news = [m for m in members if m.get("kind") == "news" and m.get("url")]
-    candidates = news or [m for m in members if m.get("url")] or list(members)
-    return min(
-        candidates,
-        key=lambda m: (
-            int(m.get("rank") or 9999),
-            _source_priority(str(m.get("source") or "")),
-            str(m.get("title") or ""),
-        ),
+    indexed = list(enumerate(members))
+    news = [
+        (index, m)
+        for index, m in indexed
+        if m.get("kind") == "news" and m.get("url")
+    ]
+    candidates = (
+        news
+        or [(index, m) for index, m in indexed if m.get("url")]
+        or indexed
     )
+
+    def rank_key(m: dict, index: int) -> tuple[int, int, int]:
+        return (
+            -_cluster_rank(m.get("rank")),
+            -_source_priority(str(m.get("source") or "")),
+            -index,
+        )
+
+    if focus_token_sets:
+        anchors = [set(tokens) for tokens in focus_token_sets if tokens]
+        if anchors:
+            def focus_key(pair: tuple[int, dict]):
+                index, member = pair
+                tokens = set(member.get("tokens") or set())
+                best = (0, 0.0, 0.0)
+                for anchor in anchors:
+                    common = tokens & anchor
+                    if not common:
+                        continue
+                    score = (
+                        len(common),
+                        round(len(common) / max(1, len(anchor)), 4),
+                        round(len(common) / max(1, len(tokens | anchor)), 4),
+                    )
+                    if score > best:
+                        best = score
+                return (*best, *rank_key(member, index))
+
+            return max(candidates, key=focus_key)[1]
+
+    def centrality_key(pair: tuple[int, dict]):
+        index, member = pair
+        tokens = set(member.get("tokens") or set())
+        support = 0
+        similarity_sum = 0.0
+        overlap_sum = 0
+        for other_index, other in indexed:
+            if other_index == index:
+                continue
+            other_tokens = set(other.get("tokens") or set())
+            if not other_tokens:
+                continue
+            common = tokens & other_tokens
+            if common and issues_similar_tokens(tokens, other_tokens):
+                support += 1
+                overlap_sum += len(common)
+                similarity_sum += len(common) / max(1, len(tokens | other_tokens))
+        return (
+            support,
+            round(similarity_sum, 4),
+            overlap_sum,
+            *rank_key(member, index),
+        )
+
+    return max(candidates, key=centrality_key)[1]
 
 
 def _cluster_metrics(members: list[dict]) -> tuple[float, int, int, int]:
@@ -3536,8 +3955,16 @@ def _build_cluster_item(
     *,
     keyword: str,
     mode: str,
+    rep: dict | None = None,
 ) -> dict:
-    rep = _representative_entry(members) or {}
+    if rep is None:
+        focus_sets = (
+            [set(m.get("tokens") or set()) for m in members if m.get("kind") == "trend"]
+            if mode == "search"
+            else None
+        )
+        rep = _representative_entry(members, focus_token_sets=focus_sets) or {}
+    rep = rep or {}
     rep_url = str(rep.get("url") or "").strip()
     rep_title = clean_title(str(rep.get("title") or keyword or ""))
     score, source_count, outlet_count, rank_bonus = _cluster_metrics(members)
@@ -3838,6 +4265,53 @@ def _fetch_signal_trends() -> list[dict]:
     return rows
 
 
+_gnews_search_cache: dict[str, list[dict]] = {}
+
+
+def _google_news_search_items(keyword: str, limit: int = 8, timeout: float = 8) -> list[dict]:
+    key = clean(str(keyword or ""))
+    if not key:
+        return []
+    cached = _gnews_search_cache.get(key)
+    if cached is not None:
+        return cached[:limit]
+    try:
+        page = http_get(
+            GNEWS_SEARCH_URL.format(query=urllib.parse.quote(key)),
+            decode="utf-8",
+            timeout=timeout,
+        )
+    except Exception:
+        _gnews_search_cache[key] = []
+        return []
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for block in re.findall(r"<item>(.*?)</item>", page, re.S):
+        tm = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", block, re.S)
+        lm = re.search(r"<link>(.*?)</link>", block, re.S)
+        if not tm or not lm:
+            continue
+        raw_title = clean(tm.group(1))
+        if not raw_title or _is_blocked_title(raw_title):
+            continue
+        title = clean_title(re.sub(r"\s+-\s+[^-]{2,24}$", "", raw_title))
+        url = H.unescape(lm.group(1).strip())
+        if not title or not url or url in seen or _is_blocked_url(url):
+            continue
+        dm = re.search(
+            r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>",
+            block,
+            re.S,
+        )
+        snippet = clean(H.unescape(dm.group(1))) if dm else ""
+        seen.add(url)
+        rows.append({"title": title, "url": url, "snippet": snippet})
+        if len(rows) >= max(limit, 1):
+            break
+    _gnews_search_cache[key] = rows
+    return rows[:limit]
+
+
 def _fetch_google_trends_ranking() -> list[dict]:
     xml = http_get(GOOGLE_TRENDS_URL, decode="utf-8", timeout=12)
     root = ET.fromstring(xml)
@@ -3848,8 +4322,50 @@ def _fetch_google_trends_ranking() -> list[dict]:
         if not keyword:
             continue
         traffic = clean(item.findtext("ht:approx_traffic", namespaces=ns) or "")
-        news_title = clean(item.findtext("ht:news_item/ht:news_item_title", namespaces=ns) or "")
-        news_url = clean(item.findtext("ht:news_item/ht:news_item_url", namespaces=ns) or "")
+        candidates: list[tuple[str, str]] = []
+        for news_item in item.findall("ht:news_item", ns):
+            candidate_title = clean(
+                news_item.findtext("ht:news_item_title", namespaces=ns) or ""
+            )
+            candidate_url = clean(
+                news_item.findtext("ht:news_item_url", namespaces=ns) or ""
+            )
+            if candidate_title and candidate_url:
+                candidates.append((candidate_title, candidate_url))
+
+        chosen: tuple[str, str] | None = None
+        for candidate_title, candidate_url in candidates:
+            if trend_news_matches_keyword(keyword, candidate_title):
+                chosen = (candidate_title, candidate_url)
+                break
+        if chosen is None:
+            # 구글 트렌드 RSS가 다른 기사(예: 해외 스포츠 오매칭)를 붙이는 경우가 있어
+            # 같은 검색어로 구글 뉴스 검색 결과를 교차 확인하고 실제 관련 기사만 쓴다.
+            search_results = _google_news_search_items(keyword, limit=8, timeout=6)
+            for candidate_title, candidate_url in candidates:
+                for search_row in search_results:
+                    if (
+                        search_row.get("url") == candidate_url
+                        or titles_match(candidate_title, str(search_row.get("title") or ""))
+                        or SequenceMatcher(
+                            None,
+                            compact_keyword(candidate_title),
+                            compact_keyword(str(search_row.get("title") or "")),
+                        ).ratio()
+                        >= 0.72
+                    ):
+                        chosen = (candidate_title, candidate_url)
+                        break
+                if chosen is not None:
+                    break
+            if chosen is None:
+                for search_row in search_results:
+                    result_title = str(search_row.get("title") or "")
+                    result_url = str(search_row.get("url") or "")
+                    if result_title and result_url and trend_news_matches_keyword(keyword, result_title):
+                        chosen = (result_title, result_url)
+                        break
+        news_title, news_url = chosen if chosen else ("", "")
         rows.append(
             {
                 "source": "gtrends",
@@ -4204,10 +4720,38 @@ def _fetch_article_from_naver(keyword: str) -> dict | None:
     return hits[0] if hits else None
 
 
+def _fallback_article_matches(
+    item_title: str, keyword: str, candidate_title: str
+) -> bool:
+    """대체 기사가 현재 대표 기사 제목과도 같은 기사인지 추가 검증한다."""
+    if not _text_matches_issue(
+        item_title, keyword, candidate_title=candidate_title
+    ):
+        return False
+    old = clean(str(item_title or ""))
+    kw = clean(str(keyword or ""))
+    ct = clean(str(candidate_title or ""))
+    if not old or not ct:
+        return False
+    if kw and titles_match(old, kw):
+        return True
+    old_tokens = extract_key_tokens(old)
+    ct_tokens = extract_key_tokens(ct)
+    if old_tokens and ct_tokens and issues_similar_tokens(old_tokens, ct_tokens):
+        return True
+    return titles_match(old, ct)
+
+
 def enrich_missing_images_via_naver(
     items: list[dict], search_items: list[dict], budget: float = 15
 ) -> int:
-    """이미지가 없는 항목은 네이버 뉴스 검색으로 기사를 찾아 대표 이미지를 연결."""
+    """이미지가 없는 항목에 이미지를 보완한다.
+
+    - 기사 URL이 있는 항목: 반드시 그 URL의 원문 페이지만 다시 확인한다.
+      (다른 검색 결과의 이미지를 붙이지 않는다)
+    - URL이 없는 트렌드 항목: 제목/키워드와 검증된 기사 후보를 찾은 경우에만
+      기사 URL·제목·이미지를 한 세트로 함께 채운다.
+    """
     cache = _load_image_cache()
     changed = False
     targets = [
@@ -4216,44 +4760,112 @@ def enrich_missing_images_via_naver(
         if not str(it.get("image") or "").startswith(("http://", "https://"))
     ]
     deadline = time.time() + max(1.0, float(budget))
+
+    def verified_image(entry: dict) -> str:
+        image = clean(str(entry.get("image") or ""))
+        if (
+            image.startswith(("http://", "https://"))
+            and not _looks_like_logo(image)
+            and entry.get("verified") is True
+            and int(entry.get("version") or 0) >= IMAGE_CACHE_VERSION
+        ):
+            return image
+        return ""
+
+    def apply_entry(item: dict, url: str, entry: dict) -> bool:
+        image = verified_image(entry)
+        if not image:
+            return False
+        item["image"] = image
+        item.pop("imageOrigin", None)
+        publisher = clean(str(entry.get("publisher") or ""))
+        if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
+            item["originalUrl"] = publisher
+        else:
+            item.pop("originalUrl", None)
+        return True
+
     for item in targets:
         if time.time() > deadline:
             break
-        keyword = clean(str(item.get("keyword") or item.get("title") or ""))
-        if not keyword:
+        own_url = clean(str(item.get("url") or ""))
+        if own_url.startswith(("http://", "https://")) and not _is_blocked_url(own_url):
+            cached_entry = cache.get(own_url) or {}
+            hint_title = clean(str(item.get("title") or item.get("keyword") or ""))
+            cached_page_title = clean(str(cached_entry.get("pageTitle") or ""))
+            use_cache = bool(cached_entry)
+            if use_cache:
+                cached_image = str(cached_entry.get("image") or "")
+                if not (
+                    cached_image.startswith(("http://", "https://"))
+                    and cached_entry.get("verified") is True
+                    and int(cached_entry.get("version") or 0)
+                    >= IMAGE_CACHE_VERSION
+                    and time.time() - float(cached_entry.get("at") or 0)
+                    < IMAGE_CACHE_TTL
+                ):
+                    use_cache = False
+            if (
+                use_cache
+                and hint_title
+                and cached_page_title
+                and not (
+                    titles_match(hint_title, cached_page_title)
+                    or _text_matches_issue(
+                        hint_title, "", candidate_title=cached_page_title
+                    )
+                )
+            ):
+                use_cache = False
+            entry = resolve_article_image(
+                own_url, cached_entry if use_cache else {}
+            )
+            cache[own_url] = entry
+            changed = True
+            if apply_entry(item, own_url, entry):
+                item.pop("imageProvider", None)
             continue
-        candidates = _fetch_articles_from_naver(keyword, limit=3)
+
+        keyword = clean(str(item.get("keyword") or ""))
+        item_title = clean(str(item.get("title") or ""))
+        search_query = keyword or item_title
+        if not search_query:
+            continue
+        candidates = _fetch_articles_from_naver(search_query, limit=5)
         if not candidates:
-            google_hit = fetch_article_for_keyword(keyword)
+            google_hit = fetch_article_for_keyword(search_query)
             if google_hit:
                 candidates = [google_hit]
-        item_title = str(item.get("title") or "")
         for cand in candidates:
-            url = str(cand.get("url") or "")
-            if not url or _is_blocked_url(url):
+            if time.time() > deadline:
+                break
+            url = clean(str(cand.get("url") or ""))
+            ctitle = clean(str(cand.get("title") or ""))
+            if not url or _is_blocked_url(url) or not ctitle:
                 continue
-            if item_title and not _text_matches_issue(
-                item_title, keyword, candidate_title=str(cand.get("title") or "")
+            if not _text_matches_issue(
+                item_title or keyword, keyword, candidate_title=ctitle
+            ):
+                continue
+            if (
+                item_title
+                and keyword
+                and not titles_match(item_title, keyword)
+                and not _fallback_article_matches(item_title, keyword, ctitle)
             ):
                 continue
             entry = resolve_article_image(url, cache.get(url) or {})
             cache[url] = entry
             changed = True
-            image = str(entry.get("image") or "")
-            if image.startswith(("http://", "https://")):
-                item["image"] = image
-                if not item.get("imageProvider"):
-                    item["imageProvider"] = "네이버 뉴스 검색"
-                if not item.get("url") and not item.get("originalUrl"):
-                    item["url"] = url
-                    item["urlSource"] = str(cand.get("urlSource") or "naver")
-                if not item.get("originalUrl"):
-                    publisher = str(entry.get("publisher") or "")
-                    if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
-                        item["originalUrl"] = publisher
-                break
-            if time.time() > deadline:
-                break
+            if not apply_entry(item, url, entry):
+                continue
+            item["imageProvider"] = "네이버 뉴스 검색"
+            item["url"] = url
+            item["urlSource"] = str(cand.get("urlSource") or "naver")
+            if not item_title or titles_match(item_title, keyword):
+                item["title"] = clean_title(ctitle)
+            break
+
     if changed:
         _save_image_cache(cache)
     return sum(
@@ -4262,6 +4874,202 @@ def enrich_missing_images_via_naver(
         if str(it.get("image") or "").startswith(("http://", "https://"))
     )
 
+
+def _fallback_search_queries(keyword: str) -> list[str]:
+    base = clean(str(keyword or ""))
+    if not base:
+        return []
+    plain = re.sub(r"[^\w가-힣\s]", " ", base)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    raw_words: list[str] = []
+    for word in re.findall(r"[가-힣A-Za-z0-9]{2,}", plain):
+        if word in raw_words:
+            continue
+        if not extract_key_tokens(word):
+            continue
+        raw_words.append(word)
+    queries: list[str] = []
+    candidates = [base, plain]
+    if raw_words:
+        for other in raw_words[1:3]:
+            candidates.append(f"{raw_words[0]} {other}")
+        if len(raw_words) >= 3:
+            candidates.append(f"{raw_words[1]} {raw_words[2]}")
+        candidates.extend(raw_words[:4])
+    for candidate in candidates:
+        value = clean(candidate)
+        if value and value not in queries:
+            queries.append(value)
+    return queries[:8]
+
+
+def _clear_content_cache_errors(urls: list[str]) -> None:
+    cache = _load_content_cache()
+    changed = False
+    for url in urls:
+        url = str(url or "").strip()
+        if not url:
+            continue
+        entry = cache.get(url)
+        if isinstance(entry, dict) and not entry.get("content") and entry.get("error"):
+            cache.pop(url, None)
+            changed = True
+    if changed:
+        _save_content_cache(cache)
+
+
+def _repair_trend_article_fallbacks(
+    search_items: list[dict], budget: float = 12
+) -> int:
+    """본문/이미지를 못 구한 검색 이슈에 접근 가능한 관련 기사를 다시 연결한다."""
+    targets = [
+        it
+        for it in (search_items or [])
+        if isinstance(it, dict)
+        and clean(str(it.get("keyword") or ""))
+        and (
+            not str(it.get("image") or "").startswith(("http://", "https://"))
+            or len(clean(str(it.get("content") or ""))) < 120
+        )
+    ]
+    if not targets:
+        return 0
+    content_cache = _load_content_cache()
+    image_cache = _load_image_cache()
+    changed = False
+    repaired = 0
+    deadline = time.time() + max(1.0, float(budget))
+
+    for item in targets:
+        if time.time() > deadline:
+            break
+        keyword = clean(str(item.get("keyword") or ""))
+        keyword_tokens = extract_key_tokens(keyword)
+        title = clean(str(item.get("title") or keyword))
+        sources = set(str(s) for s in (item.get("sources") or []))
+        trend_only = (
+            not (sources & {"nate", "naver", "gnews"})
+            or titles_match(title, keyword)
+        )
+        current_url = clean(str(item.get("url") or ""))
+        seen_urls: set[str] = {current_url}
+        chosen: dict | None = None
+
+        for query in _fallback_search_queries(keyword):
+            if chosen is not None or time.time() > deadline:
+                break
+            candidates = list(_fetch_articles_from_naver(query, limit=5))
+            if not candidates:
+                google_hit = fetch_article_for_keyword(query)
+                if google_hit:
+                    candidates = [google_hit]
+            for cand in candidates:
+                if time.time() > deadline:
+                    break
+                url = clean(str(cand.get("url") or ""))
+                ctitle = clean(str(cand.get("title") or ""))
+                if (
+                    not url
+                    or not ctitle
+                    or url in seen_urls
+                    or _is_blocked_url(url)
+                ):
+                    continue
+                seen_urls.add(url)
+                strict = _fallback_article_matches(title, keyword, ctitle)
+
+                c_entry = content_cache.get(url) or {}
+                if not c_entry.get("content") or c_entry.get("error"):
+                    c_entry = resolve_article_content(url, {})
+                else:
+                    c_entry = resolve_article_content(url, c_entry)
+                content_cache[url] = c_entry
+                changed = True
+                page_title = clean(str(c_entry.get("pageTitle") or ""))
+                content = clean(str(c_entry.get("content") or ""))
+                if not content:
+                    continue
+
+                if not strict:
+                    if not trend_only or not keyword_tokens or not issues_similar_tokens(
+                        keyword_tokens,
+                        extract_key_tokens(ctitle) | extract_key_tokens(content),
+                    ):
+                        continue
+                keyword_check = keyword if strict else ""
+                if not (
+                    _page_matches_issue(ctitle, keyword_check, page_title, content)
+                    or _page_matches_issue(ctitle, "", page_title, content)
+                ):
+                    continue
+
+                i_entry = image_cache.get(url) or {}
+                if not str(i_entry.get("image") or "").startswith(("http://", "https://")):
+                    i_entry = resolve_article_image(url, {})
+                else:
+                    i_entry = resolve_article_image(url, i_entry)
+                image_cache[url] = i_entry
+                changed = True
+                image = clean(str(i_entry.get("image") or ""))
+                if not (
+                    image.startswith(("http://", "https://"))
+                    and not _looks_like_logo(image)
+                    and i_entry.get("verified") is True
+                ):
+                    continue
+                image_title = clean(str(i_entry.get("pageTitle") or ""))
+                if image_title and not (
+                    titles_match(ctitle, image_title)
+                    or _text_matches_issue(ctitle, "", candidate_title=image_title)
+                ):
+                    continue
+                chosen = {
+                    "url": url,
+                    "title": ctitle,
+                    "urlSource": str(cand.get("urlSource") or ""),
+                    "content": content,
+                    "image": image,
+                    "publisher": str(i_entry.get("publisher") or c_entry.get("publisher") or ""),
+                }
+                break
+
+        if chosen is None:
+            continue
+        old_url = current_url
+        alts = item.get("alt_urls") if isinstance(item.get("alt_urls"), list) else []
+        alts = [
+            str(a).strip()
+            for a in alts
+            if str(a).strip() and str(a).strip() != chosen["url"]
+        ]
+        if old_url and old_url != chosen["url"] and old_url not in alts:
+            alts.append(old_url)
+        item["alt_urls"] = alts
+        item["url"] = chosen["url"]
+        host = (urllib.parse.urlparse(chosen["url"]).hostname or "").lower()
+        if chosen["urlSource"]:
+            item["urlSource"] = chosen["urlSource"]
+        elif "nate.com" in host:
+            item["urlSource"] = "nate"
+        elif "naver.com" in host:
+            item["urlSource"] = "naver"
+        elif "google.com" in host:
+            item["urlSource"] = "gnews"
+        item["title"] = clean_title(chosen["title"])
+        item["content"] = chosen["content"]
+        item["image"] = chosen["image"]
+        publisher = clean(chosen["publisher"])
+        if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
+            item["originalUrl"] = publisher
+        item.pop("summary", None)
+        item.pop("imageOrigin", None)
+        item["imageProvider"] = "네이버 뉴스 검색"
+        repaired += 1
+
+    if changed:
+        _save_content_cache(content_cache)
+        _save_image_cache(image_cache)
+    return repaired
 
 def fetch_article_for_keyword(keyword: str) -> dict | None:
     """URL이 없는 키워드에 대해 구글뉴스 → 네이버 뉴스 검색 순으로 실제 기사 링크를 보완한다."""
@@ -4638,8 +5446,22 @@ def fetch_google_trends() -> dict:
         if not any("가" <= ch <= "힣" for ch in keyword):
             continue
         traffic = clean(item.findtext("ht:approx_traffic", namespaces=ns) or "")
-        news_title = clean(item.findtext("ht:news_item/ht:news_item_title", namespaces=ns) or "")
-        news_url = clean(item.findtext("ht:news_item/ht:news_item_url", namespaces=ns) or "")
+        news_title = ""
+        news_url = ""
+        for news_item in item.findall("ht:news_item", ns):
+            candidate_title = clean(
+                news_item.findtext("ht:news_item_title", namespaces=ns) or ""
+            )
+            candidate_url = clean(
+                news_item.findtext("ht:news_item_url", namespaces=ns) or ""
+            )
+            if (
+                candidate_title
+                and candidate_url
+                and trend_news_matches_keyword(keyword, candidate_title)
+            ):
+                news_title, news_url = candidate_title, candidate_url
+                break
         pub = item.findtext("pubDate") or ""
         if not first_pub:
             first_pub = pub
@@ -4977,7 +5799,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         if any(issues_similar_tokens(tokens, prev) for prev in selected_news_tokens):
             continue
         item = _build_cluster_item(
-            cluster["members"], keyword=keyword, mode="news"
+            cluster["members"], keyword=keyword, mode="news", rep=cluster.get("rep")
         )
         used_news_keywords.add(norm_kw)
         selected_news_tokens.append(tokens)
@@ -5001,7 +5823,12 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         has_signal = bool(signal_members)
         has_gtrends = bool(gtrend_members)
         priority = 0 if (has_signal and has_gtrends) else (1 if (has_signal or has_gtrends) else 2)
-        rep = _representative_entry(members)
+        focus_sets = [
+            set(m.get("tokens") or set())
+            for m in members
+            if m.get("kind") == "trend" and m.get("tokens")
+        ]
+        rep = _representative_entry(members, focus_token_sets=focus_sets)
         rep_title = str(rep.get("title") if rep else "")
         if signal_members:
             keyword = clean(str(signal_members[0].get("keyword") or ""))
@@ -5047,7 +5874,10 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         if any(issues_similar_tokens(candidate["tokens"], prev) for prev in selected_search_tokens):
             continue
         item = _build_cluster_item(
-            candidate["members"], keyword=keyword, mode="search"
+            candidate["members"],
+            keyword=keyword,
+            mode="search",
+            rep=candidate.get("rep"),
         )
         item["rank"] = len(sc_items) + 1
         used_search_keywords.add(norm_kw)
@@ -5089,6 +5919,13 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         except Exception as exc:
             errors.append(f"contents: {exc}")
             content_count = 0
+        # 본문 보완 과정에서 대표 URL이 바뀐 항목은 새 URL의 이미지로 다시 맞춘다.
+        try:
+            image_count = max(
+                image_count, enrich_images(enrich_news, enrich_search)
+            )
+        except Exception as exc:
+            errors.append(f"images refresh: {exc}")
 
         missing_news = [
             it
@@ -5110,10 +5947,10 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
                 ) or fetch_article_for_keyword(str(it.get("keyword") or ""))
                 if not hit or not hit.get("url"):
                     continue
-                if not _text_matches_issue(
+                if not _fallback_article_matches(
                     str(it.get("title") or ""),
                     str(it.get("keyword") or ""),
-                    candidate_title=str(hit.get("title") or ""),
+                    str(hit.get("title") or ""),
                 ):
                     continue
                 if old_url and old_url != hit["url"]:
@@ -5121,16 +5958,29 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
                     if old_url not in alts:
                         alts.append(old_url)
                     it["alt_urls"] = alts
-                    # 대표 URL이 바뀌면 이전 URL에서 가져온 이미지/원문주소는 버린다.
+                    # 대표 URL이 바뀌면 이전 URL에서 가져온 이미지/본문/원문주소는 버린다.
                     it["image"] = ""
                     it.pop("imageProvider", None)
                     it.pop("imageOrigin", None)
                     it.pop("originalUrl", None)
+                    it.pop("summary", None)
+                if old_url != hit["url"]:
+                    it.pop("content", None)
                 it["url"] = hit["url"]
                 it["urlSource"] = hit.get("urlSource", "naver")
                 it["title"] = clean_title(
                     str(hit.get("title") or it.get("title") or it.get("keyword") or "")
                 )
+            retry_urls: list[str] = []
+            for it in missing:
+                for key in ("url", "originalUrl"):
+                    value = str(it.get(key) or "").strip()
+                    if value:
+                        retry_urls.append(value)
+                for alt_url in it.get("alt_urls") or []:
+                    if isinstance(alt_url, str) and alt_url.strip():
+                        retry_urls.append(alt_url.strip())
+            _clear_content_cache_errors(retry_urls)
             try:
                 if label == "search":
                     enrich_images([], missing, budget=12)
@@ -5142,6 +5992,11 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
                     content_count += enrich_contents(missing, [], budget=12)
             except Exception as exc:
                 errors.append(f"{label} fallback: {exc}")
+
+        try:
+            _repair_trend_article_fallbacks(enrich_search, budget=12)
+        except Exception as exc:
+            errors.append(f"trend article repair: {exc}")
 
         try:
             image_count = max(
