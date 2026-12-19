@@ -842,6 +842,94 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
+/* 도식 흐름 애니메이션: 현재 상세 페이지만 순차 등장 후 화살표·점이 은은하게 흐른다 */
+.article-content .diagram-step:nth-child(1) {
+  --diagram-step-delay: 70ms;
+}
+.article-content .diagram-step:nth-child(2) {
+  --diagram-step-delay: 190ms;
+}
+.article-content .diagram-step:nth-child(3) {
+  --diagram-step-delay: 310ms;
+}
+.article-content .diagram-step:nth-child(4) {
+  --diagram-step-delay: 430ms;
+}
+.article-content .diagram-step:nth-child(5) {
+  --diagram-step-delay: 550ms;
+}
+
+.detail-slide:not([aria-hidden="true"]) .news-diagram .diagram-step {
+  animation: diagramStepIn 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--diagram-step-delay, 0ms);
+}
+
+.detail-slide:not([aria-hidden="true"])
+  .diagram-flow
+  .diagram-step
+  + .diagram-step::before {
+  animation:
+    diagramArrowIn 300ms ease both,
+    diagramArrowPulse 1500ms ease-in-out
+      calc(var(--diagram-step-delay, 0ms) + 420ms) infinite alternate;
+}
+
+.detail-slide:not([aria-hidden="true"])
+  .diagram-timeline
+  .diagram-step::before {
+  animation: timelineDotPulse 2200ms ease-in-out
+    calc(var(--diagram-step-delay, 0ms) + 300ms) infinite;
+}
+
+@keyframes diagramStepIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes diagramArrowIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes diagramArrowPulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes timelineDotPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+    opacity: 0.85;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.16);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-slide .news-diagram .diagram-step,
+  .detail-slide .news-diagram .diagram-step + .diagram-step::before,
+  .detail-slide .diagram-timeline .diagram-step::before {
+    animation: none !important;
+  }
+}
+
 /* ---------- update fold animation ---------- */
 .page-turn {
   position: absolute;
