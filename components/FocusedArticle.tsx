@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { articleLinkItems, tileBackground } from "@/lib/display";
@@ -34,6 +34,15 @@ export default function FocusedArticle({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const closingRef = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastY: number;
+    startTime: number;
+    lastTime: number;
+    active: boolean;
+  } | null>(null);
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const aiTitle = item.aiTitle?.trim() || "";
@@ -56,7 +65,12 @@ export default function FocusedArticle({
   const requestClose = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    dragRef.current = null;
     const card = cardRef.current;
+    if (card) {
+      card.style.transition = "";
+      card.style.translate = "";
+    }
     const backdrop = backdropRef.current;
     const content = contentRef.current;
     const heroText = heroTextRef.current;
@@ -255,6 +269,94 @@ export default function FocusedArticle({
     background: `radial-gradient(120% 90% at 20% 0%, rgba(125,211,252,.16), transparent 60%), ${tileBackground(item)}`,
   };
 
+  const handleHeroPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    if (closingRef.current) return;
+    const target = event.target as Element | null;
+    if (target?.closest("button, a")) return;
+    const now = performance.now();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastY: event.clientY,
+      startTime: now,
+      lastTime: now,
+      active: false,
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleHeroPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    drag.lastY = event.clientY;
+    drag.lastTime = performance.now();
+    if (!drag.active) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy > 0 && dy > Math.abs(dx) * 1.15) {
+        drag.active = true;
+        const card = cardRef.current;
+        if (card) card.style.transition = "none";
+      } else {
+        dragRef.current = null;
+        return;
+      }
+    }
+    if (drag.active) {
+      event.preventDefault();
+      const card = cardRef.current;
+      if (card) {
+        card.style.translate = `0px ${Math.max(0, dy)}px`;
+      }
+    }
+  };
+
+  const handleHeroPointerEnd = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    cancelled: boolean
+  ) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    if (!drag.active) return;
+    const card = cardRef.current;
+    const dy = drag.lastY - drag.startY;
+    const elapsed = Math.max(1, drag.lastTime - drag.startTime);
+    const velocity = dy / elapsed;
+    const threshold = Math.max(56, (card?.offsetHeight ?? 480) * 0.12);
+    const shouldClose =
+      !cancelled && (dy >= threshold || (dy > 28 && velocity > 0.55));
+    if (!card) {
+      if (shouldClose) requestClose();
+      return;
+    }
+    if (shouldClose) {
+      card.style.transition = "";
+      card.style.translate = "";
+      requestClose();
+      return;
+    }
+    card.style.transition = "translate 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+    card.style.translate = "";
+    window.setTimeout(() => {
+      if (cardRef.current === card && !closingRef.current) {
+        card.style.transition = "";
+      }
+    }, 200);
+  };
+
   return (
     <>
       <div
@@ -272,7 +374,14 @@ export default function FocusedArticle({
           className="focus-card pointer-events-auto relative flex flex-col overflow-hidden rounded-2xl border border-[#2a3648] bg-[#0d131d] shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
         >
           {/* 상단 이미지/키워드 영역 */}
-          <div className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden">
+          <div
+            className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden"
+            style={{ touchAction: "none" }}
+            onPointerDown={handleHeroPointerDown}
+            onPointerMove={handleHeroPointerMove}
+            onPointerUp={(event) => handleHeroPointerEnd(event, false)}
+            onPointerCancel={(event) => handleHeroPointerEnd(event, true)}
+          >
             {item.image && failedImage !== item.image ? (
               <img
                 src={item.image}
