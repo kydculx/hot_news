@@ -77,6 +77,11 @@ interface ShimmerSpec {
   duration: number;
 }
 
+interface EdgeGlowSpec {
+  delay: number;
+  duration: number;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -131,6 +136,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
   const [shimmerTiles, setShimmerTiles] = useState<Map<string, ShimmerSpec>>(
+    () => new Map()
+  );
+  const [edgeGlowTiles, setEdgeGlowTiles] = useState<Map<string, EdgeGlowSpec>>(
     () => new Map()
   );
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
@@ -247,6 +255,77 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           setShimmerTiles(specs);
           clearTimer = window.setTimeout(() => {
             if (!stopped) setShimmerTiles(new Map());
+          }, maxLife);
+        }
+        schedule();
+      }, delay);
+    };
+
+    schedule();
+    return () => {
+      stopped = true;
+      if (nextTimer !== null) window.clearTimeout(nextTimer);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+    };
+  }, []);
+
+  /* 랜덤 타일 테두리 빛 효과 */
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    let stopped = false;
+    let nextTimer: number | null = null;
+    let clearTimer: number | null = null;
+    let previousKeys = new Set<string>();
+
+    const schedule = () => {
+      const delay = 2800 + Math.random() * 3400;
+      nextTimer = window.setTimeout(() => {
+        if (stopped) return;
+        if (clearTimer !== null) {
+          window.clearTimeout(clearTimer);
+          clearTimer = null;
+        }
+        const allKeys = Array.from(
+          document.querySelectorAll<HTMLElement>(".tile")
+        )
+          .map((tile) => tile.dataset.k || "")
+          .filter(Boolean);
+        if (allKeys.length) {
+          const freshKeys = allKeys.filter((key) => !previousKeys.has(key));
+          const available = freshKeys.length ? freshKeys : allKeys;
+          const count = Math.min(
+            available.length,
+            Math.random() < 0.8 ? 1 : 2
+          );
+          const chosen: string[] = [];
+          while (chosen.length < count) {
+            const pick =
+              available[Math.floor(Math.random() * available.length)];
+            if (pick && !chosen.includes(pick)) chosen.push(pick);
+          }
+          previousKeys = new Set(chosen);
+          const specs = new Map<string, EdgeGlowSpec>();
+          let maxLife = 0;
+          chosen.forEach((key, index) => {
+            const spec: EdgeGlowSpec = {
+              delay:
+                count > 1
+                  ? index * 220 + Math.round(Math.random() * 160)
+                  : 0,
+              duration: Math.round(2200 + Math.random() * 1000),
+            };
+            specs.set(key, spec);
+            maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
+          });
+          setEdgeGlowTiles(specs);
+          clearTimer = window.setTimeout(() => {
+            if (!stopped) setEdgeGlowTiles(new Map());
           }, maxLife);
         }
         schedule();
@@ -798,6 +877,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 const dir = movementDir(item);
                 const locked = lockedKeys.has(item.keyword);
                 const shimmer = shimmerTiles.get(item.keyword);
+                const edgeGlow = edgeGlowTiles.get(item.keyword);
                 const style = {
                   left: rect.x,
                   top: rect.y,
@@ -812,6 +892,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                         "--shimmer-duration": `${shimmer.duration}ms`,
                       }
                     : null),
+                  ...(edgeGlow
+                    ? {
+                        "--edge-glow-delay": `${edgeGlow.delay}ms`,
+                        "--edge-glow-duration": `${edgeGlow.duration}ms`,
+                      }
+                    : null),
                   ...(locked ? { transition: "none" } : null),
                 } as CSSProperties;
                 const classes = [
@@ -823,6 +909,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   fxReveal.has(item.keyword) ? "page-reveal" : "",
                   fxGlow.has(item.keyword) ? "tile-text-glow" : "",
                   shimmer ? "tile-shimmer" : "",
+                  edgeGlow ? "tile-edge-glow" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");

@@ -354,6 +354,75 @@ body.folding .tile.touch-hover .tile-photo img {
   }
 }
 
+@property --edge-glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* 랜덤 타일 테두리 빛: 테두리만 따라 밝은 빛줄기가 한 바퀴 훑고 지나간다 */
+.tile.tile-edge-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 2px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--edge-glow-angle, 0deg),
+    rgba(125, 211, 252, 0) 0deg 280deg,
+    rgba(125, 211, 252, 0.2) 310deg,
+    rgba(186, 230, 253, 0.7) 334deg,
+    rgba(255, 255, 255, 0.98) 347deg,
+    rgba(186, 230, 253, 0.55) 354deg,
+    rgba(125, 211, 252, 0) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  filter: drop-shadow(0 0 5px rgba(125, 211, 252, 0.4));
+  animation: tileEdgeGlow var(--edge-glow-duration, 2.4s)
+    cubic-bezier(0.37, 0, 0.63, 1) var(--edge-glow-delay, 0ms) forwards;
+  mix-blend-mode: screen;
+  will-change: opacity;
+}
+
+@keyframes tileEdgeGlow {
+  0% {
+    --edge-glow-angle: 0deg;
+    opacity: 0;
+  }
+  10% {
+    --edge-glow-angle: 36deg;
+    opacity: 0.95;
+  }
+  50% {
+    --edge-glow-angle: 180deg;
+    opacity: 0.95;
+  }
+  90% {
+    --edge-glow-angle: 324deg;
+    opacity: 0.9;
+  }
+  100% {
+    --edge-glow-angle: 360deg;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile.tile-edge-glow::before {
+    animation: none;
+    display: none;
+  }
+}
+
 .tile.sel {
   z-index: 4;
 }
