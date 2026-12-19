@@ -1580,15 +1580,20 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 날짜·시간·숫자는 정말 핵심적인 것만 굵게 강조하고, 지나가는 모든 숫자를 다 강조하지 마라. "
         "사건 시각처럼 꼭 필요한 숫자는 '17일 오후 2시12분'처럼 한 덩어리로 감싸라.\n"
         "- 숫자 비교, 순위, 일정, 지역 목록, 원인과 결과, 찬반 의견처럼 표로 정리하면 훨씬 이해하기 쉬운 "
-        "내용은 글 중간에 <table>...</table> 표를 만들어 넣어라. 표가 자연스럽지 않은 기사는 억지로 넣지 마라.\n"
-        "- 표는 <table><thead><tr><th>항목</th>...</tr></thead><tbody><tr><td>내용</td>...</tr></tbody></table> "
-        "형식으로 쓰고, 행은 2~5개 정도로 짧게, 셀에는 핵심만 쉬운 말로 써라. 표 앞뒤에는 표를 설명하는 "
-        "짧은 문단을 넣어라.\n"
+        "내용은 <table>...</table> 표를 만들어 넣어라. 표가 자연스럽지 않은 기사는 억지로 넣지 마라.\n"
+        "- 표는 <table><caption>표 제목</caption><thead><tr><th>항목</th>...</tr></thead>"
+        "<tbody><tr><td>내용</td>...</tr></tbody></table> 형식으로 쓰고, 행은 2~5개 정도로 짧게, "
+        "셀에는 핵심만 쉬운 말로 써라.\n"
+        "- 표의 <caption>에는 이 표가 무엇을 비교·정리한 것인지 기사 내용에 맞게 구체적으로 써라. "
+        "'표', '비교', '현황', '정리', '핵심 내용' 같은 막연한 제목은 쓰지 마라. "
+        "(예: <caption>주요 호텔 딸기 뷔페 가격 인상률</caption>, <caption>지역별 예상 적설량</caption>)\n"
         "- 표 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
+        "- 모든 표·도식·stats·bars 위에는 무엇에 대한 내용인지 한눈에 알 수 있는 구체적인 제목을 반드시 "
+        "붙여라. '핵심 숫자', '사건 흐름', '사건 전개', '주요 일정', '비교', '결과' 같은 막연한 제목은 쓰지 마라.\n"
         "- 절차, 원인→과정→결과, 시간 순서, 찬반·주장과 실제 비교처럼 간단한 도식으로 보여주면 이해가 "
         "쉬운 내용은 글 중간에 아래 형식의 도식 블록을 넣어라. 실제 그림 대신 글상자와 화살표로 표현한다. "
         "도식이 억지스러운 기사에는 넣지 마라.\n"
-        "  <diagram type=\"flow\" title=\"도식 제목\">\n"
+        "  <diagram type=\"flow\" title=\"도식이 무엇을 보여주는지 구체적인 제목\">\n"
         "  <step label=\"원인\">짧은 내용</step>\n"
         "  <step label=\"과정\">짧은 내용</step>\n"
         "  <step label=\"결과\">짧은 내용</step>\n"
@@ -1597,17 +1602,20 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "우선 사용해라. 항목별 정리나 양쪽 비교는 표 또는 compare 도식을 상황에 맞게 골라라.\n"
         "- 도식 type은 flow(순서·원인→결과), timeline(날짜·시각별 사건 전개), compare(양쪽 비교)만 사용해라. "
         "timeline은 label에 날짜나 시각을 적고 step 2~5개를 써라. compare는 step 2개를 써라. step은 2~5개, "
-        "각 step 내용은 한 문장 이하로 짧게 쓰고 label은 짧게 적어라. 도식 앞뒤에는 도식을 설명하는 짧은 "
-        "문단을 넣어라.\n"
+        "각 step 내용은 한 문장 이하로 짧게 쓰고 label은 짧게 적어라. 도식의 title에는 이 도식이 무엇에 "
+        "대한 것인지 기사 내용에 맞게 구체적으로 적어라. (예: title=\"남가좌동 빌라 화재 사건 경과\")\n"
         "- 핵심 숫자(비율, 금액, 인원, 기간 등) 2~4개를 한눈에 보여주면 이해가 쉬운 기사는 아래 stats 블록을 "
-        "넣어라. 각 stat의 내용은 짧은 숫자와 단위만 쓰고 label에 설명을 적어라.\n"
-        "  <stats title=\"핵심 숫자\">\n"
+        "넣어라. 각 stat의 내용은 짧은 숫자와 단위만 쓰고 label에 설명을 적어라. stats의 title에는 이 "
+        "숫자들이 무엇을 보여주는지 구체적으로 적어라. (예: title=\"화재 피해 및 구속 현황\")\n"
+        "  <stats title=\"매출 실적 핵심 수치\">\n"
         "  <stat label=\"매출 증가율\">366%</stat>\n"
         "  <stat label=\"분기 매출\">636억 달러</stat>\n"
         "  </stats>\n"
         "- 숫자 크기를 막대로 비교하면 이해가 쉬운 기사(지지율, 비율, 순위, 매출 비교 등)는 아래 bars 블록을 "
-        "넣어라. bar는 2~5개, value에는 비교할 숫자만 쓰고 태그 안에는 화면에 보여줄 값을 써라.\n"
-        "  <bars title=\"비교\">\n"
+        "넣어라. bar는 2~5개, value에는 비교할 숫자만 쓰고 태그 안에는 화면에 보여줄 값을 써라. bars의 "
+        "title에는 무엇을 비교하는지 기사 내용에 맞게 구체적으로 적어라. (예: title=\"삼성전자·SK하이닉스 "
+        "고점 대비 하락률\")\n"
+        "  <bars title=\"찬성·반대 의견 비율\">\n"
         "  <bar label=\"찬성\" value=\"54\">54%</bar>\n"
         "  <bar label=\"반대\" value=\"41\">41%</bar>\n"
         "  </bars>\n"
@@ -1615,7 +1623,7 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "- 표·도식·stats·bars 같은 시각화 블록은 첫 소개 문단 바로 아래(기사 맨 앞)에 빈 줄을 두고 "
         "배치해라. 본문 중간에 흩어 놓지 말고, 시각화가 여러 개면 첫 문단 아래에 이어서 배치해라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
-        "- 본문 HTML은 <p>, 위 두 종류의 <span>, 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td>, "
+        "- 본문 HTML은 <p>, 위 두 종류의 <span>, 표를 위한 <table>, <caption>, <thead>, <tbody>, <tr>, <th>, <td>, "
         "도식을 위한 <diagram>, <step>, 숫자 카드를 위한 <stats>, <stat>, 막대 비교를 위한 <bars>, <bar> "
         "태그만 사용해라. <br>, <strong>, <b>, <em>, <div>, <ul>, <li> 등 다른 태그는 쓰지 마라.\n"
         "- 제목은 사람들이 궁금해하고 클릭하고 싶어지는 자극적이지만 기사 핵심·사건·주제와 어긋나지 "
@@ -1879,6 +1887,141 @@ _EASY_TABLE_TAGS = {"table", "thead", "tbody", "tfoot", "tr", "th", "td", "capti
 _EASY_TABLE_TAG_RE = re.compile(r"^<\s*(/?)\s*([a-zA-Z0-9]+)")
 
 
+_GENERIC_VISUAL_TITLES = {
+    "핵심숫자",
+    "핵심수치",
+    "핵심내용",
+    "핵심정리",
+    "핵심정보",
+    "주요수치",
+    "주요숫자",
+    "주요내용",
+    "주요현황",
+    "사건흐름",
+    "사건전개",
+    "사건경과",
+    "사건정리",
+    "사건진행",
+    "주요시점",
+    "주요일정",
+    "투표결과",
+    "비교",
+    "결과",
+    "현황",
+    "정리",
+    "도식",
+    "표",
+    "내용",
+    "핵심",
+    "요약",
+    "타임라인",
+    "흐름",
+    "통계",
+}
+_GENERIC_VISUAL_TITLE_RE = re.compile(
+    r"^(?:핵심|주요|사건|전체|간단)?"
+    r"(?:숫자|수치|내용|정보|정리|요약|현황|흐름|전개|경과|진행|시점|일정|비교|결과|타임라인|통계)"
+    r"(?:정리|요약)?$"
+)
+_GENERIC_DIAGRAM_LABELS = {
+    "원인",
+    "과정",
+    "결과",
+    "변화",
+    "시작",
+    "끝",
+    "사건",
+    "단계",
+    "문제",
+    "해결",
+    "효과",
+    "내용",
+    "핵심",
+    "전",
+    "후",
+}
+
+
+def _is_generic_visual_title(title: str) -> bool:
+    value = clean(title).strip(" .,'\"·:;-")
+    if not value:
+        return True
+    key = re.sub(r"\s+", "", value).lower()
+    return key in _GENERIC_VISUAL_TITLES or bool(
+        _GENERIC_VISUAL_TITLE_RE.match(key)
+    )
+
+
+def _join_visual_labels(labels: list[str], suffix: str) -> str:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for label in labels:
+        value = clean(label).strip(" .,·")
+        if not value:
+            continue
+        key = re.sub(r"\s+", "", value).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(value)
+    if not cleaned:
+        return ""
+    text = " · ".join(cleaned[:3])
+    if len(cleaned) > 3:
+        text += " 등"
+    return f"{text} {suffix}".strip()[:60]
+
+
+def _visual_title_or_fallback(title: str, fallback: str) -> str:
+    value = clean(title)[:60].strip()
+    if value and not _is_generic_visual_title(value):
+        return value
+    fallback_value = clean(fallback)[:60].strip()
+    return fallback_value or value
+
+
+def _fallback_diagram_title(
+    diagram_type: str, steps: list[tuple[str, str]]
+) -> str:
+    labels = [label for label, _ in steps if label]
+    good_labels = [
+        label
+        for label in labels
+        if re.sub(r"\s+", "", label).lower() not in _GENERIC_DIAGRAM_LABELS
+    ]
+    if diagram_type == "compare":
+        picked = good_labels[:2] or labels[:2]
+        if picked:
+            return f"{' · '.join(picked)} 비교"[:60]
+        return "양쪽 내용 비교"
+    if diagram_type == "timeline":
+        if len(labels) >= 2:
+            return f"{labels[0]}부터 {labels[-1]}까지"[:60]
+        if good_labels:
+            return f"{good_labels[0]} 중심 시간순 정리"[:60]
+        first_text = clean(steps[0][1])[:22] if steps else ""
+        return f"{first_text} 등 시간순 정리"[:60] if first_text else "시간순 정리"
+    picked = good_labels[:3] or labels[:3]
+    if picked:
+        return f"{' → '.join(picked)} 흐름"[:60]
+    first_text = clean(steps[0][1])[:22] if steps else ""
+    return f"{first_text} 등 흐름"[:60] if first_text else "원인과 결과 흐름"
+
+
+def _fallback_stats_title(labels: list[str]) -> str:
+    return _join_visual_labels(labels, "주요 수치") or "주요 수치"
+
+
+def _fallback_bars_title(labels: list[str]) -> str:
+    return _join_visual_labels(labels, "비교") or "항목별 비교"
+
+
+def _fallback_table_caption(headers: list[str]) -> str:
+    skip = {"항목", "내용", "구분", "번호", "명칭"}
+    meaningful = [header for header in headers if clean(header) not in skip]
+    return _join_visual_labels(meaningful, "정리") or "항목별 내용 정리"
+
+
 def _diagram_attr(name: str, text: str) -> str:
     match = re.search(
         rf"{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))",
@@ -1896,7 +2039,7 @@ def _build_diagram_html(attrs: str, inner: str) -> str:
     diagram_type = _diagram_attr("type", attrs).lower()
     if diagram_type not in ("flow", "compare", "timeline"):
         diagram_type = "flow"
-    title = clean(_diagram_attr("title", attrs))[:80]
+    raw_title = clean(_diagram_attr("title", attrs))[:60]
     steps: list[tuple[str, str]] = []
     for step_match in re.finditer(
         r"<step\b([^>]*)>(.*?)</step>", str(inner or ""), re.I | re.S
@@ -1912,6 +2055,9 @@ def _build_diagram_html(attrs: str, inner: str) -> str:
         return ""
     if diagram_type == "compare" and len(steps) > 2:
         steps = steps[:2]
+    title = _visual_title_or_fallback(
+        raw_title, _fallback_diagram_title(diagram_type, steps)
+    )
     title_html = (
         f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
         if title
@@ -1952,7 +2098,7 @@ def _parse_first_number(raw: str) -> float | None:
 
 def _build_stats_html(attrs: str, inner: str) -> str:
     """<stats>/<stat> 블록을 핵심 숫자 카드 HTML로 변환한다."""
-    title = clean(_diagram_attr("title", attrs))[:60]
+    raw_title = clean(_diagram_attr("title", attrs))[:60]
     stats: list[tuple[str, str]] = []
     for stat_match in re.finditer(
         r"<stat\b([^>]*)>(.*?)</stat>", str(inner or ""), re.I | re.S
@@ -1966,6 +2112,9 @@ def _build_stats_html(attrs: str, inner: str) -> str:
             break
     if len(stats) < 2:
         return ""
+    title = _visual_title_or_fallback(
+        raw_title, _fallback_stats_title([label for _, label in stats])
+    )
     title_html = (
         f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
         if title
@@ -1986,7 +2135,7 @@ def _build_stats_html(attrs: str, inner: str) -> str:
 
 def _build_bars_html(attrs: str, inner: str) -> str:
     """<bars>/<bar> 블록을 가로 막대 비교 HTML로 변환한다."""
-    title = clean(_diagram_attr("title", attrs))[:60]
+    raw_title = clean(_diagram_attr("title", attrs))[:60]
     bars: list[tuple[str, float, str]] = []
     for bar_match in re.finditer(
         r"<bar\b([^>]*)>(.*?)</bar>", str(inner or ""), re.I | re.S
@@ -2008,6 +2157,9 @@ def _build_bars_html(attrs: str, inner: str) -> str:
     max_value = max(value for _, value, _ in bars)
     if max_value <= 0:
         return ""
+    title = _visual_title_or_fallback(
+        raw_title, _fallback_bars_title([label for label, _, _ in bars])
+    )
     title_html = (
         f'<figcaption class="diagram-title">{H.escape(title)}</figcaption>'
         if title
@@ -2034,8 +2186,18 @@ def _build_bars_html(attrs: str, inner: str) -> str:
 
 
 def _normalize_easy_table(raw: str) -> str:
-    """표 HTML에서 허용된 표 태그만 남기고 속성/강조 태그를 제거한다."""
-    tokens = re.split(r"(<[^>]+>)", str(raw or ""))
+    """표 HTML에서 허용된 표 태그만 남기고, 표 제목(<caption>)을 항상 맨 위에 보장한다."""
+    source = str(raw or "")
+    raw_caption = ""
+    caption_match = re.search(
+        r"<caption\b[^>]*>(.*?)</caption>", source, re.I | re.S
+    )
+    if caption_match:
+        raw_caption = clean(caption_match.group(1))[:60].strip()
+    source = re.sub(
+        r"<caption\b[^>]*>.*?</caption>", "", source, flags=re.I | re.S
+    )
+    tokens = re.split(r"(<[^>]+>)", source)
     out: list[str] = []
     for token in tokens:
         if not token:
@@ -2051,13 +2213,24 @@ def _normalize_easy_table(raw: str) -> str:
         if not match:
             continue
         closing, tag = bool(match.group(1)), match.group(2)
+        if tag == "caption":
+            continue
         if tag in _EASY_TABLE_TAGS:
             out.append(f"</{tag}>" if closing else f"<{tag}>")
     html = "".join(out)
     html = re.sub(r">\s+<", "><", html)
     if not re.search(r"<tr\b", html, re.I) or not re.search(r"<t[dh]\b", html, re.I):
         return ""
-    return html
+    headers = [
+        clean(item)
+        for item in re.findall(r"<th\b[^>]*>(.*?)</th>", html, re.I | re.S)
+    ]
+    caption = raw_caption if not _is_generic_visual_title(raw_caption) else ""
+    if not caption:
+        caption = _fallback_table_caption(headers)
+    caption = clean(caption)[:60].strip()
+    caption_html = f"<caption>{H.escape(caption)}</caption>" if caption else ""
+    return re.sub(r"^<table>", f"<table>{caption_html}", html, count=1, flags=re.I)
 
 
 def _normalize_article_markup(value: str) -> str:

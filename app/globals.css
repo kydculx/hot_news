@@ -592,11 +592,14 @@ body.folding .tile.touch-hover .tile-photo img {
 }
 
 .article-content caption {
-  margin-bottom: 6px;
-  color: #94a3b8;
-  font-size: 12px;
-  font-weight: 700;
+  caption-side: top;
+  margin: 0 0 10px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
   text-align: left;
+  word-break: keep-all;
 }
 
 .article-content th,
