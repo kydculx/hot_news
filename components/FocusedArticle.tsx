@@ -102,6 +102,7 @@ function ArticleSlide({
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
   const captureGenRef = useRef(0);
+  const captureBusyRef = useRef(false);
   const preparedShareRef = useRef<{ gen: number; blob: Blob } | null>(null);
   const pendingShareRef = useRef<{ gen: number; promise: Promise<Blob> } | null>(
     null
@@ -201,24 +202,33 @@ function ArticleSlide({
     const gen = ++captureGenRef.current;
     preparedShareRef.current = null;
     pendingShareRef.current = null;
-    const timer = window.setTimeout(() => {
+    let timer = 0;
+    const run = () => {
       if (gen !== captureGenRef.current) return;
       if (preparedShareRef.current?.gen === gen) return;
       if (pendingShareRef.current?.gen === gen) return;
+      if (captureBusyRef.current) {
+        timer = window.setTimeout(run, 900);
+        return;
+      }
       const slide = slideRef.current;
       if (!slide) return;
+      captureBusyRef.current = true;
       const promise = captureArticleImage(slide);
       pendingShareRef.current = { gen, promise };
       promise
         .then((blob) => {
+          captureBusyRef.current = false;
           if (gen !== captureGenRef.current) return;
           preparedShareRef.current = { gen, blob };
           pendingShareRef.current = null;
         })
         .catch(() => {
+          captureBusyRef.current = false;
           if (gen === captureGenRef.current) pendingShareRef.current = null;
         });
-    }, 650);
+    };
+    timer = window.setTimeout(run, 650);
     return () => {
       window.clearTimeout(timer);
       captureGenRef.current += 1;
