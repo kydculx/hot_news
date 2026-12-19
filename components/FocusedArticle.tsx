@@ -39,6 +39,46 @@ interface ArticleSlideProps {
   onClose: () => void;
 }
 
+interface ParsedBarValue {
+  prefix: string;
+  number: number;
+  suffix: string;
+  decimals: number;
+  grouping: boolean;
+}
+
+function parseBarValue(text: string): ParsedBarValue | null {
+  const match = text.match(/^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)([\s\S]*)$/);
+  if (!match) return null;
+  const rawNumber = match[2];
+  const number = Number(rawNumber.replace(/,/g, ""));
+  if (!Number.isFinite(number)) return null;
+  const decimalMatch = rawNumber.match(/\.(\d+)$/);
+  return {
+    prefix: match[1],
+    number,
+    suffix: match[3],
+    decimals: decimalMatch ? decimalMatch[1].length : 0,
+    grouping: rawNumber.includes(","),
+  };
+}
+
+function formatBarValue(parsed: ParsedBarValue, value: number): string {
+  const fixed =
+    parsed.decimals > 0 ? value.toFixed(parsed.decimals) : String(Math.round(value));
+  let formatted = fixed;
+  if (parsed.grouping) {
+    const [integerPart, fractionPart] = fixed.split(".");
+    const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    formatted = fractionPart !== undefined ? `${grouped}.${fractionPart}` : grouped;
+  }
+  return `${parsed.prefix}${formatted}${parsed.suffix}`;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
 function ArticleSlide({
   item,
   isSearch,
@@ -50,6 +90,7 @@ function ArticleSlide({
   onClose,
 }: ArticleSlideProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
+  const articleRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setFailedImage(null);
@@ -64,6 +105,91 @@ function ArticleSlide({
     const sanitized = sanitizeArticleHtml(body);
     return sanitized.trim() ? sanitized : null;
   }, [body]);
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    const root = articleRef.current;
+    if (!root) return;
+    const rows = Array.from(
+      root.querySelectorAll<HTMLElement>(".news-bars .bar-row")
+    )
+      .map((row) => {
+        const fill = row.querySelector<HTMLElement>(".bar-fill");
+        const value = row.querySelector<HTMLElement>(".bar-value");
+        if (!fill || !value) return null;
+        const targetWidth = Number.parseFloat(fill.style.width);
+        const finalText = value.textContent ?? "";
+        const parsed = parseBarValue(finalText);
+        if (!Number.isFinite(targetWidth) || !parsed) return null;
+        return { fill, value, targetWidth, finalText, parsed };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    if (!rows.length) return;
+
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) return;
+
+    let raf = 0;
+    let holdTimer: number | null = null;
+    let cancelled = false;
+    const duration = 900;
+    const stagger = 70;
+    const holdMs = 2000;
+
+    const restoreFinal = () => {
+      rows.forEach((row) => {
+        row.fill.style.width = `${row.targetWidth}%`;
+        row.value.textContent = row.finalText;
+      });
+    };
+
+    const runCycle = () => {
+      if (cancelled) return;
+      rows.forEach((row) => {
+        row.fill.style.width = "0%";
+        row.value.textContent = formatBarValue(row.parsed, 0);
+      });
+      const startedAt = performance.now();
+      const tick = (now: number) => {
+        if (cancelled) return;
+        let finished = true;
+        rows.forEach((row, index) => {
+          const progress = Math.max(
+            0,
+            Math.min(1, (now - startedAt - index * stagger) / duration)
+          );
+          if (progress < 1) finished = false;
+          const eased = easeOutCubic(progress);
+          row.fill.style.width = `${(row.targetWidth * eased).toFixed(2)}%`;
+          row.value.textContent = formatBarValue(
+            row.parsed,
+            row.parsed.number * eased
+          );
+        });
+        if (!finished) {
+          raf = requestAnimationFrame(tick);
+          return;
+        }
+        restoreFinal();
+        holdTimer = window.setTimeout(() => {
+          holdTimer = null;
+          runCycle();
+        }, holdMs);
+      };
+      raf = requestAnimationFrame(tick);
+    };
+
+    runCycle();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (holdTimer !== null) window.clearTimeout(holdTimer);
+      restoreFinal();
+    };
+  }, [active, item.keyword, htmlBody]);
+
   const related = (item.related ?? [])
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
@@ -155,6 +281,7 @@ function ArticleSlide({
         {body ? (
           htmlBody ? (
             <div
+              ref={articleRef}
               className="article-content"
               dangerouslySetInnerHTML={{ __html: htmlBody }}
             />
