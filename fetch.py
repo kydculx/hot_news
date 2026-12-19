@@ -3716,6 +3716,19 @@ def issues_similar_tokens(a: set[str], b: set[str]) -> bool:
     return False
 
 
+def readable_trend_keyword(keyword: str) -> bool:
+    """한국어 대시보드에서 읽을 수 있는 한글/영문 검색어만 트렌드로 사용한다."""
+    value = clean(str(keyword or ""))
+    if not value:
+        return False
+    if any("가" <= ch <= "힣" for ch in value):
+        return True
+    if not re.search(r"[A-Za-z]", value):
+        return False
+    # 영문·숫자·일반 문장부호만 허용 (태국어·한자·키릴 문자 등 제외)
+    return not re.search(r"[^\x00-\x7F\uac00-\ud7a3]", value)
+
+
 def trend_news_matches_keyword(keyword: str, title: str) -> bool:
     """구글 트렌드 RSS의 뉴스 제목이 실제로 그 검색어와 관련 있는지 검증한다."""
     kw = clean(str(keyword or ""))
@@ -4319,7 +4332,7 @@ def _fetch_google_trends_ranking() -> list[dict]:
     rows: list[dict] = []
     for item in root.findall("./channel/item"):
         keyword = clean(item.findtext("title") or "")
-        if not keyword:
+        if not keyword or not readable_trend_keyword(keyword):
             continue
         traffic = clean(item.findtext("ht:approx_traffic", namespaces=ns) or "")
         candidates: list[tuple[str, str]] = []
@@ -5440,10 +5453,7 @@ def fetch_google_trends() -> dict:
     first_pub = ""
     for item in root.findall("./channel/item"):
         keyword = clean(item.findtext("title") or "")
-        if not keyword:
-            continue
-        # 해외 스포츠 검색어 등 비한글 항목은 한국어 대시보드에서 제외
-        if not any("가" <= ch <= "힣" for ch in keyword):
+        if not keyword or not readable_trend_keyword(keyword):
             continue
         traffic = clean(item.findtext("ht:approx_traffic", namespaces=ns) or "")
         news_title = ""
@@ -5726,7 +5736,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     for source, bucket in (("signal", signal_entries), ("gtrends", gtrend_entries)):
         for raw in results.get(source) or []:
             keyword = clean(str(raw.get("keyword") or ""))
-            if not keyword:
+            if not keyword or not readable_trend_keyword(keyword):
                 continue
             title = clean_title(str(raw.get("title") or keyword))
             tokens = extract_key_tokens(keyword) or extract_key_tokens(title)
