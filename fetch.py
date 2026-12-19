@@ -1612,6 +1612,8 @@ def _build_summary_prompt(title: str, text: str) -> str:
         "  <bar label=\"반대\" value=\"41\">41%</bar>\n"
         "  </bars>\n"
         "- 도식·stats·bars 안에는 <span> 강조나 하이라이트를 넣지 마라.\n"
+        "- 표·도식·stats·bars 같은 시각화 블록은 첫 소개 문단 바로 아래(기사 맨 앞)에 빈 줄을 두고 "
+        "배치해라. 본문 중간에 흩어 놓지 말고, 시각화가 여러 개면 첫 문단 아래에 이어서 배치해라.\n"
         "- 각 <span> 태그의 style 값은 위 두 형식에서 한 글자도 바꾸지 마라.\n"
         "- 본문 HTML은 <p>, 위 두 종류의 <span>, 표를 위한 <table>, <thead>, <tbody>, <tr>, <th>, <td>, "
         "도식을 위한 <diagram>, <step>, 숫자 카드를 위한 <stats>, <stat>, 막대 비교를 위한 <bars>, <bar> "
@@ -2214,6 +2216,33 @@ def _format_text_blocks(raw: str) -> list[str]:
     return parts
 
 
+def _reorder_visual_parts(parts: list[str]) -> list[str]:
+    """소개 문단을 맨 앞에 두고 표·도식·통계·막대 시각화를 그 바로 뒤로 모은다."""
+    intro = ""
+    visuals: list[str] = []
+    body: list[str] = []
+    for part in parts:
+        stripped = part.lstrip()
+        if (
+            not intro
+            and stripped.lower().startswith("<p>")
+            and re.match(r"<p>\s*(?:이|이번)\s*기사는", stripped, re.I)
+        ):
+            intro = part
+        elif stripped.lower().startswith("<table") or re.match(
+            r"<figure\b", stripped, re.I
+        ):
+            visuals.append(part)
+        else:
+            body.append(part)
+    ordered: list[str] = []
+    if intro:
+        ordered.append(intro)
+    ordered.extend(visuals)
+    ordered.extend(body)
+    return ordered
+
+
 def _format_summary_paragraphs(summary: str) -> str:
     """쉬운 기사 본문을 짧은 <p> 문단, <table> 표, 도식 HTML로 정리한다."""
     raw = str(summary or "")
@@ -2260,7 +2289,7 @@ def _format_summary_paragraphs(summary: str) -> str:
                 parts.append(figure_html)
             continue
         parts.extend(_format_text_blocks(content))
-    return "\n".join(parts)
+    return "\n\n".join(_reorder_visual_parts(parts))
 
 def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
     """첫 문단에 '이 기사는 ...에 대한 내용이에요.' 소개 문장을 보장한다."""
@@ -2278,7 +2307,7 @@ def _ensure_intro_paragraph(summary_html: str, title: str, keyword: str) -> str:
         intro = "이 기사는 오늘의 주요 소식을 알려주는 내용이에요."
     if not value:
         return f"<p>{intro}</p>"
-    return f"<p>{intro}</p>\n{value}"
+    return f"<p>{intro}</p>\n\n{value}"
 
 
 def _add_inline_span_to_paragraph(
@@ -2622,7 +2651,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
         if bold_total == 0:
             bold_total += add_fallback(_BOLD_SPAN_OPEN, body_terms())
 
-    return "\n".join(
+    return "\n\n".join(
         inner if kind != "p" else f"<p>{inner}</p>"
         for kind, inner in result
     )
