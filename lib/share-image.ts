@@ -3,8 +3,9 @@ import { SITE_NAME, SITE_URL } from "@/lib/site";
 export type ShareImageOutcome = "shared" | "saved" | "cancelled";
 
 const MAX_IMAGE_BYTES = 8_000_000;
-const MAX_CANVAS_AREA = 14_000_000;
-const MAX_CANVAS_SIDE = 12_000;
+const MAX_CANVAS_AREA = 6_000_000;
+const MAX_CANVAS_SIDE = 10_000;
+const TARGET_IMAGE_WIDTH = 1080;
 
 const CAPTURE_STYLE_TEXT = `
 .share-capture-root,
@@ -166,7 +167,10 @@ async function captureArticleBlob(source: HTMLElement): Promise<Blob> {
         )
       )
     );
-    const desiredScale = width >= 600 ? 2 : 2.6;
+    const desiredScale = Math.max(
+      1,
+      Math.min(3, TARGET_IMAGE_WIDTH / width)
+    );
     const areaScale = Math.sqrt(MAX_CANVAS_AREA / Math.max(1, width * height));
     const sideScale = MAX_CANVAS_SIDE / Math.max(width, height);
     const scale = Math.max(
