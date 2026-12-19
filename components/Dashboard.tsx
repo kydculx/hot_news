@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { getModeItems } from "@/lib/types";
 import type { AppData, Item, Mode } from "@/lib/types";
@@ -29,6 +29,9 @@ type DiffField = "title" | "summary" | "content" | "image";
 const NEWS_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
 const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
 const EMPTY_ITEMS: Item[] = [];
+
+const useBrowserLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 interface DiffResult {
   changed: Set<string>;
@@ -156,7 +159,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const suppressClickRef = useRef(false);
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) */
-  useEffect(() => {
+  useBrowserLayoutEffect(() => {
     const el = mapRef.current;
     if (!el) return;
     const measure = () => {
@@ -167,12 +170,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setSize({ w, h });
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
     window.addEventListener("resize", measure);
+    window.addEventListener("orientationchange", measure);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener("resize", measure);
+      window.removeEventListener("orientationchange", measure);
     };
   }, []);
 
@@ -774,7 +780,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     Number(data?.foldDurationMs) ||
       DEFAULT_SETTINGS.foldDurationSec * 1000
   );
-  const loading = !data || size.w === 0 || size.h === 0;
+  const loading = !data;
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
