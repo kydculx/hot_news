@@ -2309,17 +2309,52 @@ _AI_LEAK_RE = re.compile(
     r"(?:BindingFlags|"
     r"\bWait\b[^\n]{0,60}\b(?:I|let|need|output|title)\b|"
     r"\bI\s+need\s+(?:to|a|the)\b|"
-    r"\bLet['’]?s\s+(?:use|write|output|fix|try)\b|"
+    r"\bLet['’]?s\s+(?:use|write|output|fix|try|ensure)\b|"
     r"\bWe['’]?ll\s+use\b|"
+    r"\bI['’]?ll\s+(?:rewrite|write|fix|use|output)\b|"
+    r"\bI\s+will\s+(?:rewrite|write|fix|use|output)\b|"
     r"\bActually\b[^\n]{0,30}\b(?:final|title|use|output)\b|"
     r"\bfinal\s+title\s*:|\boutput\s+title\b|\bBody\s*:|"
+    r"Syntax\s*check|Need\s+(?:no\s+error|fix)|"
+    r"<\|[^|>\n]{1,40}\|>|"
+    r"(?:^|\n)\s*(?:제목|타이틀|본문|요약)\s*[:：]|"
     r"<p>\s*(?:Wait|Hmm|Okay|Alright)\b)",
     re.I,
 )
 
 
+def _summary_structure_invalid(body: str) -> bool:
+    """모델이 같은 문단·도식·표를 반복 출력한 경우를 걸러낸다."""
+    paragraphs: list[str] = []
+    for raw in re.findall(r"<p\b[^>]*>(.*?)</p>", body, re.I | re.S):
+        plain = re.sub(r"<[^>]+>", " ", raw)
+        norm = re.sub(r"\s+", "", H.unescape(plain)).lower()
+        if len(norm) >= 18:
+            paragraphs.append(norm)
+    if len(paragraphs) != len(set(paragraphs)):
+        return True
+
+    visual_patterns = (
+        r"<diagram\b[^>]*>.*?</diagram>",
+        r"<stats\b[^>]*>.*?</stats>",
+        r"<bars\b[^>]*>.*?</bars>",
+        r"<figure\b[^>]*class=\"[^\"]*news-(?:diagram|stats|bars)[^\"]*\"[^>]*>.*?</figure>",
+        r"<table\b[^>]*>.*?</table>",
+    )
+    signatures: list[str] = []
+    for pattern in visual_patterns:
+        for match in re.finditer(pattern, body, re.I | re.S):
+            plain = H.unescape(re.sub(r"<[^>]+>", " ", match.group(0)))
+            norm = re.sub(r"\s+", "", plain).lower()
+            if len(norm) >= 8:
+                signatures.append(norm)
+    if len(signatures) != len(set(signatures)):
+        return True
+    return False
+
+
 def _ai_payload_invalid(ai_title: str, summary: str) -> bool:
-    """모델이 제목/본문 대신 추론·코드 조각을 섞어 출력한 경우를 걸러낸다."""
+    """모델이 제목/본문 대신 추론·코드 조각을 섞거나 같은 내용을 반복한 경우를 걸러낸다."""
     title = str(ai_title or "").strip()
     body = str(summary or "").strip()
     if not title or not body:
@@ -2332,6 +2367,8 @@ def _ai_payload_invalid(ai_title: str, summary: str) -> bool:
     if "```" in combined:
         return True
     if _AI_LEAK_RE.search(combined):
+        return True
+    if _summary_structure_invalid(body):
         return True
     # 본문은 실제 HTML 문단/블록으로 시작해야 하며, 설명 문장만 덩그러니 있으면 버린다.
     if not re.search(r"<(?:p|table|figure|diagram|stats|bars)\b", body, re.I):
@@ -3732,6 +3769,14 @@ def backfill_inventory_summaries(
             existing += 1
             continue
         copied = dict(data)
+        if not has_summary:
+            existing_summary = str(copied.get("aiSummary") or "").strip()
+            existing_title = str(copied.get("aiTitle") or "").strip()
+            if (existing_summary or existing_title) and (
+                not _has_original_content(copied)
+                or _ai_payload_invalid(existing_title, existing_summary)
+            ):
+                _clear_ai_summary_fields(copied)
         if not _has_original_content(copied):
             # 원문 본문이 없으면 기존 AI 원고는 지우고, 원문을 다시 확보해 본 뒤에만 작성한다.
             _clear_ai_summary_fields(copied)
@@ -3794,15 +3839,19 @@ def backfill_inventory_summaries(
             copied_version = 0
         has_ai = bool(
             copied_version >= SUMMARY_CACHE_VERSION
+            and _has_original_content(copied)
             and str(copied.get("aiSummary") or "").strip()
             and str(copied.get("aiTitle") or "").strip()
+            and not _ai_payload_invalid(
+                str(copied.get("aiTitle") or ""), str(copied.get("aiSummary") or "")
+            )
         )
         original_data = row.get("data") if isinstance(row.get("data"), dict) else {}
         had_ai = any(
             str(original_data.get(key) or "").strip()
             for key in ("aiSummary", "aiTitle")
         )
-        if not has_ai and not (had_ai and not _has_original_content(copied)):
+        if not has_ai and not had_ai:
             continue
         mode = str(row.get("mode") or "news")
         keyword = str(row.get("keyword") or "").strip()
