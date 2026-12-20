@@ -197,12 +197,70 @@ def _clean_blog_title(item: dict) -> str:
     return "쉬운뉴스 새 이슈"
 
 
+def _extract_summary_intro(item: dict) -> str:
+    """AI 기사 첫 문단의 '이 기사는 ... 내용이에요.' 소개 문장을 꺼낸다."""
+    summary = str(item.get("aiSummary") or "").strip()
+    if not summary:
+        return ""
+    paragraphs = re.findall(r"<p[^>]*>(.*?)</p>", summary, re.S | re.I)
+    for raw in paragraphs:
+        text = H.unescape(re.sub(r"<[^>]+>", " ", raw))
+        text = re.sub(r"\s+", " ", text).strip()
+        if re.match(r"^(?:이|이번)\s*기사는", text):
+            return text[:300]
+    return ""
+
+
+def _lookup_summary_intro(item: dict) -> str:
+    """이전 대기열 항목에 소개 문장이 없으면 현재 인벤토리에서 찾아 보완한다."""
+    keyword = _norm_text_key(str(item.get("keyword") or ""))
+    urls = {
+        str(item.get(field) or "").strip()
+        for field in ("url", "originalUrl")
+        if str(item.get(field) or "").strip()
+    }
+    if not keyword and not urls:
+        return ""
+    try:
+        import fetch
+        url, key = fetch._supabase_config()
+        if not url or not key:
+            return ""
+        rows = fetch._supabase_request(
+            url,
+            key,
+            "/rest/v1/inventory_items?select=mode,keyword,data",
+        )
+    except Exception:
+        return ""
+    if not isinstance(rows, list):
+        return ""
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        row_keyword = _norm_text_key(
+            str(row.get("keyword") or data.get("keyword") or "")
+        )
+        row_urls = {
+            str(data.get(field) or "").strip()
+            for field in ("url", "originalUrl")
+            if str(data.get(field) or "").strip()
+        }
+        if (keyword and row_keyword == keyword) or (urls and urls & row_urls):
+            intro = _extract_summary_intro(data)
+            if intro:
+                return intro
+    return ""
+
+
 def _queue_snapshot(mode: str, item: dict) -> dict:
     return {
         "mode": mode,
         "keyword": str(item.get("keyword") or "").strip(),
         "title": str(item.get("title") or "").strip(),
         "blogTitle": _clean_blog_title(item),
+        "summaryIntro": _extract_summary_intro(item),
         "url": str(item.get("url") or "").strip(),
         "originalUrl": str(item.get("originalUrl") or "").strip(),
         "queuedAt": _now_iso(),
@@ -728,7 +786,12 @@ def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
     site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
     original_url = str(item.get("originalUrl") or item.get("url") or "").strip()
     lines: list[str] = []
-    if keyword:
+    summary_intro = str(
+        item.get("summaryIntro") or _extract_summary_intro(item)
+    ).strip()
+    if summary_intro:
+        lines.append(summary_intro)
+    elif keyword:
         lines.append(f"{keyword} 관련 새 이슈가 올라왔어요.")
     lines.append("아래 이미지는 쉬운뉴스 상세페이지 전체 화면이에요.")
     lines.append(f"쉬운뉴스에서 보기: {site_url}/")
@@ -1209,6 +1272,13 @@ def process_next_queued_item(
     item = dict(queue[0])
     config = config or load_config()
     try:
+        if not str(item.get("summaryIntro") or "").strip():
+            intro = _lookup_summary_intro(item)
+            if intro:
+                item["summaryIntro"] = intro
+                queue[0] = item
+                state["queue"] = queue
+                save_state(state)
         if not str(config.get("logged_in_at") or "").strip():
             return {
                 "ok": False,
