@@ -14,6 +14,7 @@ import {
   captureArticleImage,
   shareArticleImageBlob,
 } from "@/lib/share-image";
+import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
 import ShareImageDialog from "./ShareImageDialog";
@@ -216,6 +217,7 @@ function ArticleSlide({
     const sanitized = sanitizeArticleHtml(body);
     return sanitized.trim() ? sanitized : null;
   }, [body]);
+  const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
 
   /* 상세가 열린 뒤 공유용 전체 이미지를 미리 만들어 둔다. */
   useEffect(() => {
@@ -505,6 +507,52 @@ function ArticleSlide({
             본문 요약이 없습니다. 원문 기사에서 확인하세요.
           </p>
         )}
+
+        {videos.length ? (
+          <section
+            className="mt-5"
+            aria-label="관련 영상"
+            data-capture-hide="true"
+          >
+            <div className="mb-2 text-[10px] font-extrabold uppercase tracking-[1px] text-[#64748b]">
+              관련 영상
+            </div>
+            <div className="flex flex-col gap-3">
+              {videos.map((video, index) => (
+                <figure
+                  key={`${video.url}-${index}`}
+                  className="m-0 overflow-hidden rounded-lg border border-[#1e2938] bg-black"
+                >
+                  {video.kind === "video" ? (
+                    <video
+                      src={video.url}
+                      poster={video.thumbnail}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="aspect-video h-auto w-full bg-black"
+                    />
+                  ) : (
+                    <iframe
+                      src={video.url}
+                      title={video.title || "관련 영상"}
+                      loading="lazy"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="aspect-video h-auto w-full border-0 bg-black"
+                    />
+                  )}
+                  {video.title && video.title !== "NAVER Clip" ? (
+                    <figcaption className="px-3 py-2 text-[12px] font-semibold leading-snug text-[#cbd5e1] [word-break:keep-all]">
+                      {video.title}
+                    </figcaption>
+                  ) : null}
+                </figure>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {related.length ? (
           <div className="mt-5">

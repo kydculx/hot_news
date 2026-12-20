@@ -9,6 +9,15 @@ export interface RelatedItem {
   provider?: string;
 }
 
+export interface ArticleVideo {
+  provider?: string;
+  kind?: "iframe" | "video";
+  url?: string;
+  watchUrl?: string;
+  title?: string;
+  thumbnail?: string;
+}
+
 export interface Item {
   keyword: string;
   rank: number;
@@ -34,6 +43,7 @@ export interface Item {
   related?: RelatedItem[];
   image?: string;
   imageProvider?: string;
+  videos?: ArticleVideo[];
   category?: string;
   categoryLabel?: string;
   sourceRanks?: Record<string, number>;

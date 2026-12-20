@@ -40,7 +40,7 @@ OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
 CONTENT_MAX_CHARS = 8000
 CONTENT_CACHE_CHARS = 12000
-CONTENT_CACHE_VERSION = 7
+CONTENT_CACHE_VERSION = 8
 CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
@@ -1138,6 +1138,420 @@ def _jsonld_article_texts(html: str) -> list[str]:
     return texts
 
 
+_VIDEO_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+}
+_MAX_ARTICLE_VIDEOS = 3
+
+
+class _ArticleVideoHTMLParser(HTMLParser):
+    """기사 HTML에서 iframe/video/meta 태그를 수집한다."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: list[tuple[str, bool]] = []
+        self.open_videos: list[dict] = []
+        self.saw_body = False
+        self.iframes: list[tuple[dict, bool]] = []
+        self.media: list[dict] = []
+        self.meta_props: list[tuple[str, str]] = []
+
+    def _inside_body(self) -> bool:
+        return any(flag for _tag, flag in self.stack)
+
+    def handle_starttag(self, tag, attrs):
+        tag = str(tag or "").lower()
+        attr_map = {str(k).lower(): (v or "") for k, v in attrs}
+        if tag == "meta":
+            key = (
+                attr_map.get("property")
+                or attr_map.get("name")
+                or attr_map.get("itemprop")
+                or ""
+            ).strip().lower()
+            content = attr_map.get("content") or attr_map.get("value") or ""
+            if key and content:
+                self.meta_props.append((key, content))
+            return
+        attr_text = " ".join(
+            (
+                attr_map.get("id", ""),
+                attr_map.get("class", ""),
+                attr_map.get("itemprop", ""),
+            )
+        )
+        enters_body = bool(_BODY_ATTR_RE.search(attr_text)) and not self._inside_body()
+        if enters_body:
+            self.saw_body = True
+        in_body = enters_body or self._inside_body()
+        if tag == "iframe":
+            self.iframes.append((attr_map, in_body))
+        elif tag == "video":
+            entry = {
+                "src": attr_map.get("src") or attr_map.get("data-src") or "",
+                "poster": attr_map.get("poster") or "",
+                "type": attr_map.get("type") or "",
+                "title": attr_map.get("title") or "",
+                "in_body": in_body,
+            }
+            self.media.append(entry)
+            self.open_videos.append(entry)
+        elif tag == "source":
+            parent = self.open_videos[-1] if self.open_videos else {}
+            src = attr_map.get("src") or attr_map.get("data-src") or ""
+            if src:
+                self.media.append(
+                    {
+                        "src": src,
+                        "poster": parent.get("poster", ""),
+                        "type": attr_map.get("type") or parent.get("type", ""),
+                        "title": parent.get("title", ""),
+                        "in_body": in_body,
+                    }
+                )
+                if parent and not parent.get("src"):
+                    parent["src"] = src
+                    if not parent.get("type"):
+                        parent["type"] = attr_map.get("type") or ""
+        if tag not in _VIDEO_VOID_TAGS:
+            self.stack.append((tag, enters_body))
+
+    def handle_endtag(self, tag):
+        tag = str(tag or "").lower()
+        if tag == "video" and self.open_videos:
+            self.open_videos.pop()
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+
+def _jsonld_video_objects(html: str) -> list[dict]:
+    objects: list[dict] = []
+    for block in re.findall(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        html,
+        re.I | re.S,
+    ):
+        try:
+            root = json.loads(H.unescape(block.strip()))
+        except Exception:
+            continue
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, dict):
+                raw_type = current.get("@type")
+                types = raw_type if isinstance(raw_type, list) else [raw_type]
+                if any(
+                    isinstance(item, str) and item.lower() == "videoobject"
+                    for item in types
+                ):
+                    objects.append(current)
+                stack.extend(reversed(list(current.values())))
+            elif isinstance(current, list):
+                stack.extend(reversed(current))
+    return objects
+
+
+def _first_json_url(value) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("url", "contentUrl", "embedUrl", "@id"):
+            if key in value:
+                found = _first_json_url(value[key])
+                if found:
+                    return found
+    if isinstance(value, list):
+        for item in value:
+            found = _first_json_url(item)
+            if found:
+                return found
+    return ""
+
+
+def _normalize_article_video(
+    raw_url: str,
+    base_url: str,
+    *,
+    title: str = "",
+    thumbnail: str = "",
+    direct_hint: bool = False,
+) -> dict | None:
+    raw = H.unescape(str(raw_url or "")).strip()
+    if not raw or raw.startswith(("data:", "blob:", "javascript:", "about:")):
+        return None
+    try:
+        absolute = urllib.parse.urljoin(base_url, raw)
+        parsed = urllib.parse.urlparse(absolute)
+    except Exception:
+        return None
+    if parsed.scheme not in ("http", "https"):
+        return None
+    host = (parsed.hostname or "").lower()
+    host_no_www = host[4:] if host.startswith("www.") else host
+    path = parsed.path or ""
+    path_low = path.lower()
+    query = urllib.parse.parse_qs(parsed.query)
+    clean_title = clean(str(title or ""))[:100]
+
+    def thumb_url() -> str:
+        value = H.unescape(str(thumbnail or "")).strip()
+        if not value:
+            return ""
+        try:
+            resolved = urllib.parse.urljoin(base_url, value)
+            p = urllib.parse.urlparse(resolved)
+            return resolved if p.scheme in ("http", "https") else ""
+        except Exception:
+            return ""
+
+    def result(
+        provider: str,
+        kind: str,
+        video_url: str,
+        *,
+        watch_url: str = "",
+        thumb: str = "",
+    ) -> dict:
+        payload = {
+            "provider": provider,
+            "kind": kind,
+            "url": video_url,
+        }
+        if watch_url:
+            payload["watchUrl"] = watch_url
+        if clean_title:
+            payload["title"] = clean_title
+        final_thumb = thumb or thumb_url()
+        if final_thumb:
+            payload["thumbnail"] = final_thumb
+        return payload
+
+    # YouTube
+    youtube_id = ""
+    if host_no_www in ("youtu.be",):
+        youtube_id = path.strip("/").split("/")[0]
+    elif host_no_www.endswith("youtube.com") or host_no_www.endswith("youtube-nocookie.com"):
+        if path.startswith("/watch"):
+            youtube_id = (query.get("v") or [""])[0]
+        else:
+            parts = [part for part in path.split("/") if part]
+            if len(parts) >= 2 and parts[0] in ("embed", "shorts", "live", "v"):
+                youtube_id = parts[1]
+    if youtube_id and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", youtube_id):
+        return result(
+            "youtube",
+            "iframe",
+            f"https://www.youtube-nocookie.com/embed/{youtube_id}?rel=0&modestbranding=1",
+            watch_url=f"https://www.youtube.com/watch?v={youtube_id}",
+            thumb=str(thumbnail or "") or f"https://i.ytimg.com/vi/{youtube_id}/hqdefault.jpg",
+        )
+
+    # Naver Clip (iframe: clip-viewer.naver.com/oembed/?mediaId=...)
+    if host_no_www == "clip-viewer.naver.com" and "/oembed" in path_low:
+        media_id = (query.get("mediaId") or [""])[0]
+        if re.fullmatch(r"[A-Za-z0-9_-]{6,80}", media_id):
+            media_type = (query.get("mediaType") or ["VOD"])[0]
+            service_type = (query.get("serviceType") or ["CLIP"])[0]
+            embed = (
+                "https://clip-viewer.naver.com/oembed/?"
+                + urllib.parse.urlencode(
+                    {
+                        "mediaId": media_id,
+                        "mediaType": media_type,
+                        "serviceType": service_type,
+                    }
+                )
+            )
+            return result("naver-clip", "iframe", embed)
+
+    # Naver TV
+    if host_no_www in ("tv.naver.com", "m.tv.naver.com"):
+        parts = [part for part in path.split("/") if part]
+        video_id = ""
+        if len(parts) >= 2 and parts[0] in ("embed", "v", "clip"):
+            video_id = parts[1]
+        if video_id and re.fullmatch(r"[A-Za-z0-9_-]{3,40}", video_id):
+            return result(
+                "naver-tv",
+                "iframe",
+                f"https://tv.naver.com/embed/{video_id}",
+                watch_url=f"https://tv.naver.com/v/{video_id}",
+            )
+
+    # Kakao TV
+    if host_no_www in ("tv.kakao.com", "kakaotv.daum.net"):
+        parts = [part for part in path.split("/") if part]
+        if parts and parts[0] == "embed":
+            embed_path = "/" + "/".join(parts)
+            return result("kakao-tv", "iframe", f"https://tv.kakao.com{embed_path}")
+        if len(parts) >= 2 and parts[0] == "v" and re.fullmatch(r"[A-Za-z0-9_-]{3,60}", parts[1]):
+            return result(
+                "kakao-tv",
+                "iframe",
+                f"https://tv.kakao.com/embed/player/{parts[1]}",
+                watch_url=f"https://tv.kakao.com/v/{parts[1]}",
+            )
+
+    # Vimeo
+    if host_no_www == "player.vimeo.com":
+        match = re.match(r"^/video/(\d+)", path)
+        if match:
+            return result(
+                "vimeo",
+                "iframe",
+                f"https://player.vimeo.com/video/{match.group(1)}",
+                watch_url=f"https://vimeo.com/{match.group(1)}",
+            )
+    if host_no_www == "vimeo.com":
+        match = re.match(r"^/(\d+)(?:/|$)", path)
+        if match:
+            return result(
+                "vimeo",
+                "iframe",
+                f"https://player.vimeo.com/video/{match.group(1)}",
+                watch_url=f"https://vimeo.com/{match.group(1)}",
+            )
+
+    # Dailymotion
+    if host_no_www in ("dailymotion.com", "dai.ly"):
+        video_id = ""
+        match = re.search(r"/video/([A-Za-z0-9]+)", path)
+        if match:
+            video_id = match.group(1)
+        elif host_no_www == "dai.ly":
+            video_id = path.strip("/").split("/")[0]
+        if video_id:
+            return result(
+                "dailymotion",
+                "iframe",
+                f"https://www.dailymotion.com/embed/video/{video_id}",
+                watch_url=f"https://www.dailymotion.com/video/{video_id}",
+            )
+
+    # 직접 동영상 파일 (<video>, <source>, og:video)
+    video_ext = (".mp4", ".webm", ".ogv", ".ogg", ".m4v", ".mov")
+    if (direct_hint or path_low.endswith(video_ext)) and parsed.scheme in ("http", "https"):
+        return result("direct", "video", absolute)
+
+    return None
+
+
+def _extract_article_videos(html: str, base_url: str) -> list[dict]:
+    """원문 기사 HTML에서 관련 영상(YouTube·네이버 클립/TV·카카오TV·Vimeo·직접 mp4)을 추출한다."""
+    parser = _ArticleVideoHTMLParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        pass
+
+    meta_values: dict[str, list[str]] = {}
+    for key, content in parser.meta_props:
+        meta_values.setdefault(key, []).append(H.unescape(content).strip())
+
+    def add_candidate(target: list[dict], seen: set[str], video: dict | None) -> None:
+        if not video:
+            return
+        url = str(video.get("url") or "")
+        if not url or url in seen:
+            return
+        seen.add(url)
+        target.append(video)
+
+    found: list[dict] = []
+    seen: set[str] = set()
+
+    # 1) 구조화 데이터(JSON-LD VideoObject)
+    for obj in _jsonld_video_objects(html):
+        name = clean(str(obj.get("name") or obj.get("headline") or ""))
+        thumb = _first_json_url(obj.get("thumbnailUrl"))
+        for key in ("embedUrl", "contentUrl", "url"):
+            raw = _first_json_url(obj.get(key))
+            if not raw:
+                continue
+            candidate = _normalize_article_video(
+                raw,
+                base_url,
+                title=name,
+                thumbnail=thumb,
+                direct_hint=key == "contentUrl",
+            )
+            if candidate:
+                add_candidate(found, seen, candidate)
+                break
+
+    # 2) Open Graph / Twitter 플레이어 메타
+    video_type = ""
+    for value in meta_values.get("og:video:type", []) + meta_values.get("twitter:player:stream:content_type", []):
+        if value:
+            video_type = value
+            break
+    for key in ("og:video:secure_url", "og:video:url", "og:video", "twitter:player", "twitter:player:stream"):
+        for value in meta_values.get(key, []):
+            candidate = _normalize_article_video(
+                value,
+                base_url,
+                thumbnail="",
+                direct_hint=key == "twitter:player:stream" or video_type.lower().startswith("video/"),
+            )
+            add_candidate(found, seen, candidate)
+
+    # 3) 본문 내 iframe / video / source
+    embedded: list[tuple[bool, dict | None]] = []
+    for attr_map, in_body in parser.iframes:
+        src = (
+            attr_map.get("data-src")
+            or attr_map.get("src")
+            or attr_map.get("data-lazy-src")
+            or attr_map.get("data-original")
+            or ""
+        ).strip()
+        if not src:
+            continue
+        embedded.append(
+            (
+                in_body,
+                _normalize_article_video(
+                    src,
+                    base_url,
+                    title=attr_map.get("title") or "",
+                ),
+            )
+        )
+    for entry in parser.media:
+        src = str(entry.get("src") or "").strip()
+        if not src:
+            continue
+        embedded.append(
+            (
+                bool(entry.get("in_body")),
+                _normalize_article_video(
+                    src,
+                    base_url,
+                    title=str(entry.get("title") or ""),
+                    thumbnail=str(entry.get("poster") or ""),
+                    direct_hint=True,
+                ),
+            )
+        )
+    embedded_valid = [
+        (in_body, video)
+        for in_body, video in embedded
+        if isinstance(video, dict) and video.get("url")
+    ]
+    if embedded_valid:
+        in_body_videos = [video for in_body, video in embedded_valid if in_body]
+        chosen = in_body_videos if in_body_videos else [video for _b, video in embedded_valid]
+        for video in chosen:
+            add_candidate(found, seen, video)
+
+    return found[:_MAX_ARTICLE_VIDEOS]
+
+
 def _is_noise_paragraph(text: str) -> bool:
     if len(text) < 28 or len(text) > 900:
         return True
@@ -1295,6 +1709,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
         )
     text = ""
     content_origin = ""
+    videos: list[dict] = []
     final_url = publisher
     last_error = ""
     page_title = ""
@@ -1308,6 +1723,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
             page_title = _page_title(html) or page_title
             text, content_origin = _extract_article_content_with_origin(html)
             if text:
+                videos = _extract_article_videos(html, final_url)
                 break
         except Exception as exc:
             last_error = str(exc)[:160]
@@ -1318,6 +1734,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 "pageTitle": page_title,
                 "content": text,
                 "contentOrigin": content_origin or "meta",
+                "videos": videos,
                 "error": "",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
@@ -1329,6 +1746,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 "publisher": final_url or publisher,
                 "content": "",
                 "contentOrigin": "",
+                "videos": [],
                 "error": last_error or "no content",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
@@ -1534,6 +1952,7 @@ def enrich_contents(
         best_content = ""
         best_url = ""
         best_origin = ""
+        best_videos: list[dict] = []
         for candidate_url in candidate_urls:
             entry = cache.get(candidate_url) or {}
             raw_content = clean(str(entry.get("content") or ""))
@@ -1546,6 +1965,12 @@ def enrich_contents(
                 best_content = raw_content
                 best_url = candidate_url
                 best_origin = str(entry.get("contentOrigin") or "article")
+                cached_videos = entry.get("videos")
+                best_videos = (
+                    [video for video in cached_videos if isinstance(video, dict)]
+                    if isinstance(cached_videos, list)
+                    else []
+                )
         if best_content and best_url and best_url != url:
             # 대표 URL의 본문을 못 구했거나 다른 같은 이슈 기사 본문만 검증되면
             # 그 기사를 대표로 승격해 제목·URL·이미지가 서로 같은 기사를 가리키게 한다.
@@ -1579,14 +2004,20 @@ def enrich_contents(
         if content:
             obj["content"] = content
             obj["contentSource"] = best_origin or "article"
+            if best_videos:
+                obj["videos"] = best_videos
+            else:
+                obj.pop("videos", None)
             count += 1
         elif summary:
             obj["content"] = _trim_content(summary)
             obj["contentSource"] = "feed_summary"
+            obj.pop("videos", None)
             count += 1
         else:
             obj.pop("content", None)
             obj.pop("contentSource", None)
+            obj.pop("videos", None)
     return count
 
 # ---------------------------------------------------------------- AI article summary
@@ -5112,12 +5543,16 @@ def _repair_trend_article_fallbacks(
                     or _text_matches_issue(ctitle, "", candidate_title=image_title)
                 ):
                     continue
+                raw_videos = c_entry.get("videos")
                 chosen = {
                     "url": url,
                     "title": ctitle,
                     "urlSource": str(cand.get("urlSource") or ""),
                     "content": content,
                     "contentSource": str(c_entry.get("contentOrigin") or "article"),
+                    "videos": [v for v in raw_videos if isinstance(v, dict)]
+                    if isinstance(raw_videos, list)
+                    else [],
                     "image": image,
                     "publisher": str(i_entry.get("publisher") or c_entry.get("publisher") or ""),
                 }
@@ -5148,6 +5583,10 @@ def _repair_trend_article_fallbacks(
         item["title"] = clean_title(chosen["title"])
         item["content"] = chosen["content"]
         item["contentSource"] = chosen.get("contentSource") or "article"
+        if chosen.get("videos"):
+            item["videos"] = chosen["videos"]
+        else:
+            item.pop("videos", None)
         item["image"] = chosen["image"]
         publisher = clean(chosen["publisher"])
         if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
