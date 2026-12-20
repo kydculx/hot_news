@@ -881,6 +881,114 @@ def _select_public_visibility(frame) -> None:
         pass
 
 
+def _draft_count_text(owner) -> str:
+    try:
+        loc = owner.locator("button[class*='save_count_btn']")
+        if loc.count():
+            first = loc.first
+            return (
+                str(first.get_attribute("aria-label") or "").strip()
+                or str(first.inner_text() or "").strip()
+            )
+    except Exception:
+        pass
+    return ""
+
+
+def _save_draft(page, frame, owners, emit: Emit | None = None) -> str:
+    save_button = None
+    save_owner = None
+    for owner in owners:
+        save_button = _first_visible(
+            owner,
+            [
+                "button[class*='save_btn']",
+            ],
+            timeout=4,
+        )
+        if save_button is not None:
+            save_owner = owner
+            break
+    if save_button is None:
+        raise RuntimeError("네이버 블로그 임시저장 버튼을 찾지 못했습니다.")
+
+    before_count = ""
+    for owner in owners:
+        before_count = _draft_count_text(owner)
+        if before_count:
+            break
+    dialog_messages: list[str] = []
+
+    def on_dialog(dialog):
+        try:
+            dialog_messages.append(str(dialog.message or ""))
+            dialog.accept()
+        except Exception:
+            pass
+
+    page.on("dialog", on_dialog)
+    save_button.click()
+    _emit(emit, "info", "네이버 블로그 임시저장 처리 중…")
+
+    deadline = time.time() + 20
+    saved = False
+    while time.time() < deadline:
+        for owner in owners:
+            for selector in (
+                "button.se-popup-button-confirm",
+                ".se-popup-button-confirm",
+            ):
+                try:
+                    loc = owner.locator(selector)
+                    if loc.count() and loc.first.is_visible(timeout=250):
+                        loc.first.click(timeout=1000)
+                        break
+                except Exception:
+                    continue
+        after_count = ""
+        for owner in owners:
+            after_count = _draft_count_text(owner)
+            if after_count:
+                break
+        if after_count and after_count != before_count:
+            saved = True
+            break
+        if dialog_messages and any(
+            word in " ".join(dialog_messages)
+            for word in ("저장", "완료", "성공")
+        ) and not any(
+            word in " ".join(dialog_messages)
+            for word in ("실패", "오류", "로그인")
+        ):
+            saved = True
+            break
+        try:
+            page.wait_for_timeout(500)
+        except Exception:
+            time.sleep(0.5)
+
+    if not saved:
+        # 저장 버튼 클릭 후 모달/알림이 없고 목록 개수 표시가 없는 UI 변형을 고려해
+        # 잠시 대기한 뒤 저장 성공 여부를 다시 확인한다.
+        page.wait_for_timeout(1500)
+        for owner in owners:
+            after_count = _draft_count_text(owner)
+            if after_count and after_count != before_count:
+                saved = True
+                break
+        if not saved:
+            raise RuntimeError(
+                "네이버 블로그 임시저장 완료를 확인하지 못했습니다."
+                + (
+                    f" (알림: {' / '.join(dialog_messages[:2])})"
+                    if dialog_messages
+                    else ""
+                )
+            )
+    _emit(emit, "success", "네이버 블로그에 임시저장했습니다.")
+    return ""
+
+
 def _publish_editor(
     page,
     frame,
@@ -890,6 +998,10 @@ def _publish_editor(
     emit: Emit | None = None,
 ) -> str:
     owners = [frame, page]
+    publish_mode = str(config.get("publish_mode") or "publish")
+    if publish_mode == "draft":
+        return _save_draft(page, frame, owners, emit=emit)
+
     publish_button = None
     for owner in owners:
         publish_button = _first_visible(
@@ -910,27 +1022,6 @@ def _publish_editor(
     # 발행 설정 패널은 mainFrame 안 또는 상위 프레임에 나타날 수 있다.
     for owner in owners:
         _select_public_visibility(owner)
-
-    publish_mode = str(config.get("publish_mode") or "publish")
-    if publish_mode == "draft":
-        save_button = None
-        for owner in owners:
-            save_button = _first_visible(
-                owner,
-                [
-                    "button[class*='save_btn']",
-                    "button[class*='save_count_btn']",
-                ],
-                timeout=3,
-            )
-            if save_button is not None:
-                break
-        if save_button is None:
-            raise RuntimeError("네이버 블로그 임시저장 버튼을 찾지 못했습니다.")
-        save_button.click()
-        page.wait_for_timeout(2500)
-        _emit(emit, "success", "네이버 블로그에 임시저장했습니다.")
-        return ""
 
     # 최종 발행 버튼
     final_button = None
@@ -996,7 +1087,6 @@ def _publish_editor(
         "발행 완료 URL을 확인하지 못했습니다."
         + (f" (알림: {' / '.join(dialog_messages[:2])})" if dialog_messages else "")
     )
-
 
 def _post_to_naver_blog(
     item: dict,
