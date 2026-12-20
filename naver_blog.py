@@ -211,8 +211,8 @@ def _extract_summary_intro(item: dict) -> str:
     return ""
 
 
-def _lookup_summary_intro(item: dict) -> str:
-    """이전 대기열 항목에 소개 문장이 없으면 현재 인벤토리에서 찾아 보완한다."""
+def _lookup_inventory_data(item: dict) -> dict:
+    """이전 대기열 항목의 키워드/URL로 현재 인벤토리 원본 데이터를 찾는다."""
     keyword = _norm_text_key(str(item.get("keyword") or ""))
     urls = {
         str(item.get(field) or "").strip()
@@ -220,21 +220,21 @@ def _lookup_summary_intro(item: dict) -> str:
         if str(item.get(field) or "").strip()
     }
     if not keyword and not urls:
-        return ""
+        return {}
     try:
         import fetch
         url, key = fetch._supabase_config()
         if not url or not key:
-            return ""
+            return {}
         rows = fetch._supabase_request(
             url,
             key,
             "/rest/v1/inventory_items?select=mode,keyword,data",
         )
     except Exception:
-        return ""
+        return {}
     if not isinstance(rows, list):
-        return ""
+        return {}
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -248,10 +248,212 @@ def _lookup_summary_intro(item: dict) -> str:
             if str(data.get(field) or "").strip()
         }
         if (keyword and row_keyword == keyword) or (urls and urls & row_urls):
-            intro = _extract_summary_intro(data)
-            if intro:
-                return intro
-    return ""
+            result = dict(data)
+            if row.get("keyword") and not result.get("keyword"):
+                result["keyword"] = row.get("keyword")
+            return result
+    return {}
+
+
+def _lookup_summary_intro(item: dict) -> str:
+    """이전 대기열 항목에 소개 문장이 없으면 현재 인벤토리에서 찾아 보완한다."""
+    data = _lookup_inventory_data(item)
+    return _extract_summary_intro(data) if data else ""
+
+
+_HASHTAG_ROLE_WORDS = {
+    "대통령", "의원", "장관", "대표", "위원장", "시장", "도지사", "총리",
+    "검사", "판사", "교수", "연구원", "기자", "앵커", "후보", "의장",
+    "수석", "비서관", "차관", "감독", "코치", "선수",
+}
+_HASHTAG_HANJA_MAP = str.maketrans(
+    {
+        "美": "미", "李": "이", "曺": "조", "韓": "한", "與": "여",
+        "野": "야", "尹": "윤", "文": "문", "安": "안", "朴": "박",
+        "金": "김", "故": "고",
+    }
+)
+_HASHTAG_PARTICLES = sorted(
+    {
+        "에서는", "으로는", "에게는", "까지는", "부터는", "이라는", "이라고",
+        "라면서", "하면서", "하지만", "이지만", "이며", "하며", "에서", "에게",
+        "한테", "으로", "보다", "처럼", "같이", "까지", "부터", "라며", "라는",
+        "하고", "와의", "과의", "에서도", "으로도", "에서의", "에게도", "에는",
+        "으로서", "에서부터", "인데", "씨", "을", "를", "이", "가", "은", "는",
+        "의", "에", "로", "와", "과", "도", "만", "께", "서",
+    },
+    key=len,
+    reverse=True,
+)
+_HASHTAG_EXTRA_STOPWORDS = {
+    "반발", "실패", "통과", "성공", "논란", "충격", "결국", "속보", "단독",
+    "종합", "영상", "포토", "오늘", "내일", "모레", "이번", "지난", "최근",
+    "현재", "앞으로", "관련", "기사", "뉴스", "이슈", "화제", "주목", "관심",
+    "전망", "분석", "연구", "발표", "공개", "결정", "논의", "대응", "방안",
+    "대책", "계획", "추진", "강화", "확대", "축소", "개선", "해결", "지원",
+    "제공", "마련", "실시", "운영", "진행", "개최", "시작", "종료", "중단",
+    "취소", "연기", "요구", "촉구", "주장", "비판", "반박", "해명", "사과",
+    "강조", "지적", "설명", "밝힘", "입장", "발언", "성명", "브리핑", "회견",
+    "인터뷰", "현장", "사진", "그래픽", "자료", "화면", "장면", "모습", "사건",
+    "사고", "문제", "경우", "사실", "내용", "이유", "원인", "결과", "과정",
+    "경위", "배경", "전말", "진상", "규명", "수습", "복구", "보상", "처벌",
+    "처분", "면담", "회동", "회담", "만남", "방문", "출국", "입국", "귀국",
+    "이동", "행진", "집회", "시위", "토론", "설문", "투표", "평가", "진단",
+    "예측", "우려", "기대", "주요", "핵심", "긴급", "현지", "외신", "정리",
+    "요약", "사람", "사람들", "여성", "남성", "아이", "어린이", "청소년",
+    "노인", "누구", "무엇", "어디", "언제", "어떻게", "왜", "아주", "조금",
+    "정말", "매우", "너무", "가장", "모두", "다시", "계속", "여전히", "이미",
+    "아직", "함께", "같이", "처럼", "보다", "위해", "통해", "대해", "관한",
+    "관련된", "따른", "의한", "위한", "통한", "있어", "없어", "했다", "한다",
+    "된다", "입니다", "이다", "이라고", "라는", "라며", "하면서", "하지만",
+    "그러나", "그런데", "그래서", "때문", "때문에", "또한", "이어", "이어서",
+    "및", "등", "등등", "것", "수", "때", "측", "안", "밖", "앞", "뒤", "위",
+    "아래", "안팎", "가운데", "새", "새로운", "다른", "같은", "이런", "그런",
+    "저런", "어떤", "모든", "여러", "많은", "적지", "상당", "일부", "전체",
+    "각", "매", "더", "덜", "잘", "못", "대한", "vs", "직접", "무슨", "자신",
+    "따라", "아시나요", "몰려들더니", "나섰다", "검사해", "쓰러져", "모아",
+    "올라", "생길", "받아", "드문", "나란히", "합쳐", "지키고", "이길",
+    "넣겠나", "답했다", "꾸린다", "빠져야", "할까", "만든", "모았다",
+    "이어져", "이어졌", "늘어", "줄어", "올랐", "내렸", "치솟", "찾았다",
+    "드러나", "드러났", "전해", "전했다", "밝혀", "밝혔다", "때마다",
+    "내용이에요", "이에요", "일이", "커져", "커지자", "제한되나",
+}
+_HASHTAG_VERB_RE = re.compile(
+    r"(?:하다|했다|한다|해요|하여|하며|하고|하기|하지|됩니다|됐다|된다|되어|"
+    r"되는|이다|입니다|이라고|이라며|라며|라면|하면|하면서|하며|보며|되고|"
+    r"해도|해졌다|졌다|렸다|났다|었다|았다|겠다|겠나|겠|던|까|죠|네요|어요|"
+    r"아요|지요|습니다|아냐|인데|해|돼|와서|어서|아서|면서|으니|러|려|려면|"
+    r"되나|지자|져|요)$"
+)
+_HASHTAG_CATEGORY_LABELS = {
+    "politics": "정치",
+    "economy": "경제",
+    "society": "사회",
+    "international": "국제",
+    "world": "국제",
+    "tech": "IT과학",
+    "entertainment": "연예",
+    "sports": "스포츠",
+}
+
+
+def _strip_hashtag_particle(word: str) -> str:
+    for suffix in _HASHTAG_PARTICLES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 2:
+            return word[: -len(suffix)]
+    return word
+
+
+def _hashtag_tokens(text: str) -> list[str]:
+    try:
+        import fetch
+        key_stopwords = fetch._KEY_STOPWORDS
+        normalize_numeric = fetch._normalize_numeric_token
+    except Exception:
+        key_stopwords = set()
+        normalize_numeric = lambda value: value
+    stopwords = key_stopwords | _HASHTAG_EXTRA_STOPWORDS
+    raw = H.unescape(str(text or "")).translate(_HASHTAG_HANJA_MAP)
+    raw = re.sub(r"[^\w가-힣\s]", " ", raw)
+    words = [word for word in raw.split() if word]
+    tokens: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if (
+            len(word) == 1
+            and re.fullmatch(r"[가-힣]", word)
+            and index + 1 < len(words)
+            and words[index + 1] in _HASHTAG_ROLE_WORDS
+        ):
+            word = word + words[index + 1]
+            index += 2
+        else:
+            index += 1
+        word = _strip_hashtag_particle(word)
+        word = str(normalize_numeric(word) or "")
+        if not word or len(word) < 2:
+            continue
+        if re.fullmatch(r"[\d%.,]+", word):
+            continue
+        low = word.lower()
+        if low in ("vs", "v"):
+            continue
+        if low in stopwords:
+            continue
+        if _HASHTAG_VERB_RE.search(word):
+            continue
+        if len(word) > 14:
+            continue
+        if len(re.sub(r"\d+", "", word)) < 2:
+            continue
+        if any(existing.lower() == low for existing in tokens):
+            continue
+        tokens.append(word)
+    return tokens
+
+
+def _generate_hashtags(item: dict) -> list[str]:
+    """기사 키워드/제목/카테고리에서 블로그 하단용 해시태그를 만든다."""
+    if not isinstance(item, dict):
+        return ["쉬운뉴스"]
+    tags: list[str] = []
+    seen: set[str] = set()
+
+    def add(words: list[str], limit: int) -> None:
+        if len(tags) >= limit:
+            return
+        for word in words:
+            low = word.lower()
+            if low in seen:
+                continue
+            seen.add(low)
+            tags.append(word)
+            if len(tags) >= limit:
+                break
+
+    add(_hashtag_tokens(str(item.get("keyword") or "")), 4)
+    add(
+        _hashtag_tokens(
+            str(item.get("aiTitle") or item.get("blogTitle") or "")
+        ),
+        5,
+    )
+    add(_hashtag_tokens(str(item.get("title") or "")), 5)
+    if len(tags) < 4:
+        add(_hashtag_tokens(_extract_summary_intro(item)), 5)
+
+    category = re.sub(
+        r"[^\w가-힣]", "", str(item.get("categoryLabel") or "").strip()
+    )
+    if not category or category == "기타":
+        category = _HASHTAG_CATEGORY_LABELS.get(
+            str(item.get("category") or "").strip().lower(), ""
+        )
+    if category and category.lower() not in seen:
+        tags.append(category)
+        seen.add(category.lower())
+    if "쉬운뉴스" not in seen:
+        tags.append("쉬운뉴스")
+    return tags[:8]
+
+
+def _format_hashtags(item: dict) -> str:
+    raw = item.get("hashtags")
+    tags: list[str] = []
+    if isinstance(raw, list):
+        for value in raw:
+            tag = re.sub(r"[^\w가-힣]", "", str(value or ""))
+            if tag and tag not in tags:
+                tags.append(tag)
+    elif isinstance(raw, str):
+        for value in re.split(r"[\s#]+", raw.strip()):
+            tag = re.sub(r"[^\w가-힣]", "", value)
+            if tag and tag not in tags:
+                tags.append(tag)
+    if not tags:
+        tags = _generate_hashtags(item)
+    return " ".join(f"#{tag}" for tag in tags[:8])
 
 
 def _queue_snapshot(mode: str, item: dict) -> dict:
@@ -261,6 +463,7 @@ def _queue_snapshot(mode: str, item: dict) -> dict:
         "title": str(item.get("title") or "").strip(),
         "blogTitle": _clean_blog_title(item),
         "summaryIntro": _extract_summary_intro(item),
+        "hashtags": _generate_hashtags(item),
         "url": str(item.get("url") or "").strip(),
         "originalUrl": str(item.get("originalUrl") or "").strip(),
         "queuedAt": _now_iso(),
@@ -726,15 +929,18 @@ def _mod_key() -> str:
     return "Meta" if sys.platform == "darwin" else "Control"
 
 
-def _paste_into(page, frame, target, *, html: str | None, text: str) -> None:
+def _paste_into(
+    page, frame, target, *, html: str | None, text: str, clear: bool = True
+) -> None:
     target.click(timeout=6000)
     page.wait_for_timeout(200)
     mod = _mod_key()
-    try:
-        page.keyboard.press(f"{mod}+A")
-        page.keyboard.press("Backspace")
-    except Exception:
-        pass
+    if clear:
+        try:
+            page.keyboard.press(f"{mod}+A")
+            page.keyboard.press("Backspace")
+        except Exception:
+            pass
     clipboard_ok = False
     try:
         body = frame.locator("body").first
@@ -793,7 +999,6 @@ def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
         lines.append(summary_intro)
     elif keyword:
         lines.append(f"{keyword} 관련 새 이슈가 올라왔어요.")
-    lines.append("아래 이미지는 쉬운뉴스 상세페이지 전체 화면이에요.")
     lines.append(f"쉬운뉴스에서 보기: {site_url}/")
     if original_url:
         lines.append(f"원문 기사: {original_url}")
@@ -951,6 +1156,35 @@ def _upload_screenshot_to_editor(
         raise RuntimeError("네이버 블로그 이미지 업로드 완료를 확인하지 못했습니다.")
     page.wait_for_timeout(400)
     _emit(emit, "info", "네이버 블로그에 스크린샷을 첨부했습니다.")
+
+    hashtags_line = _format_hashtags(item)
+    if hashtags_line:
+        tag_target = None
+        try:
+            candidate = frame.locator(
+                ".se-component.se-image ~ .se-component.se-text .se-text-paragraph"
+            ).last
+            if candidate.count() and candidate.is_visible(timeout=1500):
+                tag_target = candidate
+        except Exception:
+            tag_target = None
+        if tag_target is not None:
+            _paste_into(
+                page,
+                frame,
+                tag_target,
+                html=None,
+                text=hashtags_line,
+                clear=False,
+            )
+            page.wait_for_timeout(300)
+            _emit(emit, "info", f"해시태그 추가: {hashtags_line}")
+        else:
+            _emit(
+                emit,
+                "warning",
+                "해시태그 입력 위치를 찾지 못해 해시태그를 넣지 못했습니다.",
+            )
 
 
 def _select_public_visibility(frame) -> None:
@@ -1272,10 +1506,31 @@ def process_next_queued_item(
     item = dict(queue[0])
     config = config or load_config()
     try:
-        if not str(item.get("summaryIntro") or "").strip():
-            intro = _lookup_summary_intro(item)
-            if intro:
-                item["summaryIntro"] = intro
+        needs_intro = not str(item.get("summaryIntro") or "").strip()
+        needs_tags = not bool(item.get("hashtags"))
+        if needs_intro or needs_tags:
+            inventory_item = _lookup_inventory_data(item)
+            changed = False
+            if needs_intro:
+                intro = _extract_summary_intro(inventory_item) if inventory_item else ""
+                if intro:
+                    item["summaryIntro"] = intro
+                    changed = True
+            if needs_tags:
+                source = dict(item)
+                if inventory_item:
+                    for key, value in inventory_item.items():
+                        if key != "keyword" and value not in (None, ""):
+                            source[key] = value
+                    source.setdefault(
+                        "keyword",
+                        item.get("keyword") or inventory_item.get("keyword") or "",
+                    )
+                tags = _generate_hashtags(source)
+                if tags:
+                    item["hashtags"] = tags
+                    changed = True
+            if changed:
                 queue[0] = item
                 state["queue"] = queue
                 save_state(state)
