@@ -1190,6 +1190,22 @@ class OpsToolApp:
                 "네이버 로그인 완료"
                 + (f" (블로그 ID: {blog_id})" if blog_id else ""),
             )
+            try:
+                pending = naver_blog.pending_count()
+            except Exception:
+                pending = 0
+            if pending > 0:
+                self._log(
+                    "info",
+                    "로그인 창을 닫고 게시용 Chrome 창을 엽니다. (대기 "
+                    f"{pending}개)",
+                )
+            else:
+                self._log(
+                    "info",
+                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. "
+                    "현재 대기 중인 새 이슈가 없어 게시 창은 열지 않습니다.",
+                )
             self._maybe_start_blog_post()
         elif kind == "blog_login_error":
             _, error = message
@@ -1789,6 +1805,17 @@ class OpsToolApp:
 
     def _on_blog_clear_queue(self) -> None:
         if self.blog_posting:
+            return
+        try:
+            pending = naver_blog.pending_count()
+        except Exception:
+            pending = 0
+        if pending > 0 and not messagebox.askyesno(
+            "대기열 비우기",
+            f"게시 대기 중인 새 이슈 {pending}개를 모두 삭제할까요?\n"
+            "이미 본 이슈로 기록되므로 나중에 자동으로 다시 추가되지 않습니다.",
+            parent=self.root,
+        ):
             return
         try:
             count = naver_blog.clear_queue()

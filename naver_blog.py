@@ -677,7 +677,7 @@ def _paste_into(page, frame, target, *, html: str | None, text: str) -> None:
         body = frame.locator("body").first
         if html:
             body.evaluate(
-                """async ({html, text}) => {
+                """async (_el, {html, text}) => {
                     const item = new ClipboardItem({
                         'text/html': new Blob([html], { type: 'text/html' }),
                         'text/plain': new Blob([text], { type: 'text/plain' }),
@@ -688,7 +688,7 @@ def _paste_into(page, frame, target, *, html: str | None, text: str) -> None:
             )
         else:
             body.evaluate(
-                """async (text) => { await navigator.clipboard.writeText(text); }""",
+                """async (_el, text) => { await navigator.clipboard.writeText(text); }""",
                 text,
             )
         clipboard_ok = True
