@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Callable
 
@@ -28,6 +29,7 @@ CONFIG_FILE = BASE_DIR / "naver_blog_config.json"
 STATE_FILE = BASE_DIR / "naver_blog_state.json"
 DRAFTS_DIR = BASE_DIR / "blog_drafts"
 ERROR_DIR = DRAFTS_DIR / "errors"
+THUMBNAILS_DIR = DRAFTS_DIR / "thumbnails"
 BLOG_LOG_FILE = DRAFTS_DIR / "blog.log"
 PROFILE_DIR = BASE_DIR / ".naver_blog_profile"
 SESSION_COOKIE_FILE = PROFILE_DIR / "session_cookies.json"
@@ -464,6 +466,7 @@ def _queue_snapshot(mode: str, item: dict) -> dict:
         "blogTitle": _clean_blog_title(item),
         "summaryIntro": _extract_summary_intro(item),
         "hashtags": _generate_hashtags(item),
+        "image": str(item.get("image") or "").strip(),
         "url": str(item.get("url") or "").strip(),
         "originalUrl": str(item.get("originalUrl") or "").strip(),
         "queuedAt": _now_iso(),
@@ -670,6 +673,85 @@ def _safe_filename_part(raw: str) -> str:
     value = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(raw or ""))
     value = re.sub(r"\s+", " ", value).strip()
     return (value[:50].strip() or "issue")
+
+
+def _download_thumbnail_image(
+    item: dict, config: dict, emit: Emit | None = None
+) -> Path | None:
+    """기사 대표 사진을 네이버 블로그 썸네일(대표이미지)용으로 내려받는다."""
+    image_url = str(item.get("image") or "").strip()
+    if not image_url.startswith(("http://", "https://")):
+        try:
+            inventory_item = _lookup_inventory_data(item)
+            image_url = str(inventory_item.get("image") or "").strip()
+        except Exception:
+            image_url = ""
+    if not image_url.startswith(("http://", "https://")):
+        _emit(emit, "warning", "썸네일 이미지 주소가 없어 대표이미지를 설정하지 못합니다.")
+        return None
+    site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
+    candidates = [
+        image_url,
+        f"{site_url}/api/image?url={urllib.parse.quote(image_url, safe='')}",
+    ]
+    last_error = ""
+    image_bytes = b""
+    for candidate in candidates:
+        try:
+            request = urllib.request.Request(
+                candidate,
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+                    ),
+                    "Referer": "https://n.news.naver.com/",
+                    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = response.read(12 * 1024 * 1024 + 1)
+                content_type = (
+                    str(response.headers.get("Content-Type") or "")
+                    .split(";", 1)[0]
+                    .strip()
+                    .lower()
+                )
+            if len(data) < 1024:
+                raise RuntimeError("이미지 데이터가 너무 작습니다.")
+            if len(data) > 12 * 1024 * 1024:
+                raise RuntimeError("이미지 크기가 너무 큽니다.")
+            if not content_type.startswith("image/") and not (
+                data.startswith(b"\xff\xd8\xff")
+                or data.startswith(b"\x89PNG\r\n\x1a\n")
+                or data.startswith(b"GIF8")
+                or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+            ):
+                raise RuntimeError(f"이미지가 아닌 응답({content_type or 'unknown'})")
+            image_bytes = data
+            break
+        except Exception as exc:
+            last_error = str(exc)[:160]
+            continue
+    if not image_bytes:
+        _emit(emit, "warning", f"썸네일 이미지를 내려받지 못했습니다: {last_error}")
+        return None
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension = ".png"
+    elif image_bytes.startswith(b"GIF8"):
+        extension = ".gif"
+    elif image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":
+        extension = ".webp"
+    else:
+        extension = ".jpg"
+    THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+    keyword = str(item.get("keyword") or item.get("blogTitle") or "issue")
+    output_path = THUMBNAILS_DIR / (
+        f"{time.strftime('%Y%m%d_%H%M%S')}_{_safe_filename_part(keyword)}{extension}"
+    )
+    output_path.write_bytes(image_bytes)
+    _emit(emit, "info", f"썸네일 이미지 저장 완료: {output_path.name}")
+    return output_path
 
 
 def _capture_issue_screenshot(
@@ -1026,61 +1108,15 @@ def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
     return "".join(html_parts), "\n\n".join(plain_parts)
 
 
-def _upload_screenshot_to_editor(
+def _upload_image_to_editor(
     page,
     frame,
-    screenshot: Path,
-    item: dict,
-    config: dict,
+    image_path: Path,
+    *,
     emit: Emit | None = None,
-) -> None:
-    # 1) 이어쓰기 팝업이 있으면 취소한다.
-    for selector in (
-        "button.se-popup-button-cancel",
-        ".se-popup-button-cancel",
-    ):
-        try:
-            loc = frame.locator(selector)
-            if loc.count() and loc.first.is_visible(timeout=500):
-                loc.first.click(timeout=1500)
-                page.wait_for_timeout(500)
-        except Exception:
-            pass
-
-    title_text = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
-    title_locator = _first_visible(
-        frame,
-        [
-            ".se-documentTitle .se-text-paragraph",
-            ".se-title-text",
-            ".se-documentTitle [contenteditable='true']",
-        ],
-        timeout=10,
-    )
-    if title_locator is None:
-        raise RuntimeError("네이버 블로그 제목 입력칸을 찾지 못했습니다.")
-    _paste_into(page, frame, title_locator, html=None, text=title_text)
-
-    body_locator = _first_visible(
-        frame,
-        [
-            ".se-component.se-text .se-text-paragraph",
-            ".se-component-content .se-text-paragraph",
-            ".se-text-paragraph",
-        ],
-        timeout=10,
-    )
-    if body_locator is None:
-        raise RuntimeError("네이버 블로그 본문 입력칸을 찾지 못했습니다.")
-    html_body, plain_body = _blog_body_html(item, config)
-    _paste_into(page, frame, body_locator, html=html_body, text=plain_body)
-    try:
-        page.keyboard.press("Enter")
-        page.keyboard.press("Enter")
-    except Exception:
-        pass
-    page.wait_for_timeout(500)
-
+    success_message: str = "",
+) -> int:
+    """이미지 파일을 현재 커서 위치에 첨부하고 완료된 이미지 컴포넌트 인덱스를 돌려준다."""
     image_before = frame.locator(".se-component.se-image").count()
     image_button = _first_visible(
         frame,
@@ -1097,13 +1133,13 @@ def _upload_screenshot_to_editor(
     try:
         with page.expect_file_chooser(timeout=10_000) as chooser_info:
             image_button.click()
-        chooser_info.value.set_files(str(screenshot))
+        chooser_info.value.set_files(str(image_path))
         uploaded = True
     except Exception:
         try:
             file_inputs = frame.locator("input[type='file']")
             if file_inputs.count():
-                file_inputs.first.set_input_files(str(screenshot))
+                file_inputs.first.set_input_files(str(image_path))
                 uploaded = True
         except Exception:
             uploaded = False
@@ -1155,7 +1191,147 @@ def _upload_screenshot_to_editor(
     if not landed:
         raise RuntimeError("네이버 블로그 이미지 업로드 완료를 확인하지 못했습니다.")
     page.wait_for_timeout(400)
-    _emit(emit, "info", "네이버 블로그에 스크린샷을 첨부했습니다.")
+    if success_message:
+        _emit(emit, "info", success_message)
+    count_after = frame.locator(".se-component.se-image").count()
+    return max(0, count_after - 1)
+
+
+def _set_representative_image(page, frame, image_index: int) -> bool:
+    """지정한 이미지 컴포넌트를 네이버 블로그 대표이미지로 선택한다."""
+    try:
+        comps = frame.locator(".se-component.se-image")
+        if comps.count() <= image_index:
+            return False
+        component = comps.nth(image_index)
+        button = component.locator("button.se-set-rep-image-button").first
+        if not button.count():
+            return False
+        classes = str(button.get_attribute("class") or "")
+        if "se-is-selected" in classes:
+            return True
+        try:
+            component.scroll_into_view_if_needed(timeout=2000)
+            component.hover(timeout=2000)
+            page.wait_for_timeout(200)
+        except Exception:
+            pass
+        try:
+            button.click(timeout=2500)
+        except Exception:
+            button.evaluate("el => el.click()")
+        page.wait_for_timeout(400)
+        classes = str(button.get_attribute("class") or "")
+        if "se-is-selected" in classes:
+            return True
+        return bool(
+            component.locator(
+                "button.se-set-rep-image-button.se-is-selected"
+            ).count()
+        )
+    except Exception:
+        return False
+
+
+def _upload_screenshot_to_editor(
+    page,
+    frame,
+    screenshot: Path,
+    item: dict,
+    config: dict,
+    emit: Emit | None = None,
+    thumbnail: Path | None = None,
+) -> None:
+    # 1) 이어쓰기 팝업이 있으면 취소한다.
+    for selector in (
+        "button.se-popup-button-cancel",
+        ".se-popup-button-cancel",
+    ):
+        try:
+            loc = frame.locator(selector)
+            if loc.count() and loc.first.is_visible(timeout=500):
+                loc.first.click(timeout=1500)
+                page.wait_for_timeout(500)
+        except Exception:
+            pass
+
+    title_text = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
+    title_locator = _first_visible(
+        frame,
+        [
+            ".se-documentTitle .se-text-paragraph",
+            ".se-title-text",
+            ".se-documentTitle [contenteditable='true']",
+        ],
+        timeout=10,
+    )
+    if title_locator is None:
+        raise RuntimeError("네이버 블로그 제목 입력칸을 찾지 못했습니다.")
+    _paste_into(page, frame, title_locator, html=None, text=title_text)
+
+    body_locator = _first_visible(
+        frame,
+        [
+            ".se-component.se-text .se-text-paragraph",
+            ".se-component-content .se-text-paragraph",
+            ".se-text-paragraph",
+        ],
+        timeout=10,
+    )
+    if body_locator is None:
+        raise RuntimeError("네이버 블로그 본문 입력칸을 찾지 못했습니다.")
+    html_body, plain_body = _blog_body_html(item, config)
+    _paste_into(page, frame, body_locator, html=html_body, text=plain_body)
+    try:
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+    except Exception:
+        pass
+    page.wait_for_timeout(500)
+
+    if thumbnail is None:
+        thumbnail = _download_thumbnail_image(item, config, emit=emit)
+
+    thumbnail_index: int | None = None
+    if thumbnail is not None:
+        try:
+            thumbnail_index = _upload_image_to_editor(
+                page,
+                frame,
+                thumbnail,
+                emit=emit,
+                success_message="네이버 블로그에 썸네일 이미지를 첨부했습니다.",
+            )
+            # 다음 이미지(상세 스크린샷)는 썸네일 아래에 이어 붙인다.
+            try:
+                post_para = frame.locator(
+                    ".se-component.se-image ~ .se-component.se-text .se-text-paragraph"
+                ).last
+                if post_para.count() and post_para.is_visible(timeout=1000):
+                    post_para.click()
+                    page.wait_for_timeout(250)
+            except Exception:
+                pass
+            if _set_representative_image(page, frame, thumbnail_index):
+                _emit(emit, "info", "네이버 블로그 대표이미지를 썸네일 이미지로 설정했습니다.")
+            else:
+                _emit(emit, "warning", "썸네일을 대표이미지로 설정하지 못했습니다.")
+        except Exception as exc:
+            thumbnail_index = None
+            _emit(emit, "warning", f"썸네일 이미지 첨부 실패: {exc}")
+
+    _upload_image_to_editor(
+        page,
+        frame,
+        screenshot,
+        emit=emit,
+        success_message="네이버 블로그에 스크린샷을 첨부했습니다.",
+    )
+    if thumbnail_index is not None and not _set_representative_image(
+        page, frame, thumbnail_index
+    ):
+        # 두 번째 이미지를 올린 뒤에도 대표이미지가 썸네일로 유지되는지 확인한다.
+        _emit(emit, "warning", "대표이미지가 썸네일로 유지되지 않았습니다.")
 
     hashtags_line = _format_hashtags(item)
     if hashtags_line:
@@ -1185,7 +1361,6 @@ def _upload_screenshot_to_editor(
                 "warning",
                 "해시태그 입력 위치를 찾지 못해 해시태그를 넣지 못했습니다.",
             )
-
 
 def _select_public_visibility(frame) -> None:
     """가능하면 발행 설정에서 '전체 공개'를 선택한다."""
@@ -1508,13 +1683,19 @@ def process_next_queued_item(
     try:
         needs_intro = not str(item.get("summaryIntro") or "").strip()
         needs_tags = not bool(item.get("hashtags"))
-        if needs_intro or needs_tags:
+        needs_image = not str(item.get("image") or "").startswith(("http://", "https://"))
+        if needs_intro or needs_tags or needs_image:
             inventory_item = _lookup_inventory_data(item)
             changed = False
             if needs_intro:
                 intro = _extract_summary_intro(inventory_item) if inventory_item else ""
                 if intro:
                     item["summaryIntro"] = intro
+                    changed = True
+            if needs_image:
+                image_url = str(inventory_item.get("image") or "").strip()
+                if image_url.startswith(("http://", "https://")):
+                    item["image"] = image_url
                     changed = True
             if needs_tags:
                 source = dict(item)
