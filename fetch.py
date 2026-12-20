@@ -40,7 +40,7 @@ OUT_FILE = BASE_DIR / "keywords.json"
 CONTENT_CACHE_FILE = BASE_DIR / "content_cache.json"
 CONTENT_MAX_CHARS = 8000
 CONTENT_CACHE_CHARS = 12000
-CONTENT_CACHE_VERSION = 6
+CONTENT_CACHE_VERSION = 7
 CONTENT_BUDGET_SECONDS = 18
 CONTENT_CACHE_TTL = 7 * 24 * 60 * 60
 CONTENT_ERROR_TTL = 60 * 60
@@ -1166,7 +1166,8 @@ def _trim_content(text: str, limit: int = CONTENT_MAX_CHARS) -> str:
     return cut.rstrip(" ,·-") + "…"
 
 
-def _extract_article_content(html: str) -> str:
+def _extract_article_content_with_origin(html: str) -> tuple[str, str]:
+    """(본문, 출처)를 돌려준다. 출처는 실제 기사 본문이면 article, 메타 설명뿐이면 meta."""
     parser = _ArticleHTMLParser()
     try:
         parser.feed(html)
@@ -1195,14 +1196,18 @@ def _extract_article_content(html: str) -> str:
     meta = _meta_description(html)
 
     parts: list[str] = []
+    has_article_body = False
     if containers:
         parts.append(containers[0])
+        has_article_body = True
     elif script_texts:
         parts.append(script_texts[0])
+        has_article_body = True
     elif paragraphs and not parser.saw_container:
         # 본문 컨테이너가 있었는데 비어 있다면 페이지 하단의 추천기사/안내 문구를
         # 본문으로 오인하지 않도록 paragraph fallback을 하지 않는다.
         parts.append(" ".join(paragraphs))
+        has_article_body = True
 
     combined = " ".join(parts).strip()
     if combined and not containers and not script_texts:
@@ -1213,18 +1218,27 @@ def _extract_article_content(html: str) -> str:
         if anchor_tokens and combined_tokens and not (anchor_tokens & combined_tokens):
             # 페이지 하단 추천기사/많이 본 뉴스 문단을 본문으로 오인한 경우 폐기한다.
             combined = ""
+            has_article_body = False
     if len(combined) < 80:
-        for candidate in jsonld + ([meta] if meta else []):
+        for candidate in jsonld:
             if len(candidate) >= 40 and candidate[:40] not in combined:
                 combined = f"{combined} {candidate}".strip()
+                has_article_body = True
             if len(combined) >= 120:
                 break
+        if len(combined) < 120 and meta and meta[:40] not in combined:
+            combined = f"{combined} {meta}".strip()
     if len(combined) < 60 and meta:
         combined = meta
     if not combined:
-        return ""
-    return _trim_content(combined, CONTENT_CACHE_CHARS)
+        return "", ""
+    origin = "article" if has_article_body else "meta"
+    return _trim_content(combined, CONTENT_CACHE_CHARS), origin
 
+
+def _extract_article_content(html: str) -> str:
+    text, _origin = _extract_article_content_with_origin(html)
+    return text
 
 def resolve_article_content(article_url: str, cached: dict | None = None) -> dict:
     entry = dict(cached or {})
@@ -1280,6 +1294,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
             f"https://enews.imbc.com/News/RetrieveNewsInfo/{mbc.group(1)}"
         )
     text = ""
+    content_origin = ""
     final_url = publisher
     last_error = ""
     page_title = ""
@@ -1291,7 +1306,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 referer="https://news.google.com/" if _google_news_token(article_url) else None,
             )
             page_title = _page_title(html) or page_title
-            text = _extract_article_content(html)
+            text, content_origin = _extract_article_content_with_origin(html)
             if text:
                 break
         except Exception as exc:
@@ -1302,6 +1317,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 "publisher": final_url,
                 "pageTitle": page_title,
                 "content": text,
+                "contentOrigin": content_origin or "meta",
                 "error": "",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
@@ -1312,6 +1328,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
             {
                 "publisher": final_url or publisher,
                 "content": "",
+                "contentOrigin": "",
                 "error": last_error or "no content",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
@@ -1516,6 +1533,7 @@ def enrich_contents(
         candidate_urls = [url] + list(fallback_map.get(url, []))
         best_content = ""
         best_url = ""
+        best_origin = ""
         for candidate_url in candidate_urls:
             entry = cache.get(candidate_url) or {}
             raw_content = clean(str(entry.get("content") or ""))
@@ -1527,6 +1545,7 @@ def enrich_contents(
             if len(raw_content) > len(best_content):
                 best_content = raw_content
                 best_url = candidate_url
+                best_origin = str(entry.get("contentOrigin") or "article")
         if best_content and best_url and best_url != url:
             # 대표 URL의 본문을 못 구했거나 다른 같은 이슈 기사 본문만 검증되면
             # 그 기사를 대표로 승격해 제목·URL·이미지가 서로 같은 기사를 가리키게 한다.
@@ -1559,12 +1578,15 @@ def enrich_contents(
             content = _trim_content(f"{summary} {content}")
         if content:
             obj["content"] = content
+            obj["contentSource"] = best_origin or "article"
             count += 1
         elif summary:
             obj["content"] = _trim_content(summary)
+            obj["contentSource"] = "feed_summary"
             count += 1
         else:
             obj.pop("content", None)
+            obj.pop("contentSource", None)
     return count
 
 # ---------------------------------------------------------------- AI article summary
@@ -2980,6 +3002,44 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
         for kind, inner in result
     )
 
+MIN_SUMMARY_SOURCE_CHARS = 120
+_NON_ORIGINAL_CONTENT_SOURCES = {
+    "meta",
+    "feed_summary",
+    "summary",
+    "snippet",
+    "feed",
+    "none",
+}
+
+
+def _has_original_content(obj: dict) -> bool:
+    """실제 원문 기사 본문이 있는 항목인지 판별한다.
+
+    피드 요약, 페이지 메타 설명, 너무 짧은 발췌만 있는 기사는 AI 원고를 작성하지 않는다.
+    """
+    if not isinstance(obj, dict):
+        return False
+    content = clean(str(obj.get("content") or ""))
+    if len(content) < MIN_SUMMARY_SOURCE_CHARS:
+        return False
+    source = str(obj.get("contentSource") or "").strip().lower()
+    if source in _NON_ORIGINAL_CONTENT_SOURCES:
+        return False
+    return True
+
+
+def _clear_ai_summary_fields(obj: dict) -> None:
+    for key in (
+        "aiSummary",
+        "aiTitle",
+        "aiSummaryVersion",
+        "aiSummaryModel",
+        "aiSummaryAt",
+    ):
+        obj.pop(key, None)
+
+
 def _apply_ai_summaries(
     targets: list[dict],
     budget: float | None = None,
@@ -3009,15 +3069,20 @@ def _apply_ai_summaries(
             obj_version = 0
         existing_summary = str(obj.get("aiSummary") or "").strip()
         existing_title = str(obj.get("aiTitle") or "").strip()
+        has_original = _has_original_content(obj)
         if (
-            obj_version >= SUMMARY_CACHE_VERSION
+            has_original
+            and obj_version >= SUMMARY_CACHE_VERSION
             and existing_summary
             and existing_title
             and not _ai_payload_invalid(existing_title, existing_summary)
         ):
             stats["items"] += 1
             continue
-        text = str(obj.get("content") or obj.get("summary") or "").strip()
+        if not has_original:
+            # 원문 본문이 없는 기사는 AI 제목/요약을 새로 작성하지 않는다.
+            continue
+        text = clean(str(obj.get("content") or ""))
         if not text:
             continue
         obj_title = str(obj.get("title") or obj.get("keyword") or "").strip()
@@ -3095,6 +3160,8 @@ def _apply_ai_summaries(
     applied_keys: set[str] = set()
     for key, _text, obj in entries:
         entry = cache.get(key)
+        if not _has_original_content(obj):
+            continue
         if not (
             isinstance(entry, dict)
             and entry.get("version") == SUMMARY_CACHE_VERSION
@@ -3144,7 +3211,7 @@ def summarize_contents(
     targets = [
         obj
         for obj in list(items or []) + list(search_items or [])
-        if isinstance(obj, dict)
+        if isinstance(obj, dict) and _has_original_content(obj)
     ]
     if not targets:
         return 0
@@ -3197,7 +3264,8 @@ def backfill_inventory_summaries(
         except (TypeError, ValueError):
             data_version = 0
         has_summary = bool(
-            str(data.get("aiSummary") or "").strip()
+            _has_original_content(data)
+            and str(data.get("aiSummary") or "").strip()
             and str(data.get("aiTitle") or "").strip()
             and not _ai_payload_invalid(
                 str(data.get("aiTitle") or ""), str(data.get("aiSummary") or "")
@@ -3209,7 +3277,9 @@ def backfill_inventory_summaries(
             existing += 1
             continue
         copied = dict(data)
-        if not str(copied.get("content") or copied.get("summary") or "").strip():
+        if not _has_original_content(copied):
+            # 원문 본문이 없으면 기존 AI 원고는 지우고, 원문을 다시 확보해 본 뒤에만 작성한다.
+            _clear_ai_summary_fields(copied)
             keyword = str(copied.get("keyword") or row.get("keyword") or "").strip()
             has_url = any(
                 str(copied.get(key) or "").startswith(("http://", "https://"))
@@ -3267,11 +3337,17 @@ def backfill_inventory_summaries(
             copied_version = int(copied.get("aiSummaryVersion") or 0)
         except (TypeError, ValueError):
             copied_version = 0
-        if (
-            copied_version < SUMMARY_CACHE_VERSION
-            or not str(copied.get("aiSummary") or "").strip()
-            or not str(copied.get("aiTitle") or "").strip()
-        ):
+        has_ai = bool(
+            copied_version >= SUMMARY_CACHE_VERSION
+            and str(copied.get("aiSummary") or "").strip()
+            and str(copied.get("aiTitle") or "").strip()
+        )
+        original_data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        had_ai = any(
+            str(original_data.get(key) or "").strip()
+            for key in ("aiSummary", "aiTitle")
+        )
+        if not has_ai and not (had_ai and not _has_original_content(copied)):
             continue
         mode = str(row.get("mode") or "news")
         keyword = str(row.get("keyword") or "").strip()
@@ -5041,6 +5117,7 @@ def _repair_trend_article_fallbacks(
                     "title": ctitle,
                     "urlSource": str(cand.get("urlSource") or ""),
                     "content": content,
+                    "contentSource": str(c_entry.get("contentOrigin") or "article"),
                     "image": image,
                     "publisher": str(i_entry.get("publisher") or c_entry.get("publisher") or ""),
                 }
@@ -5070,6 +5147,7 @@ def _repair_trend_article_fallbacks(
             item["urlSource"] = "gnews"
         item["title"] = clean_title(chosen["title"])
         item["content"] = chosen["content"]
+        item["contentSource"] = chosen.get("contentSource") or "article"
         item["image"] = chosen["image"]
         publisher = clean(chosen["publisher"])
         if publisher.startswith(("http://", "https://")) and not _is_blocked_url(publisher):
