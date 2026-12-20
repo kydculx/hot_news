@@ -56,6 +56,27 @@ function normalizeItem(row: InventoryItemRow): Item {
   };
 }
 
+function hasBodySummary(item: Item): boolean {
+  const summary = typeof item.aiSummary === "string" ? item.aiSummary.trim() : "";
+  const title = typeof item.aiTitle === "string" ? item.aiTitle.trim() : "";
+  return summary.length > 0 && title.length > 0;
+}
+
+function filterSummarizedData(data: AppData): AppData {
+  const items = (data.items ?? []).filter(hasBodySummary);
+  const rawSearch = data.searchCombined ?? data.search;
+  const filteredSearch = rawSearch
+    ? { ...rawSearch, items: (rawSearch.items ?? []).filter(hasBodySummary) }
+    : undefined;
+  return {
+    ...data,
+    items,
+    ...(filteredSearch
+      ? { searchCombined: filteredSearch, search: filteredSearch }
+      : {}),
+  };
+}
+
 /**
  * 같은 position에 행이 둘 이상 보이면(동기화 중 과도기 상태) 가장 최근 행만 남긴다.
  * 타일 배치가 일시적으로 바뀌지 않도록 하기 위함이다.
@@ -151,13 +172,13 @@ export async function readAppData(): Promise<AppData> {
   let data: AppData;
   try {
     const remote = await readSupabaseData();
-    data = remote ?? (await readLocalData());
+    data = filterSummarizedData(remote ?? (await readLocalData()));
   } catch (error) {
     console.warn(
       "[supabase] read failed, falling back to keywords.json:",
       error instanceof Error ? error.message : String(error)
     );
-    data = await readLocalData();
+    data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings();
   return {

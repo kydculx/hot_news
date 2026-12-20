@@ -432,8 +432,13 @@ def _capture_issue_screenshot(
     with sync_playwright() as p:
         browser = _launch_browser(p, headless=True, persistent=False)
         try:
+            # 네이버 블로그에 첨부할 이미지는 모바일 화면 기준으로 캡처한다.
             context = browser.new_context(
-                viewport={"width": 1280, "height": 900},
+                viewport={"width": 390, "height": 844},
+                screen={"width": 390, "height": 844},
+                device_scale_factor=2,
+                is_mobile=True,
+                has_touch=True,
                 locale="ko-KR",
                 timezone_id="Asia/Seoul",
             )
@@ -837,10 +842,30 @@ def _upload_screenshot_to_editor(
     if not uploaded:
         raise RuntimeError("네이버 블로그 이미지 파일 선택창을 열지 못했습니다.")
 
+    def upload_finished() -> bool:
+        try:
+            return bool(
+                frame.evaluate(
+                    """(before) => {
+                        const comps = Array.from(document.querySelectorAll('.se-component.se-image'));
+                        if (comps.length <= before) return false;
+                        return comps.slice(before).some((comp) => {
+                            const img = comp.querySelector('img');
+                            if (!img) return false;
+                            const src = String(img.currentSrc || img.src || '');
+                            return /^https?:\\/\\//i.test(src) && img.complete && img.naturalWidth > 0;
+                        });
+                    }""",
+                    image_before,
+                )
+            )
+        except Exception:
+            return False
+
     deadline = time.time() + 50
     landed = False
     while time.time() < deadline:
-        if frame.locator(".se-component.se-image").count() > image_before:
+        if upload_finished():
             landed = True
             break
         for selector in ("button.se-popup-button-confirm", ".se-popup-button-confirm"):
@@ -851,13 +876,17 @@ def _upload_screenshot_to_editor(
                     break
             except Exception:
                 continue
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(400)
     if not landed:
-        # 이미지 컴포넌트 수가 바로 늘지 않는 UI 변형을 고려해 잠시 더 확인한다.
-        page.wait_for_timeout(1500)
-        landed = frame.locator(".se-component.se-image").count() > image_before
+        upload_finished_retry = time.time() + 3
+        while time.time() < upload_finished_retry:
+            if upload_finished():
+                landed = True
+                break
+            page.wait_for_timeout(300)
     if not landed:
         raise RuntimeError("네이버 블로그 이미지 업로드 완료를 확인하지 못했습니다.")
+    page.wait_for_timeout(400)
     _emit(emit, "info", "네이버 블로그에 스크린샷을 첨부했습니다.")
 
 
@@ -962,6 +991,16 @@ def _save_draft(page, frame, owners, emit: Emit | None = None) -> str:
         ):
             saved = True
             break
+        try:
+            frame_text = frame.locator("body").inner_text(timeout=400)
+            if (
+                "임시저장이 완료되었습니다" in frame_text
+                or "임시저장되었습니다" in frame_text
+            ):
+                saved = True
+                break
+        except Exception:
+            pass
         try:
             page.wait_for_timeout(500)
         except Exception:

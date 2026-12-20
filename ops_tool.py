@@ -262,6 +262,8 @@ def load_inventory_snapshot() -> tuple[list[dict], list[dict], dict]:
         if not isinstance(row, dict):
             continue
         item = _normalize_item(row)
+        if not fetch._has_valid_ai_summary(item):
+            continue
         if row.get("mode") == "news":
             news.append((int(row.get("position", 0)), item))
         elif row.get("mode") == "search":

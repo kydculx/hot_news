@@ -3434,6 +3434,7 @@ def _ensure_summary_highlights(summary: str, keyword: str, title: str) -> str:
     )
 
 MIN_SUMMARY_SOURCE_CHARS = 120
+INVENTORY_CANDIDATE_BUFFER = 8
 _NON_ORIGINAL_CONTENT_SOURCES = {
     "meta",
     "feed_summary",
@@ -3458,6 +3459,29 @@ def _has_original_content(obj: dict) -> bool:
     if source in _NON_ORIGINAL_CONTENT_SOURCES:
         return False
     return True
+
+
+def _has_valid_ai_summary(obj: dict) -> bool:
+    """원문 본문이 있고 유효한 AI 제목/요약이 붙은 이슈인지 판별한다.
+
+    본문 요약이 없거나 원문이 아닌 메타/피드 설명만 있는 기사는 이슈에서 제외한다.
+    """
+    if not isinstance(obj, dict):
+        return False
+    if not _has_original_content(obj):
+        return False
+    summary = str(obj.get("aiSummary") or "").strip()
+    title = str(obj.get("aiTitle") or "").strip()
+    if not summary or not title:
+        return False
+    return not _ai_payload_invalid(title, summary)
+
+
+def _row_has_valid_summary(row: dict) -> bool:
+    if not isinstance(row, dict):
+        return False
+    data = row.get("data") if isinstance(row.get("data"), dict) else {}
+    return _has_valid_ai_summary(data)
 
 
 def _clear_ai_summary_fields(obj: dict) -> None:
@@ -6315,8 +6339,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     items: list[dict] = []
     selected_news_tokens: list[set[str]] = []
     used_news_keywords: set[str] = set()
+    news_pool_limit = news_limit + INVENTORY_CANDIDATE_BUFFER
     for cluster in news_clusters:
-        if len(items) >= news_limit:
+        if len(items) >= news_pool_limit:
             break
         keyword = clean(str(cluster["keyword"]))
         norm_kw = re.sub(r"\s+", " ", keyword).lower()
@@ -6391,8 +6416,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     sc_items: list[dict] = []
     used_search_keywords: set[str] = set()
     selected_search_tokens: list[set[str]] = []
+    search_pool_limit = search_limit + INVENTORY_CANDIDATE_BUFFER
     for candidate in search_candidates:
-        if len(sc_items) >= search_limit:
+        if len(sc_items) >= search_pool_limit:
             break
         keyword = clean(str(candidate["keyword"]))
         norm_kw = re.sub(r"\s+", " ", keyword).lower()
@@ -6426,12 +6452,33 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     except Exception:
         existing_rows_by_mode = {}
 
-    def is_preserved(mode: str, item: dict) -> bool:
+    def matching_valid_row(mode: str, item: dict) -> dict | None:
         rows = existing_rows_by_mode.get(mode) or []
-        return any(candidate_matches_existing_row(item, row) for row in rows)
+        for row in rows:
+            if not _row_has_valid_summary(row):
+                continue
+            if candidate_matches_existing_row(item, row):
+                return row
+        return None
 
-    enrich_news = [it for it in items if not is_preserved("news", it)]
-    enrich_search = [it for it in sc_items if not is_preserved("search", it)]
+    def hydrate_preserved(mode: str, pool: list[dict]) -> set[int]:
+        preserved_ids: set[int] = set()
+        for candidate in pool:
+            row = matching_valid_row(mode, candidate)
+            if row is None:
+                continue
+            preserved_ids.add(id(candidate))
+            data = row.get("data") if isinstance(row.get("data"), dict) else {}
+            for key, value in data.items():
+                if key not in ("keyword", "rank"):
+                    candidate[key] = value
+        return preserved_ids
+
+    preserved_news_ids = hydrate_preserved("news", items)
+    preserved_search_ids = hydrate_preserved("search", sc_items)
+
+    enrich_news = [it for it in items if id(it) not in preserved_news_ids]
+    enrich_search = [it for it in sc_items if id(it) not in preserved_search_ids]
 
     image_count = 0
     content_count = 0
@@ -6539,6 +6586,16 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
             errors.append(f"summaries: {exc}")
             summary_count = 0
 
+    # AI 본문 요약이 없는 기사(원문 없음/메타 설명만 있음/요약 실패)는 이슈에서 제외한다.
+    # 여유 후보까지 남겨 두어 기존 행과의 중복 매칭/정리 후에도 정원을 채울 수 있게 한다.
+    items = [it for it in items if _has_valid_ai_summary(it)]
+    sc_items = [it for it in sc_items if _has_valid_ai_summary(it)]
+    for rank, item in enumerate(items, 1):
+        item["rank"] = rank
+    for rank, item in enumerate(sc_items, 1):
+        item["rank"] = rank
+    search_combined["items"] = sc_items
+
     if debug:
         print(
             f"[crawl] news={len(news_entries)} trends={len(trend_entries)} "
@@ -6548,9 +6605,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     stats = {
         "docs": len(news_entries) + len(trend_entries),
         "issues": len(news_clusters),
-        "topics": len(items),
+        "topics": min(len(items), news_limit),
         "matched": sum(1 for c in news_clusters if c["source_count"] >= 2),
-        "search": len(sc_items),
+        "search": min(len(sc_items), search_limit),
         "images": image_count,
         "contents": content_count,
         "summaries": summary_count,
@@ -6777,12 +6834,14 @@ def plan_inventory_sync(
 ) -> dict:
     """기존 DB 항목을 우선 보존하고, 정원 초과 시 오래된 항목부터 정리해
     새 항목을 빈 position에만 배치하는 계획을 만든다."""
-    rows = [
+    all_rows = [
         row
         for row in (existing_rows or [])
         if isinstance(row, dict) and str(row.get("keyword") or "").strip()
     ]
-    rows.sort(key=lambda row: int(row.get("position") or 0))
+    all_rows.sort(key=lambda row: int(row.get("position") or 0))
+    invalid_rows = [row for row in all_rows if not _row_has_valid_summary(row)]
+    rows = [row for row in all_rows if _row_has_valid_summary(row)]
 
     matched_row_ids: set[int] = set()
     new_candidates: list[dict] = []
@@ -6801,6 +6860,8 @@ def plan_inventory_sync(
                 matched = True
                 matched_row_ids.add(id(row))
         if matched:
+            continue
+        if not _has_valid_ai_summary(item):
             continue
         norm_keyword = re.sub(r"\s+", " ", keyword).strip().lower()
         if norm_keyword in accepted_keywords:
@@ -6835,7 +6896,9 @@ def plan_inventory_sync(
             break
         removed_ids.add(id(row))
 
-    removed_rows = [row for row in rows if id(row) in removed_ids]
+    removed_rows = list(invalid_rows) + [
+        row for row in rows if id(row) in removed_ids
+    ]
     kept_rows = [row for row in rows if id(row) not in removed_ids]
 
     # 비정상 position/중복 position은 정리한다.
