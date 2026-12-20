@@ -28,7 +28,9 @@ CONFIG_FILE = BASE_DIR / "naver_blog_config.json"
 STATE_FILE = BASE_DIR / "naver_blog_state.json"
 DRAFTS_DIR = BASE_DIR / "blog_drafts"
 ERROR_DIR = DRAFTS_DIR / "errors"
+BLOG_LOG_FILE = DRAFTS_DIR / "blog.log"
 PROFILE_DIR = BASE_DIR / ".naver_blog_profile"
+SESSION_COOKIE_FILE = PROFILE_DIR / "session_cookies.json"
 
 DEFAULT_CONFIG: dict = {
     "auto_post": True,
@@ -61,6 +63,14 @@ class BlogBusyError(RuntimeError):
 
 
 def _emit(emit: Emit | None, level: str, message: str) -> None:
+    try:
+        DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+        with BLOG_LOG_FILE.open("a", encoding="utf-8") as handle:
+            handle.write(
+                f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] [{level}] {message}\n"
+            )
+    except Exception:
+        pass
     if emit is None:
         return
     try:
@@ -268,6 +278,61 @@ def _require_playwright():
         ) from exc
 
 
+def _is_naver_cookie(cookie: dict) -> bool:
+    domain = str(cookie.get("domain") or "").lower()
+    return any(part in domain for part in ("naver.com", "naver.net"))
+
+
+def _save_session_cookies(context) -> int:
+    """NID_AUT/NID_SES 같은 세션 쿠키까지 로컬 파일에 저장한다.
+
+    Chrome 프로필은 세션 쿠키(expires=-1)를 브라우저 종료 시 버리기 때문에,
+    로그인 직후 쿠키를 별도로 저장했다가 다음 자동 게시 브라우저에 복원한다.
+    """
+    try:
+        cookies = [c for c in context.cookies() if _is_naver_cookie(c)]
+        if not cookies:
+            return 0
+        SESSION_COOKIE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SESSION_COOKIE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps({"savedAt": _now_iso(), "cookies": cookies}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(tmp, 0o600)
+        except Exception:
+            pass
+        tmp.replace(SESSION_COOKIE_FILE)
+        return len(cookies)
+    except Exception:
+        return 0
+
+
+def _restore_session_cookies(context) -> int:
+    try:
+        if not SESSION_COOKIE_FILE.exists():
+            return 0
+        payload = json.loads(SESSION_COOKIE_FILE.read_text(encoding="utf-8"))
+        cookies = payload.get("cookies") if isinstance(payload, dict) else None
+        if not isinstance(cookies, list):
+            return 0
+        now = time.time()
+        valid: list[dict] = []
+        for cookie in cookies:
+            if not isinstance(cookie, dict) or not _is_naver_cookie(cookie):
+                continue
+            expires = cookie.get("expires")
+            if isinstance(expires, (int, float)) and expires > 0 and expires < now:
+                continue
+            valid.append(cookie)
+        if valid:
+            context.add_cookies(valid)
+        return len(valid)
+    except Exception:
+        return 0
+
+
 def _launch_browser(playwright, *, headless: bool, persistent: bool):
     channel = os.environ.get("NAVER_BLOG_CHROME_CHANNEL", "chrome")
     if persistent:
@@ -281,6 +346,7 @@ def _launch_browser(playwright, *, headless: bool, persistent: bool):
             timezone_id="Asia/Seoul",
             args=["--no-first-run", "--no-default-browser-check"],
         )
+        _restore_session_cookies(context)
         for origin in ("https://blog.naver.com", "https://nid.naver.com"):
             try:
                 context.grant_permissions(
@@ -483,6 +549,10 @@ def login_naver_blog(
                 started = time.time()
                 while time.time() - started < timeout:
                     if _has_login_cookies(context):
+                        try:
+                            page.wait_for_timeout(700)
+                        except Exception:
+                            pass
                         break
                     if not context.pages or all(pg.is_closed() for pg in context.pages):
                         raise RuntimeError("로그인 창이 닫혔습니다.")
@@ -492,35 +562,44 @@ def login_naver_blog(
                         time.sleep(1)
                 if not _has_login_cookies(context):
                     raise TimeoutError("네이버 로그인 시간이 초과되었습니다.")
-                _emit(emit, "success", "네이버 로그인 확인됨. 블로그 정보를 확인합니다.")
-                blog_id = ""
-                try:
-                    page.goto(
-                        "https://blog.naver.com/GoBlogWrite.naver",
-                        wait_until="domcontentloaded",
-                        timeout=30_000,
-                    )
-                    page.wait_for_timeout(2500)
-                    blog_id = _extract_blog_id(page.url)
-                    if not blog_id:
-                        for frame in page.frames:
-                            blog_id = _extract_blog_id(frame.url)
-                            if blog_id:
-                                break
-                except Exception:
-                    blog_id = ""
+                saved_cookies = _save_session_cookies(context)
+                config = load_config()
+                blog_id = str(config.get("blog_id") or "").strip()
+                if not blog_id:
+                    # 글쓰기 창은 열지 않고 블로그 홈에서 블로그 ID만 확인한다.
+                    try:
+                        page.goto(
+                            "https://blog.naver.com/MyBlog.naver",
+                            wait_until="domcontentloaded",
+                            timeout=15_000,
+                        )
+                        page.wait_for_timeout(1500)
+                        blog_id = _extract_blog_id(page.url)
+                        if not blog_id:
+                            for frame in page.frames:
+                                blog_id = _extract_blog_id(frame.url)
+                                if blog_id:
+                                    break
+                    except Exception:
+                        blog_id = ""
+                saved_cookies = max(saved_cookies, _save_session_cookies(context))
                 config = save_config(
-                    blog_id=blog_id or load_config().get("blog_id") or "",
+                    blog_id=blog_id or config.get("blog_id") or "",
                     logged_in_at=_now_iso(),
                 )
                 _emit(
                     emit,
                     "success",
                     "네이버 로그인 세션을 저장했습니다."
-                    + (f" (블로그 ID: {config.get('blog_id')})" if config.get("blog_id") else ""),
+                    + (f" (블로그 ID: {config.get('blog_id')})" if config.get("blog_id") else "")
+                    + (f" · 쿠키 {saved_cookies}개" if saved_cookies else ""),
                 )
                 return {"ok": True, "blog_id": config.get("blog_id") or ""}
             finally:
+                try:
+                    _save_session_cookies(context)
+                except Exception:
+                    pass
                 try:
                     context.close()
                 except Exception:
@@ -969,6 +1048,10 @@ def _post_to_naver_blog(
                 pass
             raise
         finally:
+            try:
+                _save_session_cookies(context)
+            except Exception:
+                pass
             try:
                 context.close()
             except Exception:
