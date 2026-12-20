@@ -29,6 +29,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import fetch  # noqa: E402  (프로젝트 루트의 수집/동기화 모듈)
+import naver_blog  # noqa: E402  (네이버 블로그 자동 게시 보조 모듈)
 
 
 # ---------------------------------------------------------------- settings
@@ -363,6 +364,13 @@ class OpsToolApp:
         self.last_sync_text = "없음"
         self.connected = False
 
+        self.blog_config = naver_blog.load_config()
+        self.blog_posting = False
+        self.blog_logging_in = False
+        self.blog_next_attempt_at = 0.0
+        self.blog_initial_sync_done = False
+        self.blog_pending_count = naver_blog.pending_count()
+
         self.var_news_limit = tk.StringVar(value="18")
         self.var_search_limit = tk.StringVar(value="18")
         self.var_breaking_limit = tk.StringVar(value=str(DEFAULT_BREAKING_LIMIT))
@@ -379,9 +387,30 @@ class OpsToolApp:
         self.var_next = tk.StringVar(value="다음 수집: --")
         self.var_last = tk.StringVar(value="마지막 수집: 없음")
         self.var_footer = tk.StringVar(value="준비 중…")
+        self.var_blog_auto = tk.BooleanVar(
+            value=bool(self.blog_config.get("auto_post", True))
+        )
+        self.var_blog_search = tk.BooleanVar(
+            value=bool(self.blog_config.get("include_search", False))
+        )
+        self.var_blog_max = tk.StringVar(
+            value=str(self.blog_config.get("max_per_cycle", 1))
+        )
+        self.var_blog_mode = tk.StringVar(
+            value="바로 발행"
+            if self.blog_config.get("publish_mode") == "publish"
+            else "임시저장"
+        )
+        self.var_blog_id = tk.StringVar(
+            value=str(self.blog_config.get("blog_id") or "")
+        )
+        self.var_blog_status = tk.StringVar(value="상태: 확인 중…")
+        self.var_blog_queue = tk.StringVar(value="대기 0개")
+        self.var_blog_last = tk.StringVar(value="마지막 게시: 없음")
 
         self._configure_style()
         self._build_ui()
+        self._refresh_blog_labels()
         self._set_controls_enabled(True)
 
         self.root.after(100, self._process_queue)
@@ -794,11 +823,13 @@ class OpsToolApp:
         self.tab_breaking = ttk.Frame(self.notebook, padding=8)
         self.tab_sources = ttk.Frame(self.notebook, padding=8)
         self.tab_log = ttk.Frame(self.notebook, padding=8)
+        self.tab_blog = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.tab_news, text="핫뉴스 (0)")
         self.notebook.add(self.tab_search, text="실시간 검색 (0)")
         self.notebook.add(self.tab_breaking, text="속보 (0)")
         self.notebook.add(self.tab_sources, text="소스 상태")
         self.notebook.add(self.tab_log, text="로그")
+        self.notebook.add(self.tab_blog, text="네이버 블로그 (0)")
 
         self.tree_news = self._build_inventory_tab(
             self.tab_news,
@@ -826,6 +857,7 @@ class OpsToolApp:
         )
         self._build_sources_tab()
         self._build_log_tab()
+        self._build_blog_tab()
 
         # footer
         footer = ttk.Frame(outer, style="Footer.TFrame", padding=(12, 8))
@@ -959,6 +991,108 @@ class OpsToolApp:
         self.log_text.tag_configure("warn", foreground=AMBER)
         self.log_text.tag_configure("error", foreground=RED)
 
+    def _build_blog_tab(self) -> None:
+        self.tab_blog.columnconfigure(0, weight=1)
+        info = ttk.Frame(self.tab_blog, style="Panel.TFrame", padding=14)
+        info.grid(row=0, column=0, sticky="ew")
+        info.columnconfigure(0, weight=1)
+        ttk.Label(
+            info, text="네이버 블로그 자동 게시", style="Section.TLabel"
+        ).grid(row=0, column=0, sticky="w")
+        ttk.Label(
+            info,
+            text=(
+                "새 이슈가 감지되면 상세페이지 전체 스크린샷을 만들어 네이버 블로그에 자동 게시합니다.\n"
+                "최초 1회 [네이버 로그인] 버튼을 눌러 열린 Chrome 창에서 직접 로그인해 주세요. "
+                "(로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
+            ),
+            style="Muted.TLabel",
+            justify="left",
+        ).grid(row=1, column=0, sticky="w", pady=(6, 0))
+
+        opts = ttk.Frame(info, style="Panel.TFrame")
+        opts.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        ttk.Checkbutton(
+            opts, text="새 이슈 자동 게시", variable=self.var_blog_auto
+        ).grid(row=0, column=0, sticky="w", padx=(0, 16))
+        ttk.Checkbutton(
+            opts, text="실시간 검색(실검)도 게시", variable=self.var_blog_search
+        ).grid(row=0, column=1, sticky="w", padx=(0, 16))
+        ttk.Label(opts, text="회당 최대 게시 수", style="Muted.TLabel").grid(
+            row=0, column=2, sticky="w", padx=(0, 6)
+        )
+        spin = ttk.Spinbox(
+            opts,
+            from_=1,
+            to=5,
+            increment=1,
+            textvariable=self.var_blog_max,
+            width=4,
+            justify="center",
+        )
+        spin.grid(row=0, column=3, sticky="w", padx=(0, 16))
+        ttk.Label(opts, text="게시 방식", style="Muted.TLabel").grid(
+            row=0, column=4, sticky="w", padx=(0, 6)
+        )
+        ttk.Combobox(
+            opts,
+            textvariable=self.var_blog_mode,
+            values=("바로 발행", "임시저장"),
+            state="readonly",
+            width=10,
+        ).grid(row=0, column=5, sticky="w", padx=(0, 16))
+
+        id_row = ttk.Frame(info, style="Panel.TFrame")
+        id_row.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        ttk.Label(id_row, text="블로그 ID (선택)", style="Muted.TLabel").pack(
+            side="left"
+        )
+        ttk.Entry(id_row, textvariable=self.var_blog_id, width=22).pack(
+            side="left", padx=(8, 16)
+        )
+        self.btn_blog_save = ttk.Button(
+            id_row, text="블로그 설정 저장", command=self._on_blog_save
+        )
+        self.btn_blog_save.pack(side="left", padx=(0, 6))
+        self.btn_blog_login = ttk.Button(
+            id_row,
+            text="네이버 로그인",
+            style="Accent.TButton",
+            command=self._on_blog_login,
+        )
+        self.btn_blog_login.pack(side="left", padx=(0, 6))
+        self.btn_blog_process = ttk.Button(
+            id_row, text="대기열 지금 게시", command=self._on_blog_process_now
+        )
+        self.btn_blog_process.pack(side="left", padx=(0, 6))
+        self.btn_blog_clear = ttk.Button(
+            id_row, text="대기열 비우기", command=self._on_blog_clear_queue
+        )
+        self.btn_blog_clear.pack(side="left")
+
+        status = ttk.Frame(self.tab_blog, style="Panel.TFrame", padding=14)
+        status.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        status.columnconfigure(0, weight=1)
+        ttk.Label(
+            status, textvariable=self.var_blog_status, style="Panel.TLabel"
+        ).grid(row=0, column=0, sticky="w")
+        ttk.Label(
+            status, textvariable=self.var_blog_queue, style="Muted.TLabel"
+        ).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Label(
+            status, textvariable=self.var_blog_last, style="Muted.TLabel"
+        ).grid(row=2, column=0, sticky="w", pady=(4, 0))
+        ttk.Label(
+            self.tab_blog,
+            text=(
+                "게시 이미지는 blog_drafts 폴더에 저장되고, 진행 상황은 [로그] 탭에 표시됩니다.\n"
+                "네이버 공식 글쓰기 API가 없어 실제 Chrome UI 자동화로 동작하며, "
+                "네이버 화면 변경·보안 확인이 나오면 게시를 보류하고 로그를 남깁니다."
+            ),
+            style="Muted.TLabel",
+            justify="left",
+        ).grid(row=2, column=0, sticky="w", pady=(10, 0))
+
     # ------------------------------------------------------------ logging
     def _log(self, level: str, message: str) -> None:
         if not hasattr(self, "log_text"):
@@ -1043,6 +1177,67 @@ class OpsToolApp:
             self._handle_breaking_error(error, started, trigger)
         elif kind == "reload_done":
             self._set_controls_enabled(True)
+        elif kind == "blog_login_done":
+            _, result = message
+            self.blog_logging_in = False
+            self.blog_config = naver_blog.load_config()
+            self.var_blog_id.set(str(self.blog_config.get("blog_id") or ""))
+            self.blog_next_attempt_at = 0.0
+            self._refresh_blog_labels()
+            blog_id = result.get("blog_id") if isinstance(result, dict) else ""
+            self._log(
+                "success",
+                "네이버 로그인 완료"
+                + (f" (블로그 ID: {blog_id})" if blog_id else ""),
+            )
+            self._maybe_start_blog_post()
+        elif kind == "blog_login_error":
+            _, error = message
+            self.blog_logging_in = False
+            self._refresh_blog_labels()
+            self._log("error", f"네이버 로그인 실패: {error}")
+            self.var_footer.set("네이버 로그인 실패 · 로그 확인")
+        elif kind == "blog_post_done":
+            _, results, manual = message
+            self.blog_posting = False
+            self.blog_config = naver_blog.load_config()
+            self._refresh_blog_labels()
+            results = results if isinstance(results, list) else []
+            if results:
+                last = results[-1] if isinstance(results[-1], dict) else {}
+                if last.get("ok") and not last.get("empty"):
+                    item = last.get("item") if isinstance(last.get("item"), dict) else {}
+                    blog_url = str(last.get("blogUrl") or "")
+                    label = str(item.get("keyword") or item.get("blogTitle") or "")
+                    self.var_blog_last.set(
+                        f"마지막 게시: {time.strftime('%H:%M:%S')} · {label[:30]}"
+                        + (f" · {blog_url}" if blog_url else " · 임시저장")
+                    )
+                    if int(last.get("remaining") or 0) > 0:
+                        self.blog_next_attempt_at = time.time() + max(
+                            15, int(self.settings.refresh_interval)
+                        )
+                    else:
+                        self.blog_next_attempt_at = 0.0
+                elif last.get("empty"):
+                    self.blog_next_attempt_at = 0.0
+                elif last.get("errorCode") == "login_required":
+                    self.blog_config = naver_blog.load_config()
+                    self.blog_next_attempt_at = time.time() + 300
+                    self.var_blog_last.set(
+                        "마지막 게시: 보류 · 네이버 로그인 필요"
+                    )
+                elif last.get("errorCode") == "busy":
+                    self.blog_next_attempt_at = time.time() + 30
+                else:
+                    self.blog_next_attempt_at = time.time() + 120
+            self._refresh_blog_labels()
+        elif kind == "blog_post_error":
+            _, error, manual = message
+            self.blog_posting = False
+            self.blog_next_attempt_at = time.time() + 60
+            self._refresh_blog_labels()
+            self._log("error", f"네이버 블로그 작업 오류: {error}")
 
     def _set_connection(self, ok: bool, detail: str = "") -> None:
         self.connected = ok
@@ -1233,6 +1428,7 @@ class OpsToolApp:
             f"인벤토리 로드: 핫뉴스 {len(news)}개 / 실시간 검색 {len(search)}개 / "
             f"속보 {len(breaking)}개",
         )
+        self._sync_blog_queue(news, search)
 
     def _render_state(self, state: dict) -> None:
         meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
@@ -1398,6 +1594,210 @@ class OpsToolApp:
         else:
             self._set_controls_enabled(True)
             self.var_footer.set("설정이 저장되었습니다.")
+
+    # ------------------------------------------------------------ naver blog
+    def _refresh_blog_labels(self) -> None:
+        if not hasattr(self, "var_blog_status"):
+            return
+        config = self.blog_config if isinstance(self.blog_config, dict) else {}
+        try:
+            state = naver_blog.load_state()
+            pending = len(state.get("queue") or [])
+            posted = len(state.get("posted") or [])
+            failed = len(state.get("failed") or [])
+        except Exception:
+            pending = posted = failed = 0
+        self.blog_pending_count = pending
+        if self.blog_logging_in:
+            status = "로그인 대기 중… (열린 Chrome 창에서 로그인)"
+        elif not str(config.get("logged_in_at") or "").strip():
+            status = "로그인 필요 · [네이버 로그인] 버튼을 눌러주세요"
+        else:
+            stamp = str(config.get("logged_in_at") or "")[:16].replace("T", " ")
+            status = f"로그인됨 ({stamp})"
+            if self.blog_posting:
+                status += " · 게시 중…"
+        self.var_blog_status.set("상태: " + status)
+        self.var_blog_queue.set(
+            f"대기 {pending}개 · 게시 완료 {posted}개 · 실패 {failed}개"
+        )
+        try:
+            self.notebook.tab(
+                self.tab_blog, text=f"네이버 블로그 ({pending})"
+            )
+        except Exception:
+            pass
+
+    def _sync_blog_queue(self, news: list[dict], search: list[dict]) -> None:
+        include_search = bool(self.blog_config.get("include_search", False))
+        initial = not self.blog_initial_sync_done
+        self.blog_initial_sync_done = True
+        try:
+            added = naver_blog.observe_inventory(
+                news,
+                search,
+                include_search=include_search,
+                initial=initial,
+            )
+        except Exception as exc:
+            self._log("error", f"네이버 블로그 대기열 갱신 실패: {exc}")
+            return
+        self._refresh_blog_labels()
+        if added:
+            names = ", ".join(
+                str(item.get("keyword") or item.get("blogTitle") or "")[:24]
+                for item in added[:3]
+            )
+            more = " 외" if len(added) > 3 else ""
+            self._log(
+                "info",
+                f"네이버 블로그 대기열 +{len(added)}개: {names}{more}",
+            )
+            if not str(self.blog_config.get("logged_in_at") or "").strip():
+                self._log(
+                    "warn",
+                    "네이버 로그인이 필요합니다. [네이버 로그인] 버튼을 눌러주세요.",
+                )
+        self._maybe_start_blog_post()
+
+    def _read_blog_form(self) -> dict | None:
+        try:
+            max_count = int(str(self.var_blog_max.get()).strip())
+        except ValueError:
+            max_count = 0
+        if not (1 <= max_count <= 5):
+            messagebox.showerror(
+                "입력 오류",
+                "회당 최대 게시 수는 1~5 사이여야 합니다.",
+                parent=self.root,
+            )
+            return None
+        config = naver_blog.save_config(
+            auto_post=bool(self.var_blog_auto.get()),
+            include_search=bool(self.var_blog_search.get()),
+            max_per_cycle=max_count,
+            publish_mode="publish"
+            if self.var_blog_mode.get() == "바로 발행"
+            else "draft",
+            blog_id=str(self.var_blog_id.get() or "").strip(),
+        )
+        self.blog_config = config
+        return config
+
+    def _on_blog_save(self) -> None:
+        config = self._read_blog_form()
+        if config is None:
+            return
+        self._refresh_blog_labels()
+        self._log("success", "네이버 블로그 설정을 저장했습니다.")
+        self._maybe_start_blog_post()
+
+    def _on_blog_login(self) -> None:
+        if self.blog_logging_in or self.blog_posting:
+            return
+        config = self._read_blog_form()
+        if config is None:
+            return
+        self.blog_config = config
+        self.blog_logging_in = True
+        self._refresh_blog_labels()
+        self._log("info", "네이버 로그인 창을 엽니다. 열린 Chrome 창에서 직접 로그인해 주세요.")
+
+        def worker() -> None:
+            try:
+                result = naver_blog.login_naver_blog(
+                    emit=lambda level, text: self.queue.put(("log", level, text))
+                )
+                self.queue.put(("blog_login_done", result))
+            except Exception as exc:
+                self.queue.put(("blog_login_error", str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _maybe_start_blog_post(self) -> None:
+        if self.blog_posting or self.blog_logging_in:
+            return
+        if self.crawling:
+            return
+        if self.blog_pending_count <= 0:
+            return
+        if time.time() < self.blog_next_attempt_at:
+            return
+        config = naver_blog.load_config()
+        self.blog_config = config
+        if not bool(config.get("auto_post", True)):
+            return
+        self._start_blog_post_batch(manual=False)
+
+    def _start_blog_post_batch(self, *, manual: bool) -> None:
+        if self.blog_posting or self.blog_logging_in:
+            return
+        try:
+            state = naver_blog.load_state()
+            pending = len(state.get("queue") or [])
+        except Exception:
+            pending = 0
+        if pending <= 0:
+            self._refresh_blog_labels()
+            if manual:
+                self._log("info", "네이버 블로그 대기 중인 새 이슈가 없습니다.")
+            return
+        config = naver_blog.load_config()
+        self.blog_config = config
+        if not manual and not bool(config.get("auto_post", True)):
+            return
+        if not manual and time.time() < self.blog_next_attempt_at:
+            return
+        limit = max(1, min(5, int(config.get("max_per_cycle") or 1)))
+        if manual:
+            limit = min(limit, pending)
+        self.blog_posting = True
+        self._refresh_blog_labels()
+        self._log(
+            "info",
+            f"네이버 블로그 게시 시작 ({'수동' if manual else '자동'} · 최대 {limit}개 · 대기 {pending}개)",
+        )
+
+        def worker() -> None:
+            emit = lambda level, text: self.queue.put(("log", level, text))
+            results: list[dict] = []
+            try:
+                for index in range(limit):
+                    latest = naver_blog.load_config()
+                    if not manual and not bool(latest.get("auto_post", True)):
+                        break
+                    result = naver_blog.process_next_queued_item(latest, emit=emit)
+                    results.append(result if isinstance(result, dict) else {"ok": False, "error": str(result)})
+                    if not result.get("ok") or result.get("empty"):
+                        break
+                    if index + 1 < limit:
+                        time.sleep(1)
+                self.queue.put(("blog_post_done", results, manual))
+            except Exception as exc:
+                self.queue.put(("blog_post_error", str(exc), manual))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_blog_process_now(self) -> None:
+        if self.blog_logging_in or self.blog_posting:
+            return
+        config = self._read_blog_form()
+        if config is None:
+            return
+        self.blog_config = config
+        self._start_blog_post_batch(manual=True)
+
+    def _on_blog_clear_queue(self) -> None:
+        if self.blog_posting:
+            return
+        try:
+            count = naver_blog.clear_queue()
+        except Exception as exc:
+            self._log("error", f"네이버 블로그 대기열 비우기 실패: {exc}")
+            return
+        self.blog_next_attempt_at = 0.0
+        self._refresh_blog_labels()
+        self._log("info", f"네이버 블로그 대기열을 비웠습니다. ({count}개)")
 
     def _auto_start_on_launch(self) -> None:
         if self._launch_auto_started:
@@ -1669,6 +2069,13 @@ class OpsToolApp:
                 )
             elif time.time() >= self.breaking_next_run_at:
                 self._start_breaking_crawl("자동")
+        if (
+            not self.blog_posting
+            and not self.blog_logging_in
+            and self.blog_pending_count > 0
+            and not self.crawling
+        ):
+            self._maybe_start_blog_post()
         self._update_auto_labels()
         self.root.after(250, self._tick)
 

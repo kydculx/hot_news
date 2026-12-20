@@ -16,3 +16,7 @@ content_cache.json
 summary_cache.json
 next-server.log
 next-server.pid
+.naver_blog_profile/
+naver_blog_config.json
+naver_blog_state.json
+blog_drafts/

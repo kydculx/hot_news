@@ -1,0 +1,1109 @@
+#!/usr/bin/env python3
+"""네이버 블로그 자동 게시 보조 모듈.
+
+- 새 이슈 감지 시 대기열에 넣고, 대기열 항목을 상세페이지 전체 스크린샷으로 캡처해
+  네이버 블로그 스마트에디터에 자동 입력/발행합니다.
+- 최초 1회는 운영툴의 [네이버 로그인] 버튼으로 열린 Chrome 창에서 사용자가 직접
+  로그인해야 합니다. (로그인 세션은 로컬 전용 Chrome 프로필에만 저장됩니다)
+- 네이버 공식 글쓰기 API가 없어 실제 브라우저 UI 자동화로 동작합니다. 네이버 화면이
+  바뀌면 선택자가 깨질 수 있으며, 그 경우 오류 스크린샷을 blog_drafts/errors 에 남깁니다.
+"""
+from __future__ import annotations
+
+import datetime
+import html as H
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Callable
+
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_FILE = BASE_DIR / "naver_blog_config.json"
+STATE_FILE = BASE_DIR / "naver_blog_state.json"
+DRAFTS_DIR = BASE_DIR / "blog_drafts"
+ERROR_DIR = DRAFTS_DIR / "errors"
+PROFILE_DIR = BASE_DIR / ".naver_blog_profile"
+
+DEFAULT_CONFIG: dict = {
+    "auto_post": True,
+    "include_search": False,
+    "max_per_cycle": 1,
+    "publish_mode": "publish",  # publish | draft
+    "blog_id": "",
+    "site_url": "https://easynews-kr.vercel.app",
+    "logged_in_at": "",
+}
+
+DEFAULT_STATE: dict = {
+    "initialized": False,
+    "known": [],
+    "queue": [],
+    "posted": [],
+    "failed": [],
+}
+
+Emit = Callable[[str, str], None]
+_BROWSER_LOCK = threading.Lock()
+
+
+class NaverLoginRequiredError(RuntimeError):
+    pass
+
+
+class BlogBusyError(RuntimeError):
+    pass
+
+
+def _emit(emit: Emit | None, level: str, message: str) -> None:
+    if emit is None:
+        return
+    try:
+        emit(level, message)
+    except Exception:
+        pass
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def _load_json(path: Path, default: dict) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else dict(default)
+    except Exception:
+        return dict(default)
+
+
+def _save_json(path: Path, data: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def load_config() -> dict:
+    config = dict(DEFAULT_CONFIG)
+    config.update(_load_json(CONFIG_FILE, DEFAULT_CONFIG))
+    try:
+        config["max_per_cycle"] = max(1, min(5, int(config.get("max_per_cycle") or 1)))
+    except (TypeError, ValueError):
+        config["max_per_cycle"] = 1
+    if config.get("publish_mode") not in ("publish", "draft"):
+        config["publish_mode"] = "publish"
+    return config
+
+
+def save_config(config: dict | None = None, **updates) -> dict:
+    merged = load_config()
+    if isinstance(config, dict):
+        merged.update(config)
+    merged.update(updates)
+    try:
+        merged["max_per_cycle"] = max(1, min(5, int(merged.get("max_per_cycle") or 1)))
+    except (TypeError, ValueError):
+        merged["max_per_cycle"] = 1
+    if merged.get("publish_mode") not in ("publish", "draft"):
+        merged["publish_mode"] = "publish"
+    for key in ("auto_post", "include_search"):
+        merged[key] = bool(merged.get(key))
+    _save_json(CONFIG_FILE, merged)
+    return merged
+
+
+def load_state() -> dict:
+    state = dict(DEFAULT_STATE)
+    data = _load_json(STATE_FILE, DEFAULT_STATE)
+    state.update(data)
+    for key in ("known", "queue", "posted", "failed"):
+        if not isinstance(state.get(key), list):
+            state[key] = []
+    return state
+
+
+def save_state(state: dict) -> None:
+    for key in ("known", "queue", "posted", "failed"):
+        if not isinstance(state.get(key), list):
+            state[key] = []
+    if len(state["known"]) > 5000:
+        state["known"] = state["known"][-5000:]
+    if len(state["posted"]) > 500:
+        state["posted"] = state["posted"][-500:]
+    if len(state["failed"]) > 200:
+        state["failed"] = state["failed"][-200:]
+    _save_json(STATE_FILE, state)
+
+
+# ---------------------------------------------------------------- queue/state
+def _norm_url_key(raw: str) -> str:
+    value = str(raw or "").strip()
+    if not value.startswith(("http://", "https://")):
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        path = re.sub(r"/+$", "", parsed.path or "")
+        if not host or not path:
+            return ""
+        return f"{host}{path}"
+    except Exception:
+        return ""
+
+
+def _norm_text_key(raw: str) -> str:
+    return re.sub(r"\s+", " ", str(raw or "")).strip().lower()
+
+
+def item_keys(item: dict) -> list[str]:
+    keys: list[str] = []
+    for field in ("originalUrl", "url"):
+        url_key = _norm_url_key(str(item.get(field) or ""))
+        if url_key:
+            key = f"url:{url_key}"
+            if key not in keys:
+                keys.append(key)
+    keyword = _norm_text_key(str(item.get("keyword") or ""))
+    if keyword:
+        keys.append(f"kw:{keyword}")
+    return keys
+
+
+def _clean_blog_title(item: dict) -> str:
+    for field in ("aiTitle", "title", "keyword"):
+        value = re.sub(r"\s+", " ", str(item.get(field) or "")).strip()
+        if value:
+            return value[:90]
+    return "쉬운뉴스 새 이슈"
+
+
+def _queue_snapshot(mode: str, item: dict) -> dict:
+    return {
+        "mode": mode,
+        "keyword": str(item.get("keyword") or "").strip(),
+        "title": str(item.get("title") or "").strip(),
+        "blogTitle": _clean_blog_title(item),
+        "url": str(item.get("url") or "").strip(),
+        "originalUrl": str(item.get("originalUrl") or "").strip(),
+        "queuedAt": _now_iso(),
+        "attempts": 0,
+        "lastError": "",
+    }
+
+
+def observe_inventory(
+    news: list[dict],
+    search: list[dict],
+    *,
+    include_search: bool = False,
+    initial: bool = False,
+) -> list[dict]:
+    """새로 등장한 이슈를 대기열에 추가한다.
+
+    - 최초 실행(initial=True)에는 현재 인벤토리를 '이미 본 이슈'로만 기록한다.
+    - 실검은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
+      (나중에 실검 옵션을 켜도 과거 실검 18개가 한꺼번에 올라가지 않게 함)
+    """
+    state = load_state()
+    known = {str(key) for key in state.get("known", []) if str(key).strip()}
+    first_run = bool(initial or not state.get("initialized"))
+
+    entries: list[tuple[str, dict]] = [("news", item) for item in news if isinstance(item, dict)]
+    entries += [("search", item) for item in search if isinstance(item, dict)]
+    newly_queued: list[dict] = []
+
+    for mode, item in entries:
+        keys = item_keys(item)
+        if not keys:
+            continue
+        already_known = any(key in known for key in keys)
+        known.update(keys)
+        if first_run or already_known:
+            continue
+        if mode == "search" and not include_search:
+            continue
+        snapshot = _queue_snapshot(mode, item)
+        if not snapshot["keyword"] and not snapshot["url"]:
+            continue
+        state["queue"].append(snapshot)
+        newly_queued.append(snapshot)
+
+    state["initialized"] = True
+    state["known"] = list(known)
+    save_state(state)
+    return newly_queued
+
+
+def pending_count() -> int:
+    state = load_state()
+    return len(state.get("queue") or [])
+
+
+def clear_queue() -> int:
+    state = load_state()
+    count = len(state.get("queue") or [])
+    state["queue"] = []
+    save_state(state)
+    return count
+
+
+# ---------------------------------------------------------------- browser helpers
+def _require_playwright():
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore
+        return sync_playwright
+    except Exception as exc:  # pragma: no cover
+        raise RuntimeError(
+            "Playwright가 설치되지 않았습니다. .venv/bin/pip install playwright 후 다시 시도하세요."
+        ) from exc
+
+
+def _launch_browser(playwright, *, headless: bool, persistent: bool):
+    channel = os.environ.get("NAVER_BLOG_CHROME_CHANNEL", "chrome")
+    if persistent:
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        context = playwright.chromium.launch_persistent_context(
+            user_data_dir=str(PROFILE_DIR),
+            channel=channel,
+            headless=headless,
+            viewport={"width": 1280, "height": 900},
+            locale="ko-KR",
+            timezone_id="Asia/Seoul",
+            args=["--no-first-run", "--no-default-browser-check"],
+        )
+        for origin in ("https://blog.naver.com", "https://nid.naver.com"):
+            try:
+                context.grant_permissions(
+                    ["clipboard-read", "clipboard-write"], origin=origin
+                )
+            except Exception:
+                pass
+        return context
+    return playwright.chromium.launch(channel=channel, headless=headless)
+
+
+def _has_login_cookies(context) -> bool:
+    try:
+        cookies = context.cookies(
+            ["https://blog.naver.com", "https://nid.naver.com", "https://www.naver.com"]
+        )
+    except Exception:
+        return False
+    names = {str(cookie.get("name") or "") for cookie in cookies}
+    return "NID_AUT" in names and "NID_SES" in names
+
+
+def _extract_blog_id(url: str) -> str:
+    value = str(url or "")
+    if not value:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(value)
+    except Exception:
+        return ""
+    if "blog.naver.com" not in (parsed.hostname or "").lower():
+        return ""
+    query = urllib.parse.parse_qs(parsed.query)
+    if query.get("blogId"):
+        candidate = str(query["blogId"][0]).strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{2,40}", candidate):
+            return candidate
+    parts = [part for part in (parsed.path or "").split("/") if part]
+    reserved = {
+        "PostWriteForm.naver",
+        "GoBlogWrite.naver",
+        "MyBlog.naver",
+        "PostView.naver",
+        "PostList.naver",
+        "SectionList.naver",
+        "RabbitWrite.naver",
+        "AfterWrite.naver",
+    }
+    for part in parts:
+        if part in reserved:
+            continue
+        if part.lower().endswith(".naver"):
+            continue
+        if re.fullmatch(r"[A-Za-z0-9_-]{2,40}", part) and not part.isdigit():
+            return part
+    return ""
+
+
+def _safe_filename_part(raw: str) -> str:
+    value = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(raw or ""))
+    value = re.sub(r"\s+", " ", value).strip()
+    return (value[:50].strip() or "issue")
+
+
+def _capture_issue_screenshot(
+    item: dict, config: dict, emit: Emit | None = None
+) -> Path:
+    """Vercel 상세페이지의 공유용 전체 이미지(스크린샷)를 PNG로 저장한다."""
+    sync_playwright = _require_playwright()
+    site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
+    keyword = str(item.get("keyword") or "").strip()
+    mode = str(item.get("mode") or "news")
+    if not keyword:
+        raise RuntimeError("캡처할 이슈 키워드가 없습니다.")
+
+    DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = (
+        f"{time.strftime('%Y%m%d_%H%M%S')}_{_safe_filename_part(keyword)}.png"
+    )
+    output_path = DRAFTS_DIR / filename
+    _emit(emit, "info", f"상세페이지 스크린샷 생성 중: {keyword}")
+
+    with sync_playwright() as p:
+        browser = _launch_browser(p, headless=True, persistent=False)
+        try:
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 900},
+                locale="ko-KR",
+                timezone_id="Asia/Seoul",
+            )
+            # 헤드리스 Chrome은 navigator.share가 있어 네이티브 공유창으로 빠지므로
+            # PC 공유 미리보기 다이얼로그를 쓰도록 Web Share API를 비활성화한다.
+            context.add_init_script(
+                "(() => { try { Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }); } catch (e) {} "
+                "try { Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined, configurable: true }); } catch (e) {} })();"
+            )
+            page = context.new_page()
+            page.goto(site_url + "/", wait_until="domcontentloaded", timeout=30_000)
+            page.wait_for_selector(".tile", timeout=30_000)
+            page.wait_for_timeout(700)
+
+            switch = page.locator('button[role="switch"]').first
+            if switch.count():
+                current_search = switch.get_attribute("aria-checked") == "true"
+                want_search = mode == "search"
+                if current_search != want_search:
+                    switch.click(timeout=5000)
+                    page.wait_for_function(
+                        "(want) => document.querySelector('button[role=\"switch\"]')?.getAttribute('aria-checked') === String(want)",
+                        arg=want_search,
+                        timeout=5000,
+                    )
+                    page.wait_for_timeout(600)
+
+            clicked = False
+            for _ in range(10):
+                clicked = bool(
+                    page.evaluate(
+                        """(kw) => {
+                            const tile = Array.from(document.querySelectorAll('.tile')).find(
+                                (el) => el.dataset.k === kw
+                            );
+                            if (!tile) return false;
+                            tile.click();
+                            return true;
+                        }""",
+                        keyword,
+                    )
+                )
+                if clicked:
+                    break
+                page.wait_for_timeout(1000)
+            if not clicked:
+                raise RuntimeError(f"사이트에서 '{keyword}' 타일을 찾지 못했습니다.")
+
+            page.wait_for_selector(".focus-card", timeout=10_000)
+            page.wait_for_timeout(1000)
+            page.locator(
+                '.detail-slide:not([aria-hidden="true"]) button[aria-label="이미지로 공유"]'
+            ).click(timeout=8000)
+            page.wait_for_selector("#share-image-dialog-title", timeout=30_000)
+            page.wait_for_function(
+                """() => {
+                    const img = document.querySelector('[aria-labelledby="share-image-dialog-title"] img');
+                    return Boolean(img && img.complete && img.naturalWidth > 0);
+                }""",
+                timeout=30_000,
+            )
+            b64 = page.evaluate(
+                """async () => {
+                    const img = document.querySelector('[aria-labelledby="share-image-dialog-title"] img');
+                    const res = await fetch(img.src);
+                    const buf = await res.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    let binary = '';
+                    for (let i = 0; i < bytes.length; i += 0x8000) {
+                        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                    }
+                    return btoa(binary);
+                }"""
+            )
+            import base64
+
+            image_bytes = base64.b64decode(b64)
+            if not image_bytes:
+                raise RuntimeError("스크린샷 이미지가 비어 있습니다.")
+            output_path.write_bytes(image_bytes)
+            _emit(emit, "info", f"스크린샷 저장 완료: {output_path.name}")
+            return output_path
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------- login
+def login_naver_blog(
+    emit: Emit | None = None, timeout: int = 300
+) -> dict:
+    """전용 Chrome 프로필을 열어 사용자가 직접 네이버 로그인을 마칠 때까지 기다린다."""
+    if not _BROWSER_LOCK.acquire(blocking=False):
+        raise BlogBusyError("네이버 블로그 브라우저가 이미 사용 중입니다.")
+    sync_playwright = _require_playwright()
+    try:
+        _emit(emit, "info", "네이버 로그인 창을 엽니다. 열린 Chrome 창에서 직접 로그인해 주세요.")
+        with sync_playwright() as p:
+            context = _launch_browser(p, headless=False, persistent=True)
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                if not _has_login_cookies(context):
+                    try:
+                        page.goto(
+                            "https://nid.naver.com/nidlogin.login",
+                            wait_until="domcontentloaded",
+                            timeout=30_000,
+                        )
+                    except Exception:
+                        pass
+                started = time.time()
+                while time.time() - started < timeout:
+                    if _has_login_cookies(context):
+                        break
+                    if not context.pages or all(pg.is_closed() for pg in context.pages):
+                        raise RuntimeError("로그인 창이 닫혔습니다.")
+                    try:
+                        page.wait_for_timeout(1000)
+                    except Exception:
+                        time.sleep(1)
+                if not _has_login_cookies(context):
+                    raise TimeoutError("네이버 로그인 시간이 초과되었습니다.")
+                _emit(emit, "success", "네이버 로그인 확인됨. 블로그 정보를 확인합니다.")
+                blog_id = ""
+                try:
+                    page.goto(
+                        "https://blog.naver.com/GoBlogWrite.naver",
+                        wait_until="domcontentloaded",
+                        timeout=30_000,
+                    )
+                    page.wait_for_timeout(2500)
+                    blog_id = _extract_blog_id(page.url)
+                    if not blog_id:
+                        for frame in page.frames:
+                            blog_id = _extract_blog_id(frame.url)
+                            if blog_id:
+                                break
+                except Exception:
+                    blog_id = ""
+                config = save_config(
+                    blog_id=blog_id or load_config().get("blog_id") or "",
+                    logged_in_at=_now_iso(),
+                )
+                _emit(
+                    emit,
+                    "success",
+                    "네이버 로그인 세션을 저장했습니다."
+                    + (f" (블로그 ID: {config.get('blog_id')})" if config.get("blog_id") else ""),
+                )
+                return {"ok": True, "blog_id": config.get("blog_id") or ""}
+            finally:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+    finally:
+        _BROWSER_LOCK.release()
+
+
+# ---------------------------------------------------------------- editor automation
+def _find_editor_frame(page, timeout: float = 30.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        url = str(getattr(page, "url", "") or "")
+        if "nid.naver.com" in url or "nidlogin" in url:
+            raise NaverLoginRequiredError("네이버 로그인이 필요합니다.")
+        for frame in page.frames:
+            try:
+                selector = (
+                    ".se-documentTitle .se-text-paragraph, .se-title-text, "
+                    ".se-component.se-text .se-text-paragraph"
+                )
+                locator = frame.locator(selector).first
+                if locator.count() and locator.is_visible(timeout=500):
+                    return frame
+            except Exception:
+                continue
+        try:
+            page.wait_for_timeout(400)
+        except Exception:
+            time.sleep(0.4)
+    url = str(getattr(page, "url", "") or "")
+    if "nid.naver.com" in url or "nidlogin" in url:
+        raise NaverLoginRequiredError("네이버 로그인이 필요합니다.")
+    raise RuntimeError("네이버 스마트에디터를 찾지 못했습니다.")
+
+
+def _first_visible(owner, selectors: list[str], timeout: float = 6.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for selector in selectors:
+            try:
+                locator = owner.locator(selector)
+                count = min(locator.count(), 5)
+                for index in range(count):
+                    candidate = locator.nth(index)
+                    if candidate.is_visible(timeout=300):
+                        return candidate
+            except Exception:
+                continue
+        try:
+            if hasattr(owner, "wait_for_timeout"):
+                owner.wait_for_timeout(250)
+            else:
+                time.sleep(0.25)
+        except Exception:
+            time.sleep(0.25)
+    return None
+
+
+def _mod_key() -> str:
+    return "Meta" if sys.platform == "darwin" else "Control"
+
+
+def _paste_into(page, frame, target, *, html: str | None, text: str) -> None:
+    target.click(timeout=6000)
+    page.wait_for_timeout(200)
+    mod = _mod_key()
+    try:
+        page.keyboard.press(f"{mod}+A")
+        page.keyboard.press("Backspace")
+    except Exception:
+        pass
+    clipboard_ok = False
+    try:
+        body = frame.locator("body").first
+        if html:
+            body.evaluate(
+                """async ({html, text}) => {
+                    const item = new ClipboardItem({
+                        'text/html': new Blob([html], { type: 'text/html' }),
+                        'text/plain': new Blob([text], { type: 'text/plain' }),
+                    });
+                    await navigator.clipboard.write([item]);
+                }""",
+                {"html": html, "text": text},
+            )
+        else:
+            body.evaluate(
+                """async (text) => { await navigator.clipboard.writeText(text); }""",
+                text,
+            )
+        clipboard_ok = True
+    except Exception:
+        clipboard_ok = False
+    if clipboard_ok:
+        page.keyboard.press(f"{mod}+V")
+    else:
+        # 클립보드 접근이 막힌 경우 직접 텍스트를 입력한다.
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            if index:
+                page.keyboard.press("Enter")
+            if line:
+                page.keyboard.insert_text(line)
+    page.wait_for_timeout(500)
+
+
+def _save_error_screenshot(page, prefix: str = "error") -> str:
+    try:
+        ERROR_DIR.mkdir(parents=True, exist_ok=True)
+        path = ERROR_DIR / f"{time.strftime('%Y%m%d_%H%M%S')}_{prefix}.png"
+        page.screenshot(path=str(path), full_page=False, timeout=5000)
+        return str(path)
+    except Exception:
+        return ""
+
+
+def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
+    keyword = str(item.get("keyword") or "").strip()
+    title = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
+    site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
+    original_url = str(item.get("originalUrl") or item.get("url") or "").strip()
+    lines: list[str] = []
+    if keyword:
+        lines.append(f"{keyword} 관련 새 이슈가 올라왔어요.")
+    lines.append("아래 이미지는 쉬운뉴스 상세페이지 전체 화면이에요.")
+    lines.append(f"쉬운뉴스에서 보기: {site_url}/")
+    if original_url:
+        lines.append(f"원문 기사: {original_url}")
+    html_parts: list[str] = []
+    plain_parts: list[str] = []
+    for line in lines:
+        escaped = H.escape(line)
+        if line.startswith("쉬운뉴스에서 보기: "):
+            url = site_url + "/"
+            html_parts.append(
+                f'<p><a href="{H.escape(url)}">쉬운뉴스에서 보기</a></p>'
+            )
+            plain_parts.append(line)
+        elif line.startswith("원문 기사: ") and original_url:
+            html_parts.append(
+                f'<p><a href="{H.escape(original_url)}">원문 기사 보기</a></p>'
+            )
+            plain_parts.append(line)
+        else:
+            html_parts.append(f"<p>{escaped}</p>")
+            plain_parts.append(line)
+    if title:
+        # 본문 첫 줄에 제목을 다시 한 번 넣지 않고, 이미지 설명 역할의 문장만 둔다.
+        pass
+    return "".join(html_parts), "\n\n".join(plain_parts)
+
+
+def _upload_screenshot_to_editor(
+    page,
+    frame,
+    screenshot: Path,
+    item: dict,
+    config: dict,
+    emit: Emit | None = None,
+) -> None:
+    # 1) 이어쓰기 팝업이 있으면 취소한다.
+    for selector in (
+        "button.se-popup-button-cancel",
+        ".se-popup-button-cancel",
+    ):
+        try:
+            loc = frame.locator(selector)
+            if loc.count() and loc.first.is_visible(timeout=500):
+                loc.first.click(timeout=1500)
+                page.wait_for_timeout(500)
+        except Exception:
+            pass
+
+    title_text = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
+    title_locator = _first_visible(
+        frame,
+        [
+            ".se-documentTitle .se-text-paragraph",
+            ".se-title-text",
+            ".se-documentTitle [contenteditable='true']",
+        ],
+        timeout=10,
+    )
+    if title_locator is None:
+        raise RuntimeError("네이버 블로그 제목 입력칸을 찾지 못했습니다.")
+    _paste_into(page, frame, title_locator, html=None, text=title_text)
+
+    body_locator = _first_visible(
+        frame,
+        [
+            ".se-component.se-text .se-text-paragraph",
+            ".se-component-content .se-text-paragraph",
+            ".se-text-paragraph",
+        ],
+        timeout=10,
+    )
+    if body_locator is None:
+        raise RuntimeError("네이버 블로그 본문 입력칸을 찾지 못했습니다.")
+    html_body, plain_body = _blog_body_html(item, config)
+    _paste_into(page, frame, body_locator, html=html_body, text=plain_body)
+    try:
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+    except Exception:
+        pass
+    page.wait_for_timeout(500)
+
+    image_before = frame.locator(".se-component.se-image").count()
+    image_button = _first_visible(
+        frame,
+        [
+            "button.se-image-toolbar-button",
+            "button[data-name='image']",
+            "button[aria-label*='사진']",
+        ],
+        timeout=8,
+    )
+    if image_button is None:
+        raise RuntimeError("네이버 블로그 사진 첨부 버튼을 찾지 못했습니다.")
+    uploaded = False
+    try:
+        with page.expect_file_chooser(timeout=10_000) as chooser_info:
+            image_button.click()
+        chooser_info.value.set_files(str(screenshot))
+        uploaded = True
+    except Exception:
+        try:
+            file_inputs = frame.locator("input[type='file']")
+            if file_inputs.count():
+                file_inputs.first.set_input_files(str(screenshot))
+                uploaded = True
+        except Exception:
+            uploaded = False
+    if not uploaded:
+        raise RuntimeError("네이버 블로그 이미지 파일 선택창을 열지 못했습니다.")
+
+    deadline = time.time() + 50
+    landed = False
+    while time.time() < deadline:
+        if frame.locator(".se-component.se-image").count() > image_before:
+            landed = True
+            break
+        for selector in ("button.se-popup-button-confirm", ".se-popup-button-confirm"):
+            try:
+                loc = frame.locator(selector)
+                if loc.count() and loc.first.is_visible(timeout=300):
+                    loc.first.click(timeout=1000)
+                    break
+            except Exception:
+                continue
+        page.wait_for_timeout(500)
+    if not landed:
+        # 이미지 컴포넌트 수가 바로 늘지 않는 UI 변형을 고려해 잠시 더 확인한다.
+        page.wait_for_timeout(1500)
+        landed = frame.locator(".se-component.se-image").count() > image_before
+    if not landed:
+        raise RuntimeError("네이버 블로그 이미지 업로드 완료를 확인하지 못했습니다.")
+    _emit(emit, "info", "네이버 블로그에 스크린샷을 첨부했습니다.")
+
+
+def _select_public_visibility(frame) -> None:
+    """가능하면 발행 설정에서 '전체 공개'를 선택한다."""
+    try:
+        radio = frame.locator("#open_public")
+        if not radio.count():
+            return
+        first = radio.first
+        if first.is_checked():
+            return
+        if first.is_disabled():
+            return
+        label = frame.locator("label[for='open_public']")
+        if label.count() and label.first.is_visible(timeout=800):
+            label.first.click(timeout=1500)
+        else:
+            first.check(force=True, timeout=1500)
+    except Exception:
+        pass
+
+
+def _publish_editor(
+    page,
+    frame,
+    context,
+    item: dict,
+    config: dict,
+    emit: Emit | None = None,
+) -> str:
+    owners = [frame, page]
+    publish_button = None
+    for owner in owners:
+        publish_button = _first_visible(
+            owner,
+            [
+                "button[class*='publish_btn']",
+                "button.publish_btn__m9KHH",
+            ],
+            timeout=4 if owner is frame else 2,
+        )
+        if publish_button is not None:
+            break
+    if publish_button is None:
+        raise RuntimeError("네이버 블로그 발행 버튼을 찾지 못했습니다.")
+    publish_button.click()
+    page.wait_for_timeout(1200)
+
+    # 발행 설정 패널은 mainFrame 안 또는 상위 프레임에 나타날 수 있다.
+    for owner in owners:
+        _select_public_visibility(owner)
+
+    publish_mode = str(config.get("publish_mode") or "publish")
+    if publish_mode == "draft":
+        save_button = None
+        for owner in owners:
+            save_button = _first_visible(
+                owner,
+                [
+                    "button[class*='save_btn']",
+                    "button[class*='save_count_btn']",
+                ],
+                timeout=3,
+            )
+            if save_button is not None:
+                break
+        if save_button is None:
+            raise RuntimeError("네이버 블로그 임시저장 버튼을 찾지 못했습니다.")
+        save_button.click()
+        page.wait_for_timeout(2500)
+        _emit(emit, "success", "네이버 블로그에 임시저장했습니다.")
+        return ""
+
+    # 최종 발행 버튼
+    final_button = None
+    for owner in owners:
+        final_button = _first_visible(
+            owner,
+            [
+                "[data-testid='seOnePublishBtn']",
+                "button[data-testid='seOnePublishBtn']",
+                "button[class*='confirm_btn']",
+                "button[class*='publish_confirm']",
+            ],
+            timeout=4,
+        )
+        if final_button is not None:
+            break
+    if final_button is None:
+        raise RuntimeError("네이버 블로그 최종 발행 버튼을 찾지 못했습니다.")
+    dialog_messages: list[str] = []
+
+    def on_dialog(dialog):
+        try:
+            dialog_messages.append(str(dialog.message or ""))
+            dialog.accept()
+        except Exception:
+            pass
+
+    page.on("dialog", on_dialog)
+    final_button.click()
+    _emit(emit, "info", "네이버 블로그 발행 처리 중…")
+
+    deadline = time.time() + 45
+    while time.time() < deadline:
+        try:
+            for pg in list(context.pages):
+                if pg.is_closed():
+                    continue
+                url = str(pg.url or "")
+                if "blog.naver.com" in url and (
+                    "PostView.naver" in url
+                    or re.search(r"blog\.naver\.com/[^/]+/\d+", url)
+                ):
+                    return url
+        except Exception:
+            pass
+        try:
+            page.wait_for_timeout(700)
+        except Exception:
+            time.sleep(0.7)
+    # 발행 후 에디터가 닫히거나 탭이 새로 열렸을 수 있으므로 한 번 더 확인
+    for pg in list(context.pages):
+        try:
+            if pg.is_closed():
+                continue
+            url = str(pg.url or "")
+            if "blog.naver.com" in url and (
+                "PostView.naver" in url or re.search(r"blog\.naver\.com/[^/]+/\d+", url)
+            ):
+                return url
+        except Exception:
+            continue
+    raise RuntimeError(
+        "발행 완료 URL을 확인하지 못했습니다."
+        + (f" (알림: {' / '.join(dialog_messages[:2])})" if dialog_messages else "")
+    )
+
+
+def _post_to_naver_blog(
+    item: dict,
+    screenshot: Path,
+    config: dict,
+    emit: Emit | None = None,
+) -> dict:
+    sync_playwright = _require_playwright()
+    with sync_playwright() as p:
+        context = _launch_browser(p, headless=False, persistent=True)
+        try:
+            if not _has_login_cookies(context):
+                raise NaverLoginRequiredError("네이버 로그인이 필요합니다.")
+            page = context.pages[0] if context.pages else context.new_page()
+            try:
+                page.goto(
+                    "https://blog.naver.com/GoBlogWrite.naver",
+                    wait_until="domcontentloaded",
+                    timeout=30_000,
+                )
+            except Exception as exc:
+                raise RuntimeError(f"네이버 블로그 글쓰기 화면을 열지 못했습니다: {exc}") from exc
+            page.wait_for_timeout(1500)
+            frame = _find_editor_frame(page, timeout=30)
+            blog_id = _extract_blog_id(page.url)
+            if not blog_id:
+                for candidate in page.frames:
+                    blog_id = _extract_blog_id(candidate.url)
+                    if blog_id:
+                        break
+            if blog_id:
+                config = save_config(blog_id=blog_id)
+
+            _upload_screenshot_to_editor(page, frame, screenshot, item, config, emit=emit)
+            blog_url = _publish_editor(page, frame, context, item, config, emit=emit)
+            return {"ok": True, "blog_url": blog_url, "blog_id": blog_id}
+        except NaverLoginRequiredError:
+            try:
+                save_config(logged_in_at="")
+            except Exception:
+                pass
+            raise
+        except Exception:
+            try:
+                error_path = _save_error_screenshot(page, "naver_blog_error")
+                if error_path:
+                    _emit(emit, "warning", f"오류 화면 저장: {error_path}")
+            except Exception:
+                pass
+            raise
+        finally:
+            try:
+                context.close()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------- queue worker
+def process_next_queued_item(
+    config: dict | None = None,
+    *,
+    emit: Emit | None = None,
+) -> dict:
+    """대기열의 첫 번째 새 이슈를 스크린샷 캡처 후 네이버 블로그에 게시한다."""
+    if not _BROWSER_LOCK.acquire(blocking=False):
+        return {
+            "ok": False,
+            "errorCode": "busy",
+            "error": "네이버 블로그 브라우저가 이미 사용 중입니다.",
+        }
+    state = load_state()
+    queue = state.get("queue") or []
+    if not queue:
+        _BROWSER_LOCK.release()
+        return {"ok": True, "empty": True, "remaining": 0}
+
+    item = dict(queue[0])
+    config = config or load_config()
+    try:
+        if not str(config.get("logged_in_at") or "").strip():
+            return {
+                "ok": False,
+                "errorCode": "login_required",
+                "error": "네이버 로그인이 필요합니다. 운영툴에서 [네이버 로그인]을 먼저 눌러주세요.",
+                "item": item,
+                "remaining": len(queue),
+            }
+
+        screenshot = _capture_issue_screenshot(item, config, emit=emit)
+        result = _post_to_naver_blog(item, screenshot, config, emit=emit)
+
+        # 상태 갱신 (게시 성공)
+        state = load_state()
+        state_queue = state.get("queue") or []
+        if state_queue:
+            state_queue.pop(0)
+        state["queue"] = state_queue
+        now_iso = _now_iso()
+        state.setdefault("posted", []).append(
+            {
+                **item,
+                "blogUrl": result.get("blog_url") or "",
+                "blogId": result.get("blog_id") or "",
+                "screenshot": screenshot.name,
+                "postedAt": now_iso,
+            }
+        )
+        save_state(state)
+        _emit(
+            emit,
+            "success",
+            "네이버 블로그 게시 완료: "
+            + (result.get("blog_url") or item.get("blogTitle") or item.get("keyword", "")),
+        )
+        return {
+            "ok": True,
+            "item": item,
+            "blogUrl": result.get("blog_url") or "",
+            "blogId": result.get("blog_id") or "",
+            "screenshot": screenshot.name,
+            "remaining": len(state_queue),
+        }
+    except NaverLoginRequiredError as exc:
+        _record_failure(item, str(exc), drop=False, error_code="login_required")
+        _emit(emit, "warning", f"네이버 블로그 게시 보류: {exc}")
+        return {
+            "ok": False,
+            "errorCode": "login_required",
+            "error": str(exc),
+            "item": item,
+            "remaining": len(load_state().get("queue") or []),
+        }
+    except BlogBusyError as exc:
+        return {"ok": False, "errorCode": "busy", "error": str(exc), "remaining": len(queue)}
+    except Exception as exc:
+        attempts = int(item.get("attempts") or 0) + 1
+        drop = attempts >= 3
+        _record_failure(
+            item,
+            str(exc),
+            drop=drop,
+            attempts=attempts,
+            error_code="failed",
+        )
+        _emit(
+            emit,
+            "error" if drop else "warning",
+            f"네이버 블로그 게시 실패 ({attempts}/3): {exc}",
+        )
+        return {
+            "ok": False,
+            "errorCode": "failed",
+            "error": str(exc),
+            "item": item,
+            "dropped": drop,
+            "remaining": len(load_state().get("queue") or []),
+        }
+    finally:
+        try:
+            _BROWSER_LOCK.release()
+        except Exception:
+            pass
+
+
+def _record_failure(
+    item: dict,
+    error: str,
+    *,
+    drop: bool,
+    attempts: int | None = None,
+    error_code: str = "failed",
+) -> None:
+    state = load_state()
+    queue = state.get("queue") or []
+    if not queue:
+        return
+    current = dict(queue[0])
+    current["attempts"] = attempts if attempts is not None else int(current.get("attempts") or 0)
+    current["lastError"] = error[:300]
+    current["lastAttemptAt"] = _now_iso()
+    if drop:
+        queue.pop(0)
+        state.setdefault("failed", []).append(
+            {**current, "droppedAt": _now_iso(), "errorCode": error_code}
+        )
+    else:
+        queue[0] = current
+    state["queue"] = queue
+    save_state(state)
