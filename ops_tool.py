@@ -439,6 +439,9 @@ class OpsToolApp:
         )
         self.var_blog_start = tk.StringVar(value=f"{post_start_hour:02d}:00")
         self.var_blog_end = tk.StringVar(value=f"{post_end_hour:02d}:00")
+        self.var_blog_daily = tk.StringVar(
+            value=str(naver_blog.get_daily_limit(self.blog_config))
+        )
         self.var_blog_id = tk.StringVar(
             value=str(self.blog_config.get("blog_id") or "")
         )
@@ -1137,8 +1140,8 @@ class OpsToolApp:
             info,
             text=(
                 "핫뉴스 1위 이슈와(옵션 시) 실시간 검색 1위 이슈가 바뀌면 네이버 블로그에 자동 게시합니다.\n"
-                "게시 가능 시간에만 처리되며, 최초 1회 [네이버 로그인] 버튼을 눌러 열린 Chrome 창에서 "
-                "직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
+                "지정한 게시 가능 시간과 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
+                "눌러 열린 Chrome 창에서 직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
             style="Muted.TLabel",
             justify="left",
@@ -1219,9 +1222,26 @@ class OpsToolApp:
         end_box.bind("<<ComboboxSelected>>", self._on_blog_time_change)
         ttk.Label(
             time_row,
-            text="(KST · 이 시간에만 게시, 종료 시각 제외)",
+            text="(KST · 종료 시각 제외)",
             style="Muted.TLabel",
         ).pack(side="left")
+        ttk.Label(
+            time_row, text="하루 최대 게시 수", style="Muted.TLabel"
+        ).pack(side="left", padx=(14, 0))
+        daily_spin = ttk.Spinbox(
+            time_row,
+            from_=naver_blog.DAILY_LIMIT_MIN,
+            to=naver_blog.DAILY_LIMIT_MAX,
+            increment=1,
+            textvariable=self.var_blog_daily,
+            width=5,
+            justify="center",
+        )
+        daily_spin.pack(side="left", padx=(6, 4))
+        daily_spin.configure(command=self._on_blog_daily_change)
+        daily_spin.bind("<FocusOut>", self._on_blog_daily_change)
+        daily_spin.bind("<Return>", self._on_blog_daily_change)
+        ttk.Label(time_row, text="개", style="Muted.TLabel").pack(side="left")
 
         id_row = ttk.Frame(info, style="Panel.TFrame")
         id_row.grid(row=4, column=0, sticky="ew", pady=(10, 0))
@@ -1375,11 +1395,27 @@ class OpsToolApp:
                 pending = naver_blog.pending_count()
             except Exception:
                 pending = 0
-            if pending > 0 and naver_blog.is_posting_allowed_now(self.blog_config):
+            daily_limit = naver_blog.get_daily_limit(self.blog_config)
+            try:
+                today_count = naver_blog.daily_posted_count()
+            except Exception:
+                today_count = 0
+            if (
+                pending > 0
+                and today_count < daily_limit
+                and naver_blog.is_posting_allowed_now(self.blog_config)
+            ):
                 self._log(
                     "info",
                     "로그인 창을 닫고 게시용 Chrome 창을 엽니다. (대기 "
                     f"{pending}개)",
+                )
+            elif pending > 0 and today_count >= daily_limit:
+                self._log(
+                    "info",
+                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. 오늘 게시 한도"
+                    f"({today_count}/{daily_limit}개)에 도달해 내일 게시합니다. "
+                    f"(대기 {pending}개)",
                 )
             elif pending > 0:
                 self._log(
@@ -1425,6 +1461,19 @@ class OpsToolApp:
                         self.blog_next_attempt_at = 0.0
                 elif last.get("empty"):
                     self.blog_next_attempt_at = 0.0
+                elif last.get("errorCode") == "daily_limit":
+                    self.blog_config = naver_blog.load_config()
+                    try:
+                        wait_seconds = float(last.get("nextResetSeconds") or 0)
+                    except (TypeError, ValueError):
+                        wait_seconds = 0.0
+                    if wait_seconds <= 0:
+                        wait_seconds = naver_blog.seconds_until_daily_reset()
+                    self.blog_next_attempt_at = time.time() + max(60.0, wait_seconds)
+                    self.var_blog_last.set(
+                        "마지막 게시: 보류 · 오늘 게시 한도 도달"
+                        f"({last.get('todayCount')}/{last.get('dailyLimit')})"
+                    )
                 elif last.get("errorCode") == "outside_window":
                     self.blog_config = naver_blog.load_config()
                     try:
@@ -1844,6 +1893,11 @@ class OpsToolApp:
         except Exception:
             pending = posted = failed = 0
         self.blog_pending_count = pending
+        daily_limit = naver_blog.get_daily_limit(config)
+        try:
+            today_count = naver_blog.daily_posted_count()
+        except Exception:
+            today_count = 0
         if self.blog_logging_in:
             status = "로그인 대기 중… (열린 Chrome 창에서 로그인)"
         elif not str(config.get("logged_in_at") or "").strip():
@@ -1853,11 +1907,14 @@ class OpsToolApp:
             status = f"로그인됨 ({stamp})"
             if self.blog_posting:
                 status += " · 게시 중…"
+            elif pending > 0 and today_count >= daily_limit:
+                status += f" · 오늘 게시 한도 도달({today_count}/{daily_limit})"
             elif pending > 0 and not naver_blog.is_posting_allowed_now(config):
                 status += f" · 게시 시간 외({naver_blog.posting_window_label(config)})"
         self.var_blog_status.set("상태: " + status)
         self.var_blog_queue.set(
-            f"대기 {pending}개 · 게시 완료 {posted}개 · 실패 {failed}개"
+            f"대기 {pending}개 · 오늘 {today_count}/{daily_limit}개 · "
+            f"게시 완료 {posted}개 · 실패 {failed}개"
         )
         try:
             self.notebook.tab(
@@ -1926,6 +1983,22 @@ class OpsToolApp:
                 parent=self.root,
             )
             return None
+        try:
+            daily_limit = int(str(self.var_blog_daily.get()).strip())
+        except ValueError:
+            daily_limit = 0
+        if not (
+            naver_blog.DAILY_LIMIT_MIN
+            <= daily_limit
+            <= naver_blog.DAILY_LIMIT_MAX
+        ):
+            messagebox.showerror(
+                "입력 오류",
+                "하루 최대 게시 수는 "
+                f"{naver_blog.DAILY_LIMIT_MIN}~{naver_blog.DAILY_LIMIT_MAX} 사이여야 합니다.",
+                parent=self.root,
+            )
+            return None
         start_hour, end_hour = self._read_blog_posting_hours()
         if start_hour is None or end_hour is None:
             messagebox.showerror(
@@ -1943,6 +2016,7 @@ class OpsToolApp:
             else "draft",
             post_start_hour=start_hour,
             post_end_hour=end_hour,
+            daily_limit=daily_limit,
             blog_id=str(self.var_blog_id.get() or "").strip(),
         )
         self.blog_config = config
@@ -1989,6 +2063,39 @@ class OpsToolApp:
         self._log(
             "success",
             f"네이버 블로그 게시 가능 시간 저장: {naver_blog.posting_window_label(config)}",
+        )
+        self._maybe_start_blog_post()
+
+    def _on_blog_daily_change(self, _event=None) -> None:
+        try:
+            daily_limit = int(str(self.var_blog_daily.get()).strip())
+        except ValueError:
+            daily_limit = 0
+        if not (
+            naver_blog.DAILY_LIMIT_MIN
+            <= daily_limit
+            <= naver_blog.DAILY_LIMIT_MAX
+        ):
+            saved_limit = naver_blog.get_daily_limit(self.blog_config)
+            self.var_blog_daily.set(str(saved_limit))
+            messagebox.showerror(
+                "입력 오류",
+                "하루 최대 게시 수는 "
+                f"{naver_blog.DAILY_LIMIT_MIN}~{naver_blog.DAILY_LIMIT_MAX} 사이여야 합니다.",
+                parent=self.root,
+            )
+            return
+        try:
+            config = naver_blog.save_config(daily_limit=daily_limit)
+        except Exception as exc:
+            self._log("error", f"하루 최대 게시 수 저장 실패: {exc}")
+            return
+        self.blog_config = config
+        self.blog_next_attempt_at = 0.0
+        self._refresh_blog_labels()
+        self._log(
+            "success",
+            f"네이버 블로그 하루 최대 게시 수 저장: {daily_limit}개",
         )
         self._maybe_start_blog_post()
 
@@ -2061,6 +2168,13 @@ class OpsToolApp:
         self.blog_config = config
         if not bool(config.get("auto_post", True)):
             return
+        daily_limit = naver_blog.get_daily_limit(config)
+        if naver_blog.daily_posted_count() >= daily_limit:
+            self.blog_next_attempt_at = time.time() + max(
+                60.0, naver_blog.seconds_until_daily_reset()
+            )
+            self._refresh_blog_labels()
+            return
         if not naver_blog.is_posting_allowed_now(config):
             self.blog_next_attempt_at = time.time() + max(
                 1.0, naver_blog.seconds_until_posting_window_open(config)
@@ -2087,6 +2201,19 @@ class OpsToolApp:
         if not manual and not bool(config.get("auto_post", True)):
             return
         if not manual and time.time() < self.blog_next_attempt_at:
+            return
+        daily_limit = naver_blog.get_daily_limit(config)
+        today_count = naver_blog.daily_posted_count()
+        if today_count >= daily_limit:
+            wait_seconds = max(60.0, naver_blog.seconds_until_daily_reset())
+            self.blog_next_attempt_at = time.time() + wait_seconds
+            self._refresh_blog_labels()
+            if manual:
+                self._log(
+                    "info",
+                    f"오늘 게시 한도({today_count}/{daily_limit}개)에 도달했습니다. "
+                    "내일 00:00(KST) 이후 다시 게시할 수 있습니다.",
+                )
             return
         if not naver_blog.is_posting_allowed_now(config):
             wait_seconds = max(

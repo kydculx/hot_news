@@ -41,6 +41,7 @@ DEFAULT_CONFIG: dict = {
     "publish_mode": "publish",  # publish | draft
     "post_start_hour": 7,
     "post_end_hour": 22,
+    "daily_limit": 100,
     "blog_id": "",
     "site_url": "https://easynews-kr.vercel.app",
     "logged_in_at": "",
@@ -106,6 +107,9 @@ def _save_json(path: Path, data: dict) -> None:
 
 
 _KST = datetime.timezone(datetime.timedelta(hours=9))
+DAILY_LIMIT_MIN = 1
+DAILY_LIMIT_MAX = 200
+DEFAULT_DAILY_LIMIT = 100
 
 
 def _coerce_hour(value: object, default: int, low: int, high: int) -> int:
@@ -160,6 +164,51 @@ def seconds_until_posting_window_open(
     return max(0.0, (target - current).total_seconds())
 
 
+def _coerce_daily_limit(value: object, default: int = DEFAULT_DAILY_LIMIT) -> int:
+    try:
+        count = int(str(value))
+    except (TypeError, ValueError):
+        return default
+    return max(DAILY_LIMIT_MIN, min(DAILY_LIMIT_MAX, count))
+
+
+def get_daily_limit(config: dict | None = None) -> int:
+    cfg = config if isinstance(config, dict) else load_config()
+    return _coerce_daily_limit(cfg.get("daily_limit"))
+
+
+def seconds_until_daily_reset(now: datetime.datetime | None = None) -> float:
+    current = _kst_now(now)
+    tomorrow = (current + datetime.timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return max(0.0, (tomorrow - current).total_seconds())
+
+
+def daily_posted_count(
+    state: dict | None = None, now: datetime.datetime | None = None
+) -> int:
+    """KST 기준 오늘 이미 게시(임시저장 포함)한 글 수를 반환한다."""
+    current_state = state if isinstance(state, dict) else load_state()
+    today = _kst_now(now).date()
+    count = 0
+    for entry in current_state.get("posted") or []:
+        if not isinstance(entry, dict):
+            continue
+        raw = str(entry.get("postedAt") or "").strip()
+        if not raw:
+            continue
+        try:
+            posted_at = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if posted_at.tzinfo is None:
+            posted_at = posted_at.replace(tzinfo=datetime.timezone.utc)
+        if posted_at.astimezone(_KST).date() == today:
+            count += 1
+    return count
+
+
 def load_config() -> dict:
     config = dict(DEFAULT_CONFIG)
     config.update(_load_json(CONFIG_FILE, DEFAULT_CONFIG))
@@ -170,6 +219,7 @@ def load_config() -> dict:
     if config.get("publish_mode") not in ("publish", "draft"):
         config["publish_mode"] = "publish"
     config["post_start_hour"], config["post_end_hour"] = get_posting_hours(config)
+    config["daily_limit"] = _coerce_daily_limit(config.get("daily_limit"))
     return config
 
 
@@ -187,6 +237,7 @@ def save_config(config: dict | None = None, **updates) -> dict:
     for key in ("auto_post", "include_search"):
         merged[key] = bool(merged.get(key))
     merged["post_start_hour"], merged["post_end_hour"] = get_posting_hours(merged)
+    merged["daily_limit"] = _coerce_daily_limit(merged.get("daily_limit"))
     _save_json(CONFIG_FILE, merged)
     return merged
 
@@ -1957,6 +2008,22 @@ def process_next_queued_item(
                 "item": item,
                 "remaining": len(queue),
                 "nextOpenSeconds": seconds_until_posting_window_open(config),
+            }
+        daily_limit = _coerce_daily_limit(config.get("daily_limit"))
+        today_count = daily_posted_count(state=state)
+        if today_count >= daily_limit:
+            return {
+                "ok": False,
+                "errorCode": "daily_limit",
+                "error": (
+                    f"오늘 네이버 블로그 게시 한도({today_count}/{daily_limit}개)에 도달했습니다. "
+                    "내일 다시 자동 게시됩니다."
+                ),
+                "item": item,
+                "remaining": len(queue),
+                "todayCount": today_count,
+                "dailyLimit": daily_limit,
+                "nextResetSeconds": seconds_until_daily_reset(),
             }
         needs_intro = not str(item.get("summaryIntro") or "").strip()
         needs_tags = not bool(item.get("hashtags"))
