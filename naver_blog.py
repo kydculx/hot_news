@@ -1244,6 +1244,51 @@ def _set_representative_image(page, frame, image_index: int) -> bool:
         return False
 
 
+def _apply_image_side_extension(page, frame, image_index: int) -> bool:
+    """네이버 스마트에디터 사진 너비를 '옆트임'으로 설정한다."""
+    try:
+        comps = frame.locator(".se-component.se-image")
+        if comps.count() <= image_index:
+            return False
+        component = comps.nth(image_index)
+        try:
+            component.click(timeout=5000)
+        except Exception:
+            component.locator(".se-module-image img").first.click(
+                timeout=5000, force=True
+            )
+        page.wait_for_timeout(500)
+        buttons = frame.locator(
+            "button.se-object-arrangement-extend-toolbar-button"
+        )
+        target = None
+        for index in range(min(buttons.count(), 8)):
+            candidate = buttons.nth(index)
+            try:
+                if candidate.is_visible(timeout=300):
+                    target = candidate
+                    break
+            except Exception:
+                continue
+        if target is None:
+            return False
+        classes = str(target.get_attribute("class") or "")
+        if "se-is-selected" in classes:
+            return True
+        target.click(timeout=3000)
+        page.wait_for_timeout(500)
+        classes = str(target.get_attribute("class") or "")
+        if "se-is-selected" in classes:
+            return True
+        return bool(
+            frame.locator(
+                "button.se-object-arrangement-extend-toolbar-button.se-is-selected"
+            ).count()
+        )
+    except Exception:
+        return False
+
+
 def _upload_screenshot_to_editor(
     page,
     frame,
@@ -1304,7 +1349,7 @@ def _upload_screenshot_to_editor(
         thumbnail = _download_thumbnail_image(item, config, emit=emit)
 
     # 상세 스크린샷을 먼저 올리고, 대표이미지(썸네일)는 그 아래쪽에 배치한다.
-    _upload_image_to_editor(
+    screenshot_index = _upload_image_to_editor(
         page,
         frame,
         screenshot,
@@ -1342,6 +1387,19 @@ def _upload_screenshot_to_editor(
         except Exception as exc:
             thumbnail_index = None
             _emit(emit, "warning", f"썸네일 이미지 첨부 실패: {exc}")
+
+    # 업로드한 이미지(상세 스크린샷·대표이미지)를 모두 '옆트임' 너비로 설정한다.
+    side_extension_ok = True
+    image_indices = [screenshot_index]
+    if thumbnail_index is not None:
+        image_indices.append(thumbnail_index)
+    for image_index in image_indices:
+        if not _apply_image_side_extension(page, frame, image_index):
+            side_extension_ok = False
+    if side_extension_ok:
+        _emit(emit, "info", "네이버 블로그 이미지 너비를 옆트임으로 설정했습니다.")
+    else:
+        _emit(emit, "warning", "일부 이미지의 옆트임 설정을 확인하지 못했습니다.")
 
     hashtags_line = _format_hashtags(item)
     if hashtags_line:
