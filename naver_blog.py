@@ -529,6 +529,85 @@ def pending_count() -> int:
     return len(state.get("queue") or [])
 
 
+def _current_inventory_items() -> list[dict]:
+    """현재 Supabase 인벤토리의 이슈 목록을 반환한다."""
+    try:
+        import fetch
+        url, key = fetch._supabase_config()
+        if not url or not key:
+            return []
+        rows = fetch._supabase_request(
+            url,
+            key,
+            "/rest/v1/inventory_items?select=mode,keyword,data",
+        )
+    except Exception:
+        return []
+    if not isinstance(rows, list):
+        return []
+    items: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        item = dict(data)
+        item["keyword"] = str(item.get("keyword") or row.get("keyword") or "").strip()
+        item["mode"] = str(row.get("mode") or "news")
+        if item["keyword"]:
+            items.append(item)
+    return items
+
+
+def _queue_item_in_inventory(item: dict, current_items: list[dict]) -> bool:
+    if not isinstance(item, dict):
+        return False
+    keys = set(item_keys(item))
+    if not keys:
+        return False
+    mode = str(item.get("mode") or "news")
+    for current in current_items:
+        if str(current.get("mode") or "news") != mode:
+            continue
+        if keys & set(item_keys(current)):
+            return True
+    return False
+
+
+def prune_stale_queue(
+    news: list[dict] | None = None,
+    search: list[dict] | None = None,
+) -> list[dict]:
+    """현재 인벤토리에 더 이상 없는 지난 대기열 항목을 제거한다."""
+    state = load_state()
+    queue = state.get("queue") or []
+    if not queue:
+        return []
+    if news is None and search is None:
+        current_items = _current_inventory_items()
+    else:
+        current_items = []
+        for mode, items in (("news", news or []), ("search", search or [])):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                copied = dict(item)
+                copied["mode"] = mode
+                current_items.append(copied)
+    if not current_items:
+        return []
+    kept: list[dict] = []
+    removed: list[dict] = []
+    for item in queue:
+        if isinstance(item, dict) and _queue_item_in_inventory(item, current_items):
+            kept.append(item)
+        else:
+            removed.append(item if isinstance(item, dict) else {"keyword": str(item)})
+    if removed:
+        state["queue"] = kept
+        save_state(state)
+    return removed
+
+
 def clear_queue() -> int:
     state = load_state()
     count = len(state.get("queue") or [])
@@ -1742,6 +1821,34 @@ def process_next_queued_item(
         }
     state = load_state()
     queue = state.get("queue") or []
+    if queue:
+        current_items = _current_inventory_items()
+        if current_items:
+            kept_queue: list[dict] = []
+            removed_queue: list[dict] = []
+            for queued in queue:
+                if isinstance(queued, dict) and _queue_item_in_inventory(
+                    queued, current_items
+                ):
+                    kept_queue.append(queued)
+                else:
+                    removed_queue.append(
+                        queued if isinstance(queued, dict) else {"keyword": str(queued)}
+                    )
+            if removed_queue:
+                queue = kept_queue
+                state["queue"] = queue
+                save_state(state)
+                names = ", ".join(
+                    str(entry.get("keyword") or entry.get("blogTitle") or "")[:22]
+                    for entry in removed_queue[:3]
+                )
+                more = " 외" if len(removed_queue) > 3 else ""
+                _emit(
+                    emit,
+                    "info",
+                    f"사이트에 없는 지난 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
+                )
     if not queue:
         _BROWSER_LOCK.release()
         return {"ok": True, "empty": True, "remaining": 0}

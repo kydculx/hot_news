@@ -1742,7 +1742,23 @@ class OpsToolApp:
         except Exception as exc:
             self._log("error", f"네이버 블로그 대기열 갱신 실패: {exc}")
             return
+        removed_stale: list[dict] = []
+        if not self.blog_posting:
+            try:
+                removed_stale = naver_blog.prune_stale_queue(news, search)
+            except Exception as exc:
+                self._log("warn", f"네이버 블로그 지난 대기열 정리 실패: {exc}")
         self._refresh_blog_labels()
+        if removed_stale:
+            names = ", ".join(
+                str(item.get("keyword") or item.get("blogTitle") or "")[:22]
+                for item in removed_stale[:3]
+            )
+            more = " 외" if len(removed_stale) > 3 else ""
+            self._log(
+                "info",
+                f"네이버 블로그 대기열에서 지난 이슈 {len(removed_stale)}개 정리: {names}{more}",
+            )
         if added:
             names = ", ".join(
                 str(item.get("keyword") or item.get("blogTitle") or "")[:24]
