@@ -429,7 +429,7 @@ body.folding .tile.touch-hover .tile-photo img {
 /* 클릭한 기사 확대 카드 */
 .focus-card {
   width: min(760px, calc(100vw - 32px));
-  height: min(600px, calc(100dvh - 96px));
+  height: 80dvh;
 }
 
 @media (max-width: 860px) {
