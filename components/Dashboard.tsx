@@ -176,7 +176,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const touchHoverRef = useRef<HTMLElement | null>(null);
   const touchPointerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const touchTileKeyRef = useRef<string | null>(null);
+  const lastTouchActivateRef = useRef(0);
   const suppressClickRef = useRef(false);
+  const detailOpen =
+    mode === "search"
+      ? selectedSearchKeyword !== null
+      : selectedKeyword !== null;
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) */
   useBrowserLayoutEffect(() => {
@@ -208,6 +214,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     document.body.classList.toggle("mode-search", mode === "search");
   }, [mode]);
 
+  /* 상세 화면이 열려 있을 때만 본문 스크롤을 허용하고, 홈에서는 터치 팬 제스처를 잠근다 */
+  useEffect(() => {
+    document.body.classList.toggle("detail-open", detailOpen);
+    return () => {
+      document.body.classList.remove("detail-open");
+    };
+  }, [detailOpen]);
+
   /* 접힘 중에는 hover 확대를 막는다 */
   useEffect(() => {
     document.body.classList.toggle("folding", folding);
@@ -224,13 +238,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, []);
 
-  /* 모바일에서 타일을 문지르다가 브라우저 뒤로가기·새로고침으로 이탈하지 않게 막는다 */
+  /* 모바일에서 타일을 문지르다가 브라우저 뒤로가기·새로고침으로 이탈하지 않게 막는다.
+     타일 영역에서 시작한 터치는 touchstart 단계부터 기본 동작을 취소해
+     브라우저가 스크롤/당겨서 새로고침 제스처를 시작조차 못 하게 하고,
+     탭 동작은 포인터 이벤트(pointerup)로 직접 처리한다. */
   useEffect(() => {
     let touchInsideMap = false;
     const isInsideMap = (target: EventTarget | null): boolean =>
       target instanceof Element && Boolean(target.closest(".map"));
     const onTouchStart = (event: TouchEvent) => {
       touchInsideMap = isInsideMap(event.target);
+      if (touchInsideMap && event.cancelable) {
+        event.preventDefault();
+      }
     };
     const onTouchMove = (event: TouchEvent) => {
       if (touchInsideMap && event.cancelable) {
@@ -244,7 +264,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       if (isInsideMap(event.target)) event.preventDefault();
     };
     document.addEventListener("touchstart", onTouchStart, {
-      passive: true,
+      passive: false,
       capture: true,
     });
     document.addEventListener("touchmove", onTouchMove, {
@@ -753,6 +773,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     if (event.pointerType !== "touch" && event.pointerType !== "mouse") return;
     touchPointerRef.current = event.pointerId;
     touchStartRef.current = { x: event.clientX, y: event.clientY };
+    touchTileKeyRef.current =
+      event.pointerType === "touch"
+        ? tileAtPoint(event.clientX, event.clientY)?.dataset.k ?? null
+        : null;
+    if (event.pointerType === "mouse") lastTouchActivateRef.current = 0;
     suppressClickRef.current = false;
     if (event.pointerType === "touch") {
       setTouchHover(tileAtPoint(event.clientX, event.clientY));
@@ -776,9 +801,31 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const handleMapPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (touchPointerRef.current !== event.pointerId) return;
     const wasTouch = event.pointerType === "touch";
+    const start = touchStartRef.current;
+    const tileKey = touchTileKeyRef.current;
+    const moved =
+      start !== null &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8;
+    const isTap =
+      wasTouch &&
+      event.type === "pointerup" &&
+      !suppressClickRef.current &&
+      Boolean(start) &&
+      !moved;
     touchPointerRef.current = null;
     touchStartRef.current = null;
+    touchTileKeyRef.current = null;
     if (wasTouch) setTouchHover(null);
+    if (isTap && tileKey) {
+      const tile = tileAtPoint(event.clientX, event.clientY);
+      if (tile && tile.dataset.k === tileKey) {
+        const tapped = list.find((entry) => entry.keyword === tileKey);
+        if (tapped) {
+          lastTouchActivateRef.current = Date.now();
+          activateTile(tapped, tile);
+        }
+      }
+    }
     window.setTimeout(() => {
       suppressClickRef.current = false;
     }, 120);
@@ -942,6 +989,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     style={style}
                     onClick={(event) => {
                       if (suppressClickRef.current) return;
+                      if (Date.now() - lastTouchActivateRef.current < 600) return;
                       activateTile(item, event.currentTarget);
                     }}
                     onKeyDown={(event) => {
