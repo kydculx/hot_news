@@ -90,6 +90,27 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function formatUpdateTime(value: string): string {
+  const raw = String(value || "");
+  const match = /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw.trim());
+  if (!match) return "--:--";
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return "--:--";
+  }
+  const period = hours >= 12 ? "PM" : "AM";
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${period}${String(hour12).padStart(2, "0")}:${match[2]}`;
+}
+
 function modeLimit(data: AppData | null, mode: Mode): number | undefined {
   if (!data) return undefined;
   const raw = mode === "search" ? data.searchLimit : data.newsLimit;
@@ -646,7 +667,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ? searchData?.updatedAt || data.updatedAt
       : data.updatedAt
     : "";
-  const when = String(updatedAt || "").slice(11, 16) || "--:--";
+  const when = formatUpdateTime(String(updatedAt || ""));
 
   const selectedItem =
     mode === "news"
@@ -801,13 +822,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               {SITE_NAME}
             </h1>
             <span
-              aria-label={`LIVE 업데이트 ${when}`}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] py-[2px] pl-[3px] pr-2 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:py-[2px] max-[860px]:pl-[2px] max-[860px]:pr-1.5 max-[860px]:text-[10px]"
+              aria-label={`업데이트 ${when}`}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:px-1.5 max-[860px]:py-[2.5px] max-[860px]:text-[10px] max-[400px]:text-[9px]"
             >
-              <span className="rounded-full bg-[#123426] px-1.5 py-[3px] text-[8.5px] font-extrabold leading-none tracking-[0.4px] text-[#34d399] max-[860px]:px-1 max-[860px]:py-[2.5px] max-[860px]:text-[8px]">
-                LIVE
-              </span>
-              <span>{when}</span>
+              <span className="font-semibold text-[#94a3b8]">업데이트</span>
+              <span className="font-extrabold text-[#cbd5e1]">{when}</span>
             </span>
           </div>
 
