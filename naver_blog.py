@@ -39,6 +39,8 @@ DEFAULT_CONFIG: dict = {
     "include_search": False,
     "max_per_cycle": 1,
     "publish_mode": "publish",  # publish | draft
+    "post_start_hour": 7,
+    "post_end_hour": 22,
     "blog_id": "",
     "site_url": "https://easynews-kr.vercel.app",
     "logged_in_at": "",
@@ -103,6 +105,61 @@ def _save_json(path: Path, data: dict) -> None:
         pass
 
 
+_KST = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def _coerce_hour(value: object, default: int, low: int, high: int) -> int:
+    try:
+        hour = int(str(value))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, hour))
+
+
+def get_posting_hours(config: dict | None = None) -> tuple[int, int]:
+    """게시 가능 시간대(시작 시, 종료 시)를 반환한다. 종료 시는 미포함."""
+    cfg = config if isinstance(config, dict) else load_config()
+    start = _coerce_hour(cfg.get("post_start_hour"), 7, 0, 23)
+    end = _coerce_hour(cfg.get("post_end_hour"), 22, 1, 24)
+    if start >= end:
+        return 7, 22
+    return start, end
+
+
+def posting_window_label(config: dict | None = None) -> str:
+    start, end = get_posting_hours(config)
+    return f"{start:02d}:00~{end:02d}:00"
+
+
+def _kst_now(now: datetime.datetime | None = None) -> datetime.datetime:
+    if now is None:
+        return datetime.datetime.now(_KST)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=_KST)
+    return now.astimezone(_KST)
+
+
+def is_posting_allowed_now(
+    config: dict | None = None, now: datetime.datetime | None = None
+) -> bool:
+    start, end = get_posting_hours(config)
+    current = _kst_now(now)
+    return start <= current.hour < end
+
+
+def seconds_until_posting_window_open(
+    config: dict | None = None, now: datetime.datetime | None = None
+) -> float:
+    start, end = get_posting_hours(config)
+    current = _kst_now(now)
+    if start <= current.hour < end:
+        return 0.0
+    target = current.replace(hour=start, minute=0, second=0, microsecond=0)
+    if current.hour >= end:
+        target += datetime.timedelta(days=1)
+    return max(0.0, (target - current).total_seconds())
+
+
 def load_config() -> dict:
     config = dict(DEFAULT_CONFIG)
     config.update(_load_json(CONFIG_FILE, DEFAULT_CONFIG))
@@ -112,6 +169,7 @@ def load_config() -> dict:
         config["max_per_cycle"] = 1
     if config.get("publish_mode") not in ("publish", "draft"):
         config["publish_mode"] = "publish"
+    config["post_start_hour"], config["post_end_hour"] = get_posting_hours(config)
     return config
 
 
@@ -128,6 +186,7 @@ def save_config(config: dict | None = None, **updates) -> dict:
         merged["publish_mode"] = "publish"
     for key in ("auto_post", "include_search"):
         merged[key] = bool(merged.get(key))
+    merged["post_start_hour"], merged["post_end_hour"] = get_posting_hours(merged)
     _save_json(CONFIG_FILE, merged)
     return merged
 
@@ -237,7 +296,8 @@ def _lookup_inventory_data(item: dict) -> dict:
         rows = fetch._supabase_request(
             url,
             key,
-            "/rest/v1/inventory_items?select=mode,keyword,data",
+            "/rest/v1/inventory_items?select=mode,position,keyword,data"
+            "&order=mode.asc,position.asc",
         )
     except Exception:
         return {}
@@ -488,18 +548,25 @@ def observe_inventory(
     include_search: bool = False,
     initial: bool = False,
 ) -> list[dict]:
-    """새로 등장한 이슈를 대기열에 추가한다.
+    """1위 이슈(핫뉴스 1위, 옵션 시 실검 1위)만 새 이슈 대기열에 추가한다.
 
-    - 최초 실행(initial=True)에는 현재 인벤토리를 '이미 본 이슈'로만 기록한다.
-    - 실검은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
-      (나중에 실검 옵션을 켜도 과거 실검 18개가 한꺼번에 올라가지 않게 함)
+    - 최초 실행(initial=True)에는 현재 1위 이슈를 '이미 본 이슈'로만 기록한다.
+    - 1위가 바뀐 경우에만 새로 대기열에 넣는다.
+    - 실검 1위는 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
     """
     state = load_state()
     known = {str(key) for key in state.get("known", []) if str(key).strip()}
     first_run = bool(initial or not state.get("initialized"))
+    if first_run:
+        # 이전에 모든 순위를 known에 쌓던 기록은 새 1위 기준에 맞게 초기화한다.
+        known = set()
 
-    entries: list[tuple[str, dict]] = [("news", item) for item in news if isinstance(item, dict)]
-    entries += [("search", item) for item in search if isinstance(item, dict)]
+    entries: list[tuple[str, dict]] = []
+    for mode, items in (("news", news or []), ("search", search or [])):
+        for item in items:
+            if isinstance(item, dict) and item_keys(item):
+                entries.append((mode, item))
+                break
     newly_queued: list[dict] = []
 
     for mode, item in entries:
@@ -553,9 +620,29 @@ def _current_inventory_items() -> list[dict]:
         item = dict(data)
         item["keyword"] = str(item.get("keyword") or row.get("keyword") or "").strip()
         item["mode"] = str(row.get("mode") or "news")
+        try:
+            item["position"] = int(row.get("position") or 0)
+        except (TypeError, ValueError):
+            item["position"] = 0
         if item["keyword"]:
             items.append(item)
+    items.sort(key=lambda entry: (str(entry.get("mode") or "news"), int(entry.get("position") or 0)))
     return items
+
+
+def _top_inventory_items(current_items: list[dict]) -> list[dict]:
+    """모드별(position 순) 1위 이슈만 추린다."""
+    top: dict[str, dict] = {}
+    for current in current_items or []:
+        if not isinstance(current, dict):
+            continue
+        mode = str(current.get("mode") or "news")
+        if mode in top:
+            continue
+        if not item_keys(current):
+            continue
+        top[mode] = current
+    return list(top.values())
 
 
 def _queue_item_in_inventory(item: dict, current_items: list[dict]) -> bool:
@@ -577,7 +664,7 @@ def prune_stale_queue(
     news: list[dict] | None = None,
     search: list[dict] | None = None,
 ) -> list[dict]:
-    """현재 인벤토리에 더 이상 없는 지난 대기열 항목을 제거한다."""
+    """현재 1위가 아니거나 인벤토리에 없는 대기열 항목을 제거한다."""
     state = load_state()
     queue = state.get("queue") or []
     if not queue:
@@ -595,10 +682,13 @@ def prune_stale_queue(
                 current_items.append(copied)
     if not current_items:
         return []
+    top_items = _top_inventory_items(current_items)
+    if not top_items:
+        return []
     kept: list[dict] = []
     removed: list[dict] = []
     for item in queue:
-        if isinstance(item, dict) and _queue_item_in_inventory(item, current_items):
+        if isinstance(item, dict) and _queue_item_in_inventory(item, top_items):
             kept.append(item)
         else:
             removed.append(item if isinstance(item, dict) else {"keyword": str(item)})
@@ -1822,7 +1912,7 @@ def process_next_queued_item(
     state = load_state()
     queue = state.get("queue") or []
     if queue:
-        current_items = _current_inventory_items()
+        current_items = _top_inventory_items(_current_inventory_items())
         if current_items:
             kept_queue: list[dict] = []
             removed_queue: list[dict] = []
@@ -1847,7 +1937,7 @@ def process_next_queued_item(
                 _emit(
                     emit,
                     "info",
-                    f"사이트에 없는 지난 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
+                    f"1위가 아니거나 사이트에 없는 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
                 )
     if not queue:
         _BROWSER_LOCK.release()
@@ -1856,6 +1946,18 @@ def process_next_queued_item(
     item = dict(queue[0])
     config = config or load_config()
     try:
+        if not is_posting_allowed_now(config):
+            return {
+                "ok": False,
+                "errorCode": "outside_window",
+                "error": (
+                    f"네이버 블로그 게시 가능 시간({posting_window_label(config)})이 아닙니다. "
+                    "다음 게시 가능 시간에 자동으로 처리됩니다."
+                ),
+                "item": item,
+                "remaining": len(queue),
+                "nextOpenSeconds": seconds_until_posting_window_open(config),
+            }
         needs_intro = not str(item.get("summaryIntro") or "").strip()
         needs_tags = not bool(item.get("hashtags"))
         needs_image = not str(item.get("image") or "").startswith(("http://", "https://"))

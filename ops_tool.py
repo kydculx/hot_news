@@ -434,6 +434,11 @@ class OpsToolApp:
             if self.blog_config.get("publish_mode") == "publish"
             else "임시저장"
         )
+        post_start_hour, post_end_hour = naver_blog.get_posting_hours(
+            self.blog_config
+        )
+        self.var_blog_start = tk.StringVar(value=f"{post_start_hour:02d}:00")
+        self.var_blog_end = tk.StringVar(value=f"{post_end_hour:02d}:00")
         self.var_blog_id = tk.StringVar(
             value=str(self.blog_config.get("blog_id") or "")
         )
@@ -1069,9 +1074,9 @@ class OpsToolApp:
         ttk.Label(
             info,
             text=(
-                "새 이슈가 감지되면 상세페이지 전체 스크린샷을 만들어 네이버 블로그에 자동 게시합니다.\n"
-                "최초 1회 [네이버 로그인] 버튼을 눌러 열린 Chrome 창에서 직접 로그인해 주세요. "
-                "(로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
+                "핫뉴스 1위 이슈와(옵션 시) 실시간 검색 1위 이슈가 바뀌면 네이버 블로그에 자동 게시합니다.\n"
+                "게시 가능 시간에만 처리되며, 최초 1회 [네이버 로그인] 버튼을 눌러 열린 Chrome 창에서 "
+                "직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
             style="Muted.TLabel",
             justify="left",
@@ -1081,13 +1086,13 @@ class OpsToolApp:
         opts.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(
             opts,
-            text="새 이슈 자동 게시",
+            text="핫뉴스 1위 자동 게시",
             variable=self.var_blog_auto,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=0, sticky="w", padx=(0, 16))
         ttk.Checkbutton(
             opts,
-            text="실시간 검색(실검)도 게시",
+            text="실시간 검색(실검) 1위도 게시",
             variable=self.var_blog_search,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=1, sticky="w", padx=(0, 16))
@@ -1117,8 +1122,38 @@ class OpsToolApp:
         mode_box.grid(row=0, column=5, sticky="w", padx=(0, 16))
         mode_box.bind("<<ComboboxSelected>>", self._on_blog_option_toggle)
 
+        time_row = ttk.Frame(info, style="Panel.TFrame")
+        time_row.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        ttk.Label(time_row, text="게시 가능 시간", style="Muted.TLabel").pack(
+            side="left"
+        )
+        start_box = ttk.Combobox(
+            time_row,
+            textvariable=self.var_blog_start,
+            values=tuple(f"{hour:02d}:00" for hour in range(24)),
+            state="readonly",
+            width=7,
+        )
+        start_box.pack(side="left", padx=(8, 4))
+        start_box.bind("<<ComboboxSelected>>", self._on_blog_time_change)
+        ttk.Label(time_row, text="~", style="Muted.TLabel").pack(side="left")
+        end_box = ttk.Combobox(
+            time_row,
+            textvariable=self.var_blog_end,
+            values=tuple(f"{hour:02d}:00" for hour in range(1, 25)),
+            state="readonly",
+            width=7,
+        )
+        end_box.pack(side="left", padx=(4, 8))
+        end_box.bind("<<ComboboxSelected>>", self._on_blog_time_change)
+        ttk.Label(
+            time_row,
+            text="(KST · 이 시간에만 게시, 종료 시각 제외)",
+            style="Muted.TLabel",
+        ).pack(side="left")
+
         id_row = ttk.Frame(info, style="Panel.TFrame")
-        id_row.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        id_row.grid(row=4, column=0, sticky="ew", pady=(10, 0))
         ttk.Label(id_row, text="블로그 ID (선택)", style="Muted.TLabel").pack(
             side="left"
         )
@@ -1269,11 +1304,18 @@ class OpsToolApp:
                 pending = naver_blog.pending_count()
             except Exception:
                 pending = 0
-            if pending > 0:
+            if pending > 0 and naver_blog.is_posting_allowed_now(self.blog_config):
                 self._log(
                     "info",
                     "로그인 창을 닫고 게시용 Chrome 창을 엽니다. (대기 "
                     f"{pending}개)",
+                )
+            elif pending > 0:
+                self._log(
+                    "info",
+                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. 현재 게시 가능 시간이 아니어서 "
+                    f"다음 시간({naver_blog.posting_window_label(self.blog_config)})에 게시합니다. "
+                    f"(대기 {pending}개)",
                 )
             else:
                 self._log(
@@ -1312,6 +1354,21 @@ class OpsToolApp:
                         self.blog_next_attempt_at = 0.0
                 elif last.get("empty"):
                     self.blog_next_attempt_at = 0.0
+                elif last.get("errorCode") == "outside_window":
+                    self.blog_config = naver_blog.load_config()
+                    try:
+                        wait_seconds = float(last.get("nextOpenSeconds") or 0)
+                    except (TypeError, ValueError):
+                        wait_seconds = 0.0
+                    if wait_seconds <= 0:
+                        wait_seconds = naver_blog.seconds_until_posting_window_open(
+                            self.blog_config
+                        )
+                    self.blog_next_attempt_at = time.time() + max(1.0, wait_seconds)
+                    self.var_blog_last.set(
+                        "마지막 게시: 보류 · 게시 가능 시간("
+                        f"{naver_blog.posting_window_label(self.blog_config)} 아님)"
+                    )
                 elif last.get("errorCode") == "login_required":
                     self.blog_config = naver_blog.load_config()
                     self.blog_next_attempt_at = time.time() + 300
@@ -1725,6 +1782,8 @@ class OpsToolApp:
             status = f"로그인됨 ({stamp})"
             if self.blog_posting:
                 status += " · 게시 중…"
+            elif pending > 0 and not naver_blog.is_posting_allowed_now(config):
+                status += f" · 게시 시간 외({naver_blog.posting_window_label(config)})"
         self.var_blog_status.set("상태: " + status)
         self.var_blog_queue.set(
             f"대기 {pending}개 · 게시 완료 {posted}개 · 실패 {failed}개"
@@ -1796,6 +1855,14 @@ class OpsToolApp:
                 parent=self.root,
             )
             return None
+        start_hour, end_hour = self._read_blog_posting_hours()
+        if start_hour is None or end_hour is None:
+            messagebox.showerror(
+                "입력 오류",
+                "게시 가능 시간은 시작 시각이 종료 시각보다 빨라야 합니다.",
+                parent=self.root,
+            )
+            return None
         config = naver_blog.save_config(
             auto_post=bool(self.var_blog_auto.get()),
             include_search=bool(self.var_blog_search.get()),
@@ -1803,10 +1870,56 @@ class OpsToolApp:
             publish_mode="publish"
             if self.var_blog_mode.get() == "바로 발행"
             else "draft",
+            post_start_hour=start_hour,
+            post_end_hour=end_hour,
             blog_id=str(self.var_blog_id.get() or "").strip(),
         )
         self.blog_config = config
         return config
+
+    def _parse_blog_hour(self, value: object, default: int) -> int:
+        try:
+            return int(str(value or "").split(":", 1)[0].strip())
+        except (TypeError, ValueError):
+            return default
+
+    def _read_blog_posting_hours(self) -> tuple[int | None, int | None]:
+        start_hour = self._parse_blog_hour(self.var_blog_start.get(), -1)
+        end_hour = self._parse_blog_hour(self.var_blog_end.get(), -1)
+        if not (0 <= start_hour <= 23) or not (1 <= end_hour <= 24):
+            return None, None
+        if start_hour >= end_hour:
+            return None, None
+        return start_hour, end_hour
+
+    def _on_blog_time_change(self, _event=None) -> None:
+        start_hour, end_hour = self._read_blog_posting_hours()
+        if start_hour is None or end_hour is None:
+            messagebox.showerror(
+                "입력 오류",
+                "게시 종료 시각은 시작 시각보다 늦어야 합니다.",
+                parent=self.root,
+            )
+            saved_start, saved_end = naver_blog.get_posting_hours(self.blog_config)
+            self.var_blog_start.set(f"{saved_start:02d}:00")
+            self.var_blog_end.set(f"{saved_end:02d}:00")
+            return
+        try:
+            config = naver_blog.save_config(
+                post_start_hour=start_hour,
+                post_end_hour=end_hour,
+            )
+        except Exception as exc:
+            self._log("error", f"네이버 블로그 게시 시간 저장 실패: {exc}")
+            return
+        self.blog_config = config
+        self.blog_next_attempt_at = 0.0
+        self._refresh_blog_labels()
+        self._log(
+            "success",
+            f"네이버 블로그 게시 가능 시간 저장: {naver_blog.posting_window_label(config)}",
+        )
+        self._maybe_start_blog_post()
 
     def _on_blog_option_toggle(self, _event=None) -> None:
         """블로그 체크박스/게시 방식 변경 시 즉시 저장해 재실행 후에도 유지한다."""
@@ -1877,6 +1990,12 @@ class OpsToolApp:
         self.blog_config = config
         if not bool(config.get("auto_post", True)):
             return
+        if not naver_blog.is_posting_allowed_now(config):
+            self.blog_next_attempt_at = time.time() + max(
+                1.0, naver_blog.seconds_until_posting_window_open(config)
+            )
+            self._refresh_blog_labels()
+            return
         self._start_blog_post_batch(manual=False)
 
     def _start_blog_post_batch(self, *, manual: bool) -> None:
@@ -1897,6 +2016,20 @@ class OpsToolApp:
         if not manual and not bool(config.get("auto_post", True)):
             return
         if not manual and time.time() < self.blog_next_attempt_at:
+            return
+        if not naver_blog.is_posting_allowed_now(config):
+            wait_seconds = max(
+                1.0, naver_blog.seconds_until_posting_window_open(config)
+            )
+            self.blog_next_attempt_at = time.time() + wait_seconds
+            self._refresh_blog_labels()
+            if manual:
+                self._log(
+                    "info",
+                    "현재는 게시 가능 시간이 아닙니다. 게시 가능 시간: "
+                    f"{naver_blog.posting_window_label(config)} "
+                    f"(다음 가능 시간까지 약 {int(round(wait_seconds / 60))}분)",
+                )
             return
         limit = max(1, min(5, int(config.get("max_per_cycle") or 1)))
         if manual:
