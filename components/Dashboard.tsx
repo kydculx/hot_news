@@ -87,12 +87,6 @@ interface ShimmerSpec {
   endAngle: number;
 }
 
-interface EdgeGlowSpec {
-  delay: number;
-  duration: number;
-  startAngle: number;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -170,9 +164,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [shimmerTiles, setShimmerTiles] = useState<Map<string, ShimmerSpec>>(
     () => new Map()
   );
-  const [edgeGlowTiles, setEdgeGlowTiles] = useState<Map<string, EdgeGlowSpec>>(
-    () => new Map()
-  );
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
   const [fxNew, setFxNew] = useState<Set<string>>(() => new Set());
   const [fxReveal, setFxReveal] = useState<Set<string>>(() => new Set());
@@ -235,21 +226,49 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   /* 모바일에서 타일을 문지르다가 브라우저 뒤로가기·새로고침으로 이탈하지 않게 막는다 */
   useEffect(() => {
-    const el = mapRef.current;
-    if (!el) return;
-    const blockTouchMove = (event: TouchEvent) => {
-      if (event.touches.length === 1 && event.cancelable) {
+    let touchInsideMap = false;
+    const isInsideMap = (target: EventTarget | null): boolean =>
+      target instanceof Element && Boolean(target.closest(".map"));
+    const onTouchStart = (event: TouchEvent) => {
+      touchInsideMap = isInsideMap(event.target);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (touchInsideMap && event.cancelable) {
         event.preventDefault();
       }
     };
-    const blockGesture = (event: Event) => {
-      event.preventDefault();
+    const onTouchEnd = () => {
+      touchInsideMap = false;
     };
-    el.addEventListener("touchmove", blockTouchMove, { passive: false });
-    el.addEventListener("gesturestart", blockGesture, { passive: false });
+    const onGestureStart = (event: Event) => {
+      if (isInsideMap(event.target)) event.preventDefault();
+    };
+    document.addEventListener("touchstart", onTouchStart, {
+      passive: true,
+      capture: true,
+    });
+    document.addEventListener("touchmove", onTouchMove, {
+      passive: false,
+      capture: true,
+    });
+    document.addEventListener("touchend", onTouchEnd, {
+      passive: true,
+      capture: true,
+    });
+    document.addEventListener("touchcancel", onTouchEnd, {
+      passive: true,
+      capture: true,
+    });
+    document.addEventListener("gesturestart", onGestureStart, {
+      passive: false,
+      capture: true,
+    });
     return () => {
-      el.removeEventListener("touchmove", blockTouchMove);
-      el.removeEventListener("gesturestart", blockGesture);
+      document.removeEventListener("touchstart", onTouchStart, true);
+      document.removeEventListener("touchmove", onTouchMove, true);
+      document.removeEventListener("touchend", onTouchEnd, true);
+      document.removeEventListener("touchcancel", onTouchEnd, true);
+      document.removeEventListener("gesturestart", onGestureStart, true);
     };
   }, []);
 
@@ -322,78 +341,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           setShimmerTiles(specs);
           clearTimer = window.setTimeout(() => {
             if (!stopped) setShimmerTiles(new Map());
-          }, maxLife);
-        }
-        schedule();
-      }, delay);
-    };
-
-    schedule();
-    return () => {
-      stopped = true;
-      if (nextTimer !== null) window.clearTimeout(nextTimer);
-      if (clearTimer !== null) window.clearTimeout(clearTimer);
-    };
-  }, []);
-
-  /* 랜덤 타일 테두리 빛 효과 */
-  useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    let stopped = false;
-    let nextTimer: number | null = null;
-    let clearTimer: number | null = null;
-    let previousKeys = new Set<string>();
-
-    const schedule = () => {
-      const delay = 2800 + Math.random() * 3400;
-      nextTimer = window.setTimeout(() => {
-        if (stopped) return;
-        if (clearTimer !== null) {
-          window.clearTimeout(clearTimer);
-          clearTimer = null;
-        }
-        const allKeys = Array.from(
-          document.querySelectorAll<HTMLElement>(".tile")
-        )
-          .map((tile) => tile.dataset.k || "")
-          .filter(Boolean);
-        if (allKeys.length) {
-          const freshKeys = allKeys.filter((key) => !previousKeys.has(key));
-          const available = freshKeys.length ? freshKeys : allKeys;
-          const count = Math.min(
-            available.length,
-            Math.random() < 0.8 ? 1 : 2
-          );
-          const chosen: string[] = [];
-          while (chosen.length < count) {
-            const pick =
-              available[Math.floor(Math.random() * available.length)];
-            if (pick && !chosen.includes(pick)) chosen.push(pick);
-          }
-          previousKeys = new Set(chosen);
-          const specs = new Map<string, EdgeGlowSpec>();
-          let maxLife = 0;
-          chosen.forEach((key, index) => {
-            const spec: EdgeGlowSpec = {
-              delay:
-                count > 1
-                  ? index * 220 + Math.round(Math.random() * 160)
-                  : 0,
-              duration: Math.round(1100 + Math.random() * 500),
-              startAngle: Math.round(Math.random() * 360),
-            };
-            specs.set(key, spec);
-            maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
-          });
-          setEdgeGlowTiles(specs);
-          clearTimer = window.setTimeout(() => {
-            if (!stopped) setEdgeGlowTiles(new Map());
           }, maxLife);
         }
         schedule();
@@ -948,7 +895,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 const dir = movementDir(item);
                 const locked = lockedKeys.has(item.keyword);
                 const shimmer = shimmerTiles.get(item.keyword);
-                const edgeGlow = edgeGlowTiles.get(item.keyword);
                 const style = {
                   left: rect.x,
                   top: rect.y,
@@ -969,13 +915,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                         "--shimmer-end-angle": `${shimmer.endAngle.toFixed(1)}deg`,
                       }
                     : null),
-                  ...(edgeGlow
-                    ? {
-                        "--edge-glow-delay": `${edgeGlow.delay}ms`,
-                        "--edge-glow-duration": `${edgeGlow.duration}ms`,
-                        "--edge-glow-start": `${edgeGlow.startAngle}deg`,
-                      }
-                    : null),
                   ...(locked ? { transition: "none" } : null),
                 } as CSSProperties;
                 const classes = [
@@ -987,7 +926,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   fxReveal.has(item.keyword) ? "page-reveal" : "",
                   fxGlow.has(item.keyword) ? "tile-text-glow" : "",
                   shimmer ? "tile-shimmer" : "",
-                  edgeGlow ? "tile-edge-glow" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");
