@@ -302,16 +302,16 @@ export default function OrganicTileMotion({
           pulses.push({
             phase: rand(),
             speed: 0.015 + rand() * 0.016,
-            size: 2.5 + rand() * 1.5,
-            alpha: 0.5 + rand() * 0.24,
+            size: 2.9 + rand() * 1.6,
+            alpha: 0.6 + rand() * 0.28,
           });
         }
         veins.push({
           points,
           rgb,
-          alpha: 0.075 + rand() * 0.025,
-          width: 0.9 + rand() * 0.4,
-          glowWidth: 9 + rand() * 5,
+          alpha: 0.11 + rand() * 0.04,
+          width: 1.0 + rand() * 0.45,
+          glowWidth: 11 + rand() * 6,
           phase: rand() * TAU,
           swaySpeed: 0.18 + rand() * 0.1,
           wobbleSpeed: 0.32 + rand() * 0.18,
@@ -349,16 +349,16 @@ export default function OrganicTileMotion({
           pulses.push({
             phase: rand(),
             speed: 0.032 + rand() * 0.036,
-            size: 1.8 + rand() * 1.1,
-            alpha: 0.4 + rand() * 0.25,
+            size: 2.0 + rand() * 1.2,
+            alpha: 0.5 + rand() * 0.25,
           });
         }
         tendrils.push({
           points: [pointOf(a), pointOf(b)],
           rgb,
-          alpha: 0.045 + rand() * 0.025,
-          width: 0.65 + rand() * 0.25,
-          glowWidth: 5 + rand() * 4,
+          alpha: 0.065 + rand() * 0.035,
+          width: 0.75 + rand() * 0.3,
+          glowWidth: 6 + rand() * 4,
           phase: rand() * TAU,
           swaySpeed: 0.24 + rand() * 0.16,
           wobbleSpeed: 0.4 + rand() * 0.22,
@@ -376,11 +376,11 @@ export default function OrganicTileMotion({
         nodes.push({
           x,
           y,
-          radius: 9 + rand() * 13,
+          radius: 10 + rand() * 14,
           rgb: PALETTE[Math.floor(rand() * PALETTE.length)],
           phase: rand() * TAU,
           speed: 0.35 + rand() * 0.38,
-          alpha: 0.045 + rand() * 0.04,
+          alpha: 0.065 + rand() * 0.045,
         });
       };
       for (let i = 0; i < anchors.length; i++) {
@@ -441,9 +441,9 @@ export default function OrganicTileMotion({
         ampY: 14 + rand() * 58,
         phase: rand() * TAU,
         speed: 0.07 + rand() * 0.1,
-        radius: 0.7 + rand() * 1.1,
+        radius: 0.85 + rand() * 1.2,
         rgb: PALETTE[Math.floor(rand() * PALETTE.length)],
-        alpha: 0.12 + rand() * 0.14,
+        alpha: 0.16 + rand() * 0.16,
       }));
     };
 
@@ -478,9 +478,9 @@ export default function OrganicTileMotion({
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       tracePath(ctx, segments);
-      ctx.strokeStyle = `rgba(${path.rgb}, ${path.alpha * 0.34})`;
+      ctx.strokeStyle = `rgba(${path.rgb}, ${path.alpha * 0.48})`;
       ctx.lineWidth = path.glowWidth;
-      ctx.shadowColor = `rgba(${path.rgb}, 0.34)`;
+      ctx.shadowColor = `rgba(${path.rgb}, 0.45)`;
       ctx.shadowBlur = 18;
       ctx.stroke();
       ctx.shadowBlur = 0;
@@ -502,7 +502,7 @@ export default function OrganicTileMotion({
           const trailPoint = sampleSegments(segments, uu);
           const taper = 1 - step / tailSteps;
           ctx.fillStyle = `rgba(${path.rgb}, ${
-            pulse.alpha * envelope * taper * 0.18
+            pulse.alpha * envelope * taper * 0.24
           })`;
           ctx.beginPath();
           ctx.arc(
@@ -516,9 +516,9 @@ export default function OrganicTileMotion({
         }
         const head = sampleSegments(segments, u);
         ctx.save();
-        ctx.shadowColor = `rgba(${path.rgb}, ${0.45 * envelope})`;
-        ctx.shadowBlur = 14;
-        ctx.fillStyle = `rgba(${path.rgb}, ${pulse.alpha * envelope * 0.9})`;
+        ctx.shadowColor = `rgba(${path.rgb}, ${0.55 * envelope})`;
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = `rgba(${path.rgb}, ${pulse.alpha * envelope})`;
         ctx.beginPath();
         ctx.arc(head.x, head.y, pulse.size, 0, TAU);
         ctx.fill();
