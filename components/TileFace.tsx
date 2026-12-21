@@ -68,6 +68,7 @@ export default function TileFace({
           />
         </div>
       ) : null}
+      <span className="tile-glass-reflection" aria-hidden="true" />
       {showText ? (
         <div className="tk" style={textStyle}>
           {item.keyword}

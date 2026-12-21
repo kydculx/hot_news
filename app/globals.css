@@ -285,6 +285,41 @@ body {
   }
 }
 
+/* 유리 타일 반사: 포인터 주변 빛이 타일 표면에 번지고 스치는 스페큘러 효과 */
+.tile-glass-reflection {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: var(--glass-light, 0);
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(
+      circle at var(--glass-x, 50%) var(--glass-y, 35%),
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(224, 242, 254, 0.24) 11%,
+      rgba(125, 211, 252, 0.09) 28%,
+      rgba(255, 255, 255, 0) 58%
+    ),
+    linear-gradient(
+      var(--glass-angle, 120deg),
+      rgba(255, 255, 255, 0) 22%,
+      rgba(186, 230, 253, 0.14) 41%,
+      rgba(255, 255, 255, 0.24) 50%,
+      rgba(125, 211, 252, 0.11) 59%,
+      rgba(255, 255, 255, 0) 78%
+    );
+  will-change: opacity;
+}
+
+.sheet-face .tile-glass-reflection {
+  display: none;
+}
+
+body.folding .tile-glass-reflection {
+  opacity: 0 !important;
+}
+
 /* 타일 사이를 흐르는 유기적인 발광 네트워크 */
 .organic-motion-canvas {
   position: absolute;

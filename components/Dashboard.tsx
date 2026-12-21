@@ -17,6 +17,7 @@ import { SITE_NAME } from "@/lib/site";
 import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
+import GlassTileReflection from "./GlassTileReflection";
 import OrganicTileMotion from "./OrganicTileMotion";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
@@ -987,6 +988,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               })
             : null}
 
+          <GlassTileReflection mapRef={mapRef} active={!folding} />
           <OrganicTileMotion mapRef={mapRef} mode={mode} active={!folding} />
 
           {covers

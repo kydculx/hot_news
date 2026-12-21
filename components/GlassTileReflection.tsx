@@ -1,0 +1,251 @@
+"use client";
+
+import type { RefObject } from "react";
+import { useEffect } from "react";
+
+interface GlassTileReflectionProps {
+  mapRef: RefObject<HTMLDivElement | null>;
+  active: boolean;
+}
+
+interface TileSample {
+  el: HTMLElement;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface TileVisual {
+  light: number;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+const INFLUENCE_RADIUS = 245;
+const MAX_LIGHT = 0.92;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export default function GlassTileReflection({
+  mapRef,
+  active,
+}: GlassTileReflectionProps) {
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !active) return;
+
+    let tiles: TileSample[] = [];
+    const previous = new Map<HTMLElement, TileVisual>();
+    let rafId = 0;
+    let disposed = false;
+    let targetX = 0;
+    let targetY = 0;
+    let lightX = 0;
+    let lightY = 0;
+    let lightStrength = 0;
+    let targetStrength = 0;
+    let hasPointer = false;
+    let lastTime = 0;
+    let mapRect = map.getBoundingClientRect();
+    let refreshTimer: number | null = null;
+
+    const refreshTiles = () => {
+      mapRect = map.getBoundingClientRect();
+      const nodes = Array.from(map.querySelectorAll<HTMLElement>(".tile"));
+      tiles = nodes.map((el) => ({
+        el,
+        left: el.offsetLeft,
+        top: el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      }));
+    };
+
+    const scheduleRefresh = () => {
+      if (refreshTimer !== null) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        if (!disposed) refreshTiles();
+      }, 80);
+    };
+
+    const writeTile = (
+      tile: TileSample,
+      light: number,
+      lx: number,
+      ly: number,
+      angle: number
+    ) => {
+      const prev = previous.get(tile.el);
+      const roundedLight = Math.round(light * 1000) / 1000;
+      const next: TileVisual = {
+        light: roundedLight,
+        x: Math.round(lx * 10) / 10,
+        y: Math.round(ly * 10) / 10,
+        angle: Math.round(angle * 10) / 10,
+      };
+      if (
+        prev &&
+        Math.abs(prev.light - roundedLight) < 0.002 &&
+        Math.abs(prev.x - next.x) < 0.15 &&
+        Math.abs(prev.y - next.y) < 0.15 &&
+        Math.abs(prev.angle - next.angle) < 0.3
+      ) {
+        return;
+      }
+      previous.set(tile.el, next);
+      if (roundedLight <= 0.001) {
+        tile.el.style.setProperty("--glass-light", "0");
+        return;
+      }
+      tile.el.style.setProperty("--glass-light", roundedLight.toFixed(3));
+      tile.el.style.setProperty("--glass-x", `${next.x}%`);
+      tile.el.style.setProperty("--glass-y", `${next.y}%`);
+      tile.el.style.setProperty("--glass-angle", `${next.angle}deg`);
+    };
+
+    const clearAll = () => {
+      for (const tile of tiles) {
+        tile.el.style.setProperty("--glass-light", "0");
+      }
+      previous.clear();
+    };
+
+    const updateLight = (time: number) => {
+      if (disposed) return;
+      rafId = window.requestAnimationFrame(updateLight);
+      if (document.hidden) return;
+      const dt = Math.min(0.05, lastTime ? (time - lastTime) / 1000 : 1 / 60);
+      lastTime = time;
+      const ease = 1 - Math.exp(-dt * (targetStrength > 0 ? 10.5 : 6.5));
+      lightStrength += (targetStrength - lightStrength) * ease;
+      lightX += (targetX - lightX) * ease;
+      lightY += (targetY - lightY) * ease;
+      if (lightStrength < 0.0015 && targetStrength === 0) {
+        if (hasPointer) {
+          hasPointer = false;
+          clearAll();
+        }
+        return;
+      }
+      if (!tiles.length) return;
+      for (const tile of tiles) {
+        if (tile.width < 12 || tile.height < 12) continue;
+        const right = tile.left + tile.width;
+        const bottom = tile.top + tile.height;
+        const closestX = clamp(lightX, tile.left, right);
+        const closestY = clamp(lightY, tile.top, bottom);
+        const dx = lightX - closestX;
+        const dy = lightY - closestY;
+        const distance = Math.hypot(dx, dy);
+        const inside = distance <= 0.01;
+        const falloff = inside
+          ? 1
+          : Math.max(0, 1 - distance / INFLUENCE_RADIUS);
+        if (falloff <= 0) {
+          writeTile(tile, 0, 50, 35, 120);
+          continue;
+        }
+        const proximity = inside ? 1 : Math.pow(falloff, 2.35);
+        const light = Math.min(
+          MAX_LIGHT,
+          proximity * lightStrength * (inside ? 1 : 0.55)
+        );
+        const lx = inside
+          ? ((lightX - tile.left) / tile.width) * 100
+          : ((closestX - tile.left) / tile.width) * 100;
+        const ly = inside
+          ? ((lightY - tile.top) / tile.height) * 100
+          : ((closestY - tile.top) / tile.height) * 100;
+        const cx = tile.left + tile.width / 2;
+        const cy = tile.top + tile.height / 2;
+        const angle =
+          (Math.atan2(lightY - cy, lightX - cx) * 180) / Math.PI + 90;
+        writeTile(tile, light, clamp(lx, 0, 100), clamp(ly, 0, 100), angle);
+      }
+    };
+
+    const updatePointer = (event: PointerEvent, force = false) => {
+      if (!force && event.pointerType === "touch") return;
+      mapRect = map.getBoundingClientRect();
+      targetX = event.clientX - mapRect.left;
+      targetY = event.clientY - mapRect.top;
+      const inside =
+        targetX >= 0 &&
+        targetY >= 0 &&
+        targetX <= mapRect.width &&
+        targetY <= mapRect.height;
+      if (!inside) {
+        targetStrength = 0;
+        return;
+      }
+      if (!hasPointer) {
+        lightX = targetX;
+        lightY = targetY;
+        hasPointer = true;
+      }
+      targetStrength = 1;
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      updatePointer(event);
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      updatePointer(event, true);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        targetStrength = 0;
+      }
+    };
+    const handlePointerLeave = () => {
+      targetStrength = 0;
+    };
+    const handlePointerCancel = () => {
+      targetStrength = 0;
+    };
+
+    refreshTiles();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!disposed) refreshTiles();
+          })
+        : null;
+    resizeObserver?.observe(map);
+    const mutationObserver =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => scheduleRefresh())
+        : null;
+    mutationObserver?.observe(map, { childList: true });
+    window.addEventListener("resize", refreshTiles);
+    map.addEventListener("pointermove", handlePointerMove, { passive: true });
+    map.addEventListener("pointerdown", handlePointerDown, { passive: true });
+    map.addEventListener("pointerup", handlePointerUp, { passive: true });
+    map.addEventListener("pointerleave", handlePointerLeave, { passive: true });
+    map.addEventListener("pointercancel", handlePointerCancel, { passive: true });
+    rafId = window.requestAnimationFrame(updateLight);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener("resize", refreshTiles);
+      map.removeEventListener("pointermove", handlePointerMove);
+      map.removeEventListener("pointerdown", handlePointerDown);
+      map.removeEventListener("pointerup", handlePointerUp);
+      map.removeEventListener("pointerleave", handlePointerLeave);
+      map.removeEventListener("pointercancel", handlePointerCancel);
+      clearAll();
+    };
+  }, [active, mapRef]);
+
+  return null;
+}
