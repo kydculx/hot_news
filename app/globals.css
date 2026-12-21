@@ -253,6 +253,66 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 유기체 느낌: 타일 내부의 은은한 호흡광 */
+.tile-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 18% 10%, rgba(125, 211, 252, 0.1), transparent 56%),
+    radial-gradient(105% 85% at 86% 100%, rgba(52, 211, 153, 0.065), transparent 62%);
+  opacity: 0.25;
+  mix-blend-mode: screen;
+  animation: tileOrganicBreath var(--breath-duration, 12s) ease-in-out
+    var(--breath-delay, 0s) infinite alternate;
+  will-change: opacity, transform;
+}
+
+@keyframes tileOrganicBreath {
+  0% {
+    opacity: 0.14;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  48% {
+    opacity: 0.48;
+    transform: scale(1.035) translate3d(0, -0.8%, 0);
+  }
+  100% {
+    opacity: 0.24;
+    transform: scale(1.01) translate3d(0, 0.7%, 0);
+  }
+}
+
+/* 타일 사이를 흐르는 유기적인 발광 네트워크 */
+.organic-motion-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.88;
+  mix-blend-mode: screen;
+  transition: opacity 0.35s ease;
+  will-change: opacity;
+}
+
+body.folding .organic-motion-canvas {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organic-motion-canvas {
+    display: none;
+  }
+
+  .tile-face::after {
+    animation: none;
+  }
+}
+
 /* hover: scale out to fill the 6px gutters */
 .tile:hover {
   z-index: 5;
