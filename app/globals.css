@@ -428,27 +428,24 @@ body.folding .tile.touch-hover .tile-photo img {
 @keyframes glassReflectionSweep {
   0% {
     --glass-light: 0;
-    --glass-x: 6%;
-    --glass-y: 18%;
-    --glass-angle: 108deg;
+    --glass-x: var(--shimmer-start-x, 6%);
+    --glass-y: var(--shimmer-start-y, 18%);
+    --glass-angle: var(--shimmer-start-angle, 108deg);
   }
   16% {
     --glass-light: 0.52;
   }
-  48% {
+  50% {
     --glass-light: 0.88;
-    --glass-x: 48%;
-    --glass-y: 44%;
-    --glass-angle: 122deg;
   }
-  76% {
+  78% {
     --glass-light: 0.5;
   }
   100% {
     --glass-light: 0;
-    --glass-x: 98%;
-    --glass-y: 84%;
-    --glass-angle: 142deg;
+    --glass-x: var(--shimmer-end-x, 98%);
+    --glass-y: var(--shimmer-end-y, 84%);
+    --glass-angle: var(--shimmer-end-angle, 142deg);
   }
 }
 

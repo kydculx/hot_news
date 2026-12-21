@@ -80,6 +80,12 @@ interface FoldCover {
 interface ShimmerSpec {
   delay: number;
   duration: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  startAngle: number;
+  endAngle: number;
 }
 
 interface EdgeGlowSpec {
@@ -283,12 +289,24 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           const specs = new Map<string, ShimmerSpec>();
           let maxLife = 0;
           chosen.forEach((key, index) => {
+            const direction = Math.random() * Math.PI * 2;
+            const dx = Math.cos(direction);
+            const dy = Math.sin(direction);
+            const reach = 64 + Math.random() * 8;
+            const gradientBase =
+              (direction * 180) / Math.PI + 90 + (Math.random() - 0.5) * 14;
             const spec: ShimmerSpec = {
               delay:
                 count > 1
                   ? index * 180 + Math.round(Math.random() * 160)
                   : 0,
               duration: Math.round(2200 + Math.random() * 1100),
+              startX: 50 - dx * reach,
+              startY: 50 - dy * reach,
+              endX: 50 + dx * reach,
+              endY: 50 + dy * reach,
+              startAngle: gradientBase - 7,
+              endAngle: gradientBase + 7,
             };
             specs.set(key, spec);
             maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
@@ -935,6 +953,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     ? {
                         "--shimmer-delay": `${shimmer.delay}ms`,
                         "--shimmer-duration": `${shimmer.duration}ms`,
+                        "--shimmer-start-x": `${shimmer.startX.toFixed(1)}%`,
+                        "--shimmer-start-y": `${shimmer.startY.toFixed(1)}%`,
+                        "--shimmer-end-x": `${shimmer.endX.toFixed(1)}%`,
+                        "--shimmer-end-y": `${shimmer.endY.toFixed(1)}%`,
+                        "--shimmer-start-angle": `${shimmer.startAngle.toFixed(1)}deg`,
+                        "--shimmer-end-angle": `${shimmer.endAngle.toFixed(1)}deg`,
                       }
                     : null),
                   ...(edgeGlow
