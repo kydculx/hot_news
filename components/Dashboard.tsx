@@ -18,7 +18,6 @@ import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import GlassTileReflection from "./GlassTileReflection";
-import OrganicTileMotion from "./OrganicTileMotion";
 import PageTurn from "./PageTurn";
 import TileFace from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
@@ -117,17 +116,6 @@ function formatUpdateTime(value: string): string {
   const period = hours >= 12 ? "PM" : "AM";
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   return `${period}${String(hour12).padStart(2, "0")}:${match[2]}`;
-}
-
-function organicTileVars(keyword: string): CSSProperties {
-  let seed = 0;
-  for (const char of keyword || "") {
-    seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
-  }
-  return {
-    "--breath-duration": `${(10 + (seed % 70) / 10).toFixed(1)}s`,
-    "--breath-delay": `${(-((seed % 120) / 10)).toFixed(1)}s`,
-  } as CSSProperties;
 }
 
 function modeLimit(data: AppData | null, mode: Mode): number | undefined {
@@ -948,7 +936,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   "--hsx": ((tw + 12) / tw).toFixed(4),
                   "--hsy": ((th + 12) / th).toFixed(4),
                   "--heat": heatValue(item),
-                  ...organicTileVars(item.keyword),
                   ...(shimmer
                     ? {
                         "--shimmer-delay": `${shimmer.delay}ms`,
@@ -1013,7 +1000,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             : null}
 
           <GlassTileReflection mapRef={mapRef} active={!folding} />
-          <OrganicTileMotion mapRef={mapRef} mode={mode} active={!folding} />
 
           {covers
             .filter((cover) => cover.mode === mode)
