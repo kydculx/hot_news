@@ -19,7 +19,7 @@ import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import GlassTileReflection from "./GlassTileReflection";
 import PageTurn from "./PageTurn";
-import TileFace from "./TileFace";
+import TileFace, { type TileShimmer } from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
 
 // 같은 타일(키워드)이라도 제목·요약·본문·대표 이미지 중 하나라도 바뀌면
@@ -74,17 +74,6 @@ interface FoldCover {
   newItem?: Item;
   settling: boolean;
   waiting: boolean;
-}
-
-interface ShimmerSpec {
-  delay: number;
-  duration: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  startAngle: number;
-  endAngle: number;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -161,7 +150,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const sizeRef = useRef({ w: 0, h: 0 });
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
-  const [shimmerTiles, setShimmerTiles] = useState<Map<string, ShimmerSpec>>(
+  const [shimmerTiles, setShimmerTiles] = useState<Map<string, TileShimmer>>(
     () => new Map()
   );
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
@@ -333,7 +322,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             if (pick && !chosen.includes(pick)) chosen.push(pick);
           }
           previousKeys = new Set(chosen);
-          const specs = new Map<string, ShimmerSpec>();
+          const specs = new Map<string, TileShimmer>();
           let maxLife = 0;
           chosen.forEach((key, index) => {
             const direction = Math.random() * Math.PI * 2;
@@ -342,7 +331,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             const reach = 64 + Math.random() * 8;
             const gradientBase =
               (direction * 180) / Math.PI + 90 + (Math.random() - 0.5) * 14;
-            const spec: ShimmerSpec = {
+            const spec: TileShimmer = {
               delay:
                 count > 1
                   ? index * 180 + Math.round(Math.random() * 160)
@@ -950,18 +939,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   "--hsx": ((tw + 12) / tw).toFixed(4),
                   "--hsy": ((th + 12) / th).toFixed(4),
                   "--heat": heatValue(item),
-                  ...(shimmer
-                    ? {
-                        "--shimmer-delay": `${shimmer.delay}ms`,
-                        "--shimmer-duration": `${shimmer.duration}ms`,
-                        "--shimmer-start-x": `${shimmer.startX.toFixed(1)}%`,
-                        "--shimmer-start-y": `${shimmer.startY.toFixed(1)}%`,
-                        "--shimmer-end-x": `${shimmer.endX.toFixed(1)}%`,
-                        "--shimmer-end-y": `${shimmer.endY.toFixed(1)}%`,
-                        "--shimmer-start-angle": `${shimmer.startAngle.toFixed(1)}deg`,
-                        "--shimmer-end-angle": `${shimmer.endAngle.toFixed(1)}deg`,
-                      }
-                    : null),
                   ...(locked ? { transition: "none" } : null),
                 } as CSSProperties;
                 const classes = [
@@ -1000,7 +977,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                       }
                     }}
                   >
-                    <TileFace item={item} width={tw} height={th} />
+                    <TileFace
+                      item={item}
+                      width={tw}
+                      height={th}
+                      shimmer={shimmer}
+                    />
                   </div>
                 );
               })

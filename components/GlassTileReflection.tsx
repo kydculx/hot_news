@@ -10,6 +10,7 @@ interface GlassTileReflectionProps {
 
 interface TileSample {
   el: HTMLElement;
+  sheen: HTMLElement | null;
   left: number;
   top: number;
   width: number;
@@ -60,6 +61,7 @@ export default function GlassTileReflection({
       const nodes = Array.from(map.querySelectorAll<HTMLElement>(".tile"));
       tiles = nodes.map((el) => ({
         el,
+        sheen: el.querySelector<HTMLElement>(".tile-glass-reflection"),
         left: el.offsetLeft,
         top: el.offsetTop,
         width: el.offsetWidth,
@@ -100,27 +102,39 @@ export default function GlassTileReflection({
         return;
       }
       previous.set(tile.el, next);
+      // iOS WebKit은 자식이 있는 요소의 상속 커스텀 프로퍼티를 매 프레임 갱신하면
+      // 메모리를 회수하지 못한다(WebKit bug 337002). 자식이 없는 반사 레이어에만 쓴다.
+      const target = tile.sheen ?? tile.el;
       if (roundedLight <= 0.001) {
-        tile.el.style.setProperty("--glass-light", "0");
+        target.style.setProperty("--glass-light", "0");
         return;
       }
-      tile.el.style.setProperty("--glass-light", roundedLight.toFixed(3));
-      tile.el.style.setProperty("--glass-x", `${next.x}%`);
-      tile.el.style.setProperty("--glass-y", `${next.y}%`);
-      tile.el.style.setProperty("--glass-angle", `${next.angle}deg`);
+      target.style.setProperty("--glass-light", roundedLight.toFixed(3));
+      target.style.setProperty("--glass-x", `${next.x}%`);
+      target.style.setProperty("--glass-y", `${next.y}%`);
+      target.style.setProperty("--glass-angle", `${next.angle}deg`);
     };
 
     const clearAll = () => {
       for (const tile of tiles) {
-        tile.el.style.setProperty("--glass-light", "0");
+        const target = tile.sheen ?? tile.el;
+        target.style.setProperty("--glass-light", "0");
       }
       previous.clear();
     };
 
-    const updateLight = (time: number) => {
-      if (disposed) return;
+    const requestUpdate = () => {
+      if (disposed || rafId !== 0) return;
       rafId = window.requestAnimationFrame(updateLight);
-      if (document.hidden) return;
+    };
+
+    const updateLight = (time: number) => {
+      rafId = 0;
+      if (disposed) return;
+      if (document.hidden) {
+        requestUpdate();
+        return;
+      }
       const dt = Math.min(0.05, lastTime ? (time - lastTime) / 1000 : 1 / 60);
       lastTime = time;
       const ease = 1 - Math.exp(-dt * (targetStrength > 0 ? 10.5 : 6.5));
@@ -134,6 +148,7 @@ export default function GlassTileReflection({
         }
         return;
       }
+      requestUpdate();
       if (!tiles.length) return;
       for (const tile of tiles) {
         if (tile.width < 12 || tile.height < 12) continue;
@@ -209,6 +224,7 @@ export default function GlassTileReflection({
         hasPointer = true;
       }
       targetStrength = 1;
+      requestUpdate();
     };
 
     const handlePointerMove = (event: PointerEvent) => {
@@ -230,11 +246,13 @@ export default function GlassTileReflection({
         if (activeTouchId === event.pointerId) activeTouchId = null;
         targetStrength = 0;
         hoveredTile = null;
+        requestUpdate();
       }
     };
     const handlePointerLeave = () => {
       targetStrength = 0;
       hoveredTile = null;
+      requestUpdate();
     };
     const handlePointerCancel = (event: PointerEvent) => {
       if (event.pointerType === "touch" && activeTouchId === event.pointerId) {
@@ -242,6 +260,7 @@ export default function GlassTileReflection({
       }
       targetStrength = 0;
       hoveredTile = null;
+      requestUpdate();
     };
 
     refreshTiles();
@@ -263,11 +282,10 @@ export default function GlassTileReflection({
     map.addEventListener("pointerup", handlePointerUp, { passive: true });
     map.addEventListener("pointerleave", handlePointerLeave, { passive: true });
     map.addEventListener("pointercancel", handlePointerCancel, { passive: true });
-    rafId = window.requestAnimationFrame(updateLight);
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();

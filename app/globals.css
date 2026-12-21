@@ -325,7 +325,6 @@ body {
       rgba(192, 132, 252, 0.05) 51%,
       rgba(255, 255, 255, 0) 58%
     );
-  will-change: opacity;
 }
 
 .sheet-face .tile-glass-reflection {
@@ -384,25 +383,25 @@ body.folding .tile.touch-hover .tile-photo img {
 /* 랜덤 타일 유리 반사: 포인터 상호작용과 같은 유리 질감의 빛이 타일 표면을 천천히 훑고 지나간다 */
 @property --glass-light {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 
 @property --glass-x {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 50%;
 }
 
 @property --glass-y {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 35%;
 }
 
 @property --glass-angle {
   syntax: "<angle>";
-  inherits: true;
+  inherits: false;
   initial-value: 120deg;
 }
 
