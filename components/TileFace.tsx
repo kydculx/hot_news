@@ -67,12 +67,12 @@ export default function TileFace({
       )
     );
     if (glow) {
-      const gw = width * 1.4;
-      const gh = height * 1.4;
-      const sx = (shimmer.startX / 100) * width - gw / 2;
-      const sy = (shimmer.startY / 100) * height - gh / 2;
-      const ex = (shimmer.endX / 100) * width - gw / 2;
-      const ey = (shimmer.endY / 100) * height - gh / 2;
+      const diagonal = Math.hypot(width, height) + 2;
+      const half = diagonal / 2;
+      const sx = (shimmer.startX / 100) * width - half;
+      const sy = (shimmer.startY / 100) * height - half;
+      const ex = (shimmer.endX / 100) * width - half;
+      const ey = (shimmer.endY / 100) * height - half;
       animations.push(
         glow.animate(
           [

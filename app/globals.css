@@ -321,8 +321,8 @@ body {
 }
 
 .glass-beam {
-  left: -20% !important;
-  top: -20% !important;
+  left: -20%;
+  top: -20%;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 27.9%,

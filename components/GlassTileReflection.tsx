@@ -17,6 +17,7 @@ interface TileSample {
   top: number;
   width: number;
   height: number;
+  diagonal: number;
 }
 
 interface TileVisual {
@@ -63,15 +64,34 @@ export default function GlassTileReflection({
       const nodes = Array.from(map.querySelectorAll<HTMLElement>(".tile"));
       tiles = nodes.map((el) => {
         const sheen = el.querySelector<HTMLElement>(".tile-glass-reflection");
+        const glow = sheen?.querySelector<HTMLElement>(".glass-glow") ?? null;
+        const beam = sheen?.querySelector<HTMLElement>(".glass-beam") ?? null;
+        const width = el.offsetWidth;
+        const height = el.offsetHeight;
+        // 회전해도 타일 네 모서리까지 빈틈없이 덮도록 유리 레이어를 타일 대각선 크기의 정사각형으로 잡는다.
+        const diagonal = Math.hypot(width, height) + 2;
+        if (glow) {
+          glow.style.left = "0px";
+          glow.style.top = "0px";
+          glow.style.width = `${diagonal.toFixed(1)}px`;
+          glow.style.height = `${diagonal.toFixed(1)}px`;
+        }
+        if (beam) {
+          beam.style.width = `${diagonal.toFixed(1)}px`;
+          beam.style.height = `${diagonal.toFixed(1)}px`;
+          beam.style.left = `${((width - diagonal) / 2).toFixed(1)}px`;
+          beam.style.top = `${((height - diagonal) / 2).toFixed(1)}px`;
+        }
         return {
           el,
           sheen,
-          glow: sheen?.querySelector<HTMLElement>(".glass-glow") ?? null,
-          beam: sheen?.querySelector<HTMLElement>(".glass-beam") ?? null,
+          glow,
+          beam,
           left: el.offsetLeft,
           top: el.offsetTop,
-          width: el.offsetWidth,
-          height: el.offsetHeight,
+          width,
+          height,
+          diagonal,
         };
       });
     };
@@ -119,10 +139,9 @@ export default function GlassTileReflection({
       }
       sheen.style.opacity = roundedLight.toFixed(3);
       if (tile.glow) {
-        const gw = tile.width * 1.4;
-        const gh = tile.height * 1.4;
-        const tx = (next.x / 100) * tile.width - gw / 2;
-        const ty = (next.y / 100) * tile.height - gh / 2;
+        const half = tile.diagonal / 2;
+        const tx = (next.x / 100) * tile.width - half;
+        const ty = (next.y / 100) * tile.height - half;
         tile.glow.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
       }
       if (tile.beam) {
