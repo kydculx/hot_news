@@ -4131,15 +4131,290 @@ def uniq_docs(rows, limit: int):
     return out
 
 
-def categorize(*parts: str) -> str:
-    text = " ".join(p for p in parts if p).lower()
-    best, best_score = "etc", 0
-    for category in CATEGORY_ORDER:
-        score = sum(1 for word in CATEGORY_RULES[category] if word.lower() in text)
-        score += 10 * sum(1 for word in CATEGORY_STRONG[category] if word.lower() in text)
-        if score > best_score:
-            best, best_score = category, score
+_CATEGORY_HANJA_MAP = str.maketrans(
+    {
+        "美": "미",
+        "李": "이",
+        "李": "이",
+        "尹": "윤",
+        "曺": "조",
+        "故": "고",
+        "韓": "한",
+        "靑": "청",
+        "與": "여",
+        "野": "야",
+    }
+)
+
+
+def _category_weight_map(entries: list[tuple[int, str]]) -> dict[str, int]:
+    weights: dict[str, int] = {}
+    for weight, words in entries:
+        for raw in words.split():
+            term = raw.strip().lower().replace("_", " ")
+            if term:
+                weights[term] = max(weights.get(term, 0), weight)
+    return weights
+
+
+CATEGORY_WEIGHTS: dict[str, dict[str, int]] = {
+    "politics": _category_weight_map(
+        [
+            (10, "탄핵 탄핵소추 탄핵심판 계엄 내란"),
+            (
+                8,
+                "헌법재판소 헌재 대법원장 특검 윤석열 이재명 조희대 "
+                "민주당 더불어민주당 국민의힘 국힘 조국혁신당 개혁신당 "
+                "김민석 한준호 이종섭 김어준 진중권 당선무효 "
+                "당선_무효 윤_복귀 이당선무효 특별검사",
+            ),
+            (
+                6,
+                "대통령 대통령실 청와대 국회 국회의원 국정감사 "
+                "한동훈 장동혁 이준석 홍익표 김상환 국방부 법무부 "
+                "사법부 법관 대법관 헌법 개헌 행정수도 세종시 "
+                "국토균형발전 여당 야당 정당 공천 국무회의 "
+                "시위 집회 고공시위 점거 국민명령서",
+            ),
+            (
+                4,
+                "정부 선거 투표 개표 후보 장관 총리 통일부 북한 "
+                "국방 외교 이대통령 윤대통령",
+            ),
+        ]
+    ),
+    "world": _category_weight_map(
+        [
+            (9, "트럼프 바이든 시진핑 푸틴 우크라이나 이스라엘 팔레스타인 하마스"),
+            (
+                7,
+                "나토 유럽연합 eu g20 g7 교황 바티칸 난징 "
+                "국제사회 외교부 대사관 영사관",
+            ),
+            (
+                5,
+                "러시아 이란 중동 남미 아프리카 정상회담 "
+                "국제 외신 유엔",
+            ),
+            (
+                3,
+                "미국 중국 일본 호주 영국 프랑스 독일 인도 캐나다 "
+                "멕시코 브라질 세계 글로벌",
+            ),
+        ]
+    ),
+    "tech": _category_weight_map(
+        [
+            (
+                9,
+                "인공지능 ai ai_작성 ai_생성 생성형 스페이스x 스타십 "
+                "오픈ai 챗gpt 딥시크 자율주행 로봇 해킹",
+            ),
+            (
+                7,
+                "반도체 우주 위성 로켓 바이오 백신 사이버 "
+                "클라우드 빅데이터 스타트업 소프트웨어 "
+                "엔비디아 리벨리온",
+            ),
+            (
+                5,
+                "삼성전자 sk하이닉스 애플 구글 테슬라 전기차 "
+                "배터리 이차전지 원전 핵연료 과학 기술 특허 "
+                "연구 발명 탐지",
+            ),
+            (3, "게임 플랫폼 발사"),
+        ]
+    ),
+    "culture": _category_weight_map(
+        [
+            (9, "e스포츠 lck 롤드컵 페이커 쵸비 젠지"),
+            (
+                8,
+                "박스오피스 손흥민 이강인 김도영 류현진 "
+                "k리그 프로야구 올림픽 월드컵",
+            ),
+            (
+                7,
+                "드라마 영화 예능 컴백 신곡 앨범 콘서트 "
+                "시상식 흥행 개봉 캐스팅 열애 "
+                "축구 야구 농구 배구 배드민턴 테니스 골프 "
+                "홈런 타율 토트넘 프리미어리그 "
+                "메이저리그 mlb nba kbo",
+            ),
+            (
+                5,
+                "가수 배우 아이돌 방송 출연 공연 수상 감독 "
+                "배역 결혼 이혼 임신 신랑 신부 커플 "
+                "스타 트로트 선수 구단 결승 우승 "
+                "리그 시즌 어워드",
+            ),
+            (3, "연예인 엔터테인먼트 예능프로그램 jtbc bbc"),
+        ]
+    ),
+    "economy": _category_weight_map(
+        [
+            (10, "역외탈세"),
+            (
+                9,
+                "코스피 코스닥 증시 주식 배당 배당금 "
+                "주택연금 환율 금리",
+            ),
+            (
+                8,
+                "수출통제 탈세 국세청 세무조사 소비심리 "
+                "부동산 집값 대출 관세",
+            ),
+            (
+                6,
+                "투자 은행 연금 재테크 펀드 상장 물가 "
+                "유가 무역 통상 세금 소비 가계 실적 "
+                "영업이익 매출 재벌 사택 회삿돈 "
+                "암호화폐 비트코인 고용 일자리 연봉 "
+                "빚을 빚이 빚_중 월수입 수출국",
+            ),
+            (
+                4,
+                "경제 산업 수출 수입 기업 자산 법인 자금 "
+                "창업 코인 방산 전세 월세 보험 총수 "
+                "원자재 지갑",
+            ),
+        ]
+    ),
+    "society": _category_weight_map(
+        [
+            (
+                9,
+                "학폭 학교폭력 성폭력 불법촬영 마약 음주운전 "
+                "조폭 조직폭력 스토킹",
+            ),
+            (
+                8,
+                "화재 살해 검거 체포 성범죄 고공시위 "
+                "현행범 대입 시험 부정행위 전공시험 "
+                "채권추심 콜레스테롤",
+            ),
+            (
+                7,
+                "사망 숨진 숨져 소방 추락 구속 폭발 "
+                "폭행 흉기 실종 교사 대설 한파 "
+                "태풍 지진 재난 직장인 팀장 갑질 "
+                "괴롭힘 은폐 탈의실 모텔 점거 "
+                "병장 육군 군인 민속",
+            ),
+            (
+                5,
+                "사고 부상 경찰 경찰관 수사 재판 의료 병원 "
+                "간호 건강 질병 혈관 교육 학교 학생 "
+                "대학 대학생 교수 입시 졸업 날씨 폭우 "
+                "폭설 교통 지하철 버스 택시 주민 집회 "
+                "노동 직장 회사 알바 파업 공항 관광 "
+                "축제 추모 범죄 사기 도박 육군 군대 "
+                "복권 당첨 사연 갈등",
+            ),
+            (
+                3,
+                "검찰 법원 영장 피해 여성 아동 음식 아파트 "
+                "논란",
+            ),
+        ]
+    ),
+}
+
+_CATEGORY_PRIORITY = [
+    "politics",
+    "economy",
+    "society",
+    "tech",
+    "culture",
+    "world",
+]
+
+
+def _normalize_category_text(text: object) -> str:
+    value = H.unescape(re.sub(r"<[^>]+>", " ", str(text or "")))
+    return re.sub(r"\s+", " ", value.translate(_CATEGORY_HANJA_MAP)).strip().lower()
+
+
+def _category_term_match(term: str, text: str) -> bool:
+    if not term or not text:
+        return False
+    if re.fullmatch(r"[a-z0-9][a-z0-9+.#-]*", term):
+        return re.search(
+            rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text
+        ) is not None
+    return term in text
+
+
+def _categorize_texts(primary: str, body: str = "") -> str:
+    ptext = _normalize_category_text(primary)
+    btext = _normalize_category_text(body)
+    scores = {category: 0 for category in _CATEGORY_PRIORITY}
+    for category, terms in CATEGORY_WEIGHTS.items():
+        total = 0
+        for term, weight in terms.items():
+            if ptext and _category_term_match(term, ptext):
+                total += weight * 2
+            if btext and _category_term_match(term, btext):
+                total += weight
+        scores[category] = total
+    best = max(
+        _CATEGORY_PRIORITY,
+        key=lambda category: (
+            scores.get(category, 0),
+            -_CATEGORY_PRIORITY.index(category),
+        ),
+    )
+    if scores.get(best, 0) < 3:
+        return "etc"
     return best
+
+
+def categorize(*parts: str) -> str:
+    return _categorize_texts(" ".join(str(part) for part in parts if part))
+
+
+def _strip_article_recommendations(text: object) -> str:
+    """기사 하단의 추천·관련기사 링크 목록이 카테고리 판별을 흐리지 않게 자른다."""
+    value = str(text or "")
+    for marker in (
+        "☞",
+        "관련기사",
+        "관련 기사",
+        "많이 본 뉴스",
+        "많이본뉴스",
+        "추천 기사",
+        "추천기사",
+    ):
+        index = value.find(marker)
+        if index >= 0:
+            value = value[:index]
+    return value
+
+
+def categorize_item(item: dict) -> str:
+    """기사 본문·AI 요약까지 포함해 카테고리를 판별한다."""
+    if not isinstance(item, dict):
+        return "etc"
+    primary = " ".join(
+        str(item.get(key) or "").strip()
+        for key in ("keyword", "title", "aiTitle")
+        if str(item.get(key) or "").strip()
+    )
+    related = item.get("related") if isinstance(item.get("related"), list) else []
+    related_titles = " ".join(
+        str(entry.get("title") or "")
+        for entry in related
+        if isinstance(entry, dict)
+    )
+    body = " ".join(
+        [
+            _strip_article_recommendations(item.get("content")),
+            str(item.get("aiSummary") or ""),
+            str(item.get("summary") or ""),
+            related_titles,
+        ]
+    )
+    return _categorize_texts(primary, body)
 
 
 # ---------------------------------------------------------------- 5-source crawling pipeline
@@ -6669,6 +6944,13 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         except Exception as exc:
             errors.append(f"summaries: {exc}")
             summary_count = 0
+
+    # 본문·AI 요약까지 반영해 카테고리를 다시 정밀 판별한다.
+    for pool in (items, sc_items):
+        for item in pool:
+            refined_category = categorize_item(item)
+            item["category"] = refined_category
+            item["categoryLabel"] = CATEGORY_LABELS.get(refined_category, "기타")
 
     # AI 본문 요약이 없는 기사(원문 없음/메타 설명만 있음/요약 실패)는 이슈에서 제외한다.
     # 여유 후보까지 남겨 두어 기존 행과의 중복 매칭/정리 후에도 정원을 채울 수 있게 한다.
