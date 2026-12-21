@@ -199,6 +199,12 @@ def _clean_blog_title(item: dict) -> str:
     return "쉬운뉴스 새 이슈"
 
 
+def _blog_editor_title(item: dict) -> str:
+    title = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
+    title = re.sub(r"^\[쉬운기사\]\s*", "", title).strip()
+    return f"[쉬운기사] {title}" if title else "[쉬운기사]"
+
+
 def _extract_summary_intro(item: dict) -> str:
     """AI 기사 첫 문단의 '이 기사는 ... 내용이에요.' 소개 문장을 꺼낸다."""
     summary = str(item.get("aiSummary") or "").strip()
@@ -1260,7 +1266,7 @@ def _upload_screenshot_to_editor(
         except Exception:
             pass
 
-    title_text = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
+    title_text = _blog_editor_title(item)
     title_locator = _first_visible(
         frame,
         [
