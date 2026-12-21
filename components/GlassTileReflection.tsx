@@ -50,6 +50,7 @@ export default function GlassTileReflection({
     let targetStrength = 0;
     let hasPointer = false;
     let hoveredTile: HTMLElement | null = null;
+    let activeTouchId: number | null = null;
     let lastTime = 0;
     let mapRect = map.getBoundingClientRect();
     let refreshTimer: number | null = null;
@@ -185,10 +186,10 @@ export default function GlassTileReflection({
         hoveredTile = null;
         return;
       }
-      const targetTile =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>(".tile")
-          : null;
+      const pointed = document.elementFromPoint(event.clientX, event.clientY);
+      const targetTile = pointed
+        ? pointed.closest<HTMLElement>(".tile")
+        : null;
       if (targetTile !== hoveredTile) {
         hoveredTile = targetTile;
         if (targetTile) {
@@ -211,14 +212,22 @@ export default function GlassTileReflection({
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === "touch") {
+        if (activeTouchId !== event.pointerId) return;
+        updatePointer(event, true);
+        return;
+      }
       updatePointer(event);
     };
     const handlePointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        activeTouchId = event.pointerId;
+      }
       updatePointer(event, true);
     };
     const handlePointerUp = (event: PointerEvent) => {
       if (event.pointerType === "touch") {
+        if (activeTouchId === event.pointerId) activeTouchId = null;
         targetStrength = 0;
         hoveredTile = null;
       }
@@ -227,7 +236,10 @@ export default function GlassTileReflection({
       targetStrength = 0;
       hoveredTile = null;
     };
-    const handlePointerCancel = () => {
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (event.pointerType === "touch" && activeTouchId === event.pointerId) {
+        activeTouchId = null;
+      }
       targetStrength = 0;
       hoveredTile = null;
     };
