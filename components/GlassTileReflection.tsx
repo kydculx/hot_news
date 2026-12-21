@@ -49,6 +49,7 @@ export default function GlassTileReflection({
     let lightStrength = 0;
     let targetStrength = 0;
     let hasPointer = false;
+    let hoveredTile: HTMLElement | null = null;
     let lastTime = 0;
     let mapRect = map.getBoundingClientRect();
     let refreshTimer: number | null = null;
@@ -181,11 +182,29 @@ export default function GlassTileReflection({
         targetY <= mapRect.height;
       if (!inside) {
         targetStrength = 0;
+        hoveredTile = null;
         return;
       }
+      const targetTile =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>(".tile")
+          : null;
+      if (targetTile !== hoveredTile) {
+        hoveredTile = targetTile;
+        if (targetTile) {
+          // 호버가 시작되는 순간에는 포인터 위치가 아니라 타일 안의 랜덤한 지점에서
+          // 빛이 나타난 뒤 포인터 쪽으로 자연스럽게 흘러가게 한다.
+          const tileRect = targetTile.getBoundingClientRect();
+          const tileLeft = tileRect.left - mapRect.left;
+          const tileTop = tileRect.top - mapRect.top;
+          lightX =
+            tileLeft + tileRect.width * (0.16 + Math.random() * 0.68);
+          lightY =
+            tileTop + tileRect.height * (0.16 + Math.random() * 0.68);
+          lightStrength = Math.max(lightStrength, 0.42);
+        }
+      }
       if (!hasPointer) {
-        lightX = targetX;
-        lightY = targetY;
         hasPointer = true;
       }
       targetStrength = 1;
@@ -201,13 +220,16 @@ export default function GlassTileReflection({
     const handlePointerUp = (event: PointerEvent) => {
       if (event.pointerType === "touch") {
         targetStrength = 0;
+        hoveredTile = null;
       }
     };
     const handlePointerLeave = () => {
       targetStrength = 0;
+      hoveredTile = null;
     };
     const handlePointerCancel = () => {
       targetStrength = 0;
+      hoveredTile = null;
     };
 
     refreshTiles();
