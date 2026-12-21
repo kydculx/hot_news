@@ -201,8 +201,8 @@ def _clean_blog_title(item: dict) -> str:
 
 def _blog_editor_title(item: dict) -> str:
     title = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
-    title = re.sub(r"^\[쉬운기사\]\s*", "", title).strip()
-    return f"[쉬운기사] {title}" if title else "[쉬운기사]"
+    title = re.sub(r"^\[(?:쉬운기사|쉬운뉴스)\]\s*", "", title).strip()
+    return f"[쉬운뉴스] {title}" if title else "[쉬운뉴스]"
 
 
 def _extract_summary_intro(item: dict) -> str:
