@@ -460,8 +460,40 @@ class OpsToolApp:
         self._start_initial_load()
 
     # ------------------------------------------------------------ styling
+    def _style_combobox_popdown(self, combo) -> None:
+        """ttk Combobox 드롭다운 목록도 다크 테마로 맞춘다."""
+        try:
+            popdown = combo.tk.call("ttk::combobox::PopdownWindow", str(combo))
+            listbox = f"{popdown}.f.l"
+            combo.tk.call(
+                listbox,
+                "configure",
+                "-background",
+                "#0f1520",
+                "-foreground",
+                "#f8fafc",
+                "-selectbackground",
+                "#1e3a5f",
+                "-selectforeground",
+                "#ffffff",
+                "-highlightthickness",
+                "0",
+                "-borderwidth",
+                "0",
+            )
+        except Exception:
+            pass
+
     def _configure_style(self) -> None:
         self.root.configure(bg=BG)
+        try:
+            self.root.option_add("*TCombobox*Listbox.background", "#0f1520")
+            self.root.option_add("*TCombobox*Listbox.foreground", "#f8fafc")
+            self.root.option_add("*TCombobox*Listbox.selectBackground", "#1e3a5f")
+            self.root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+            self.root.option_add("*TCombobox*Listbox.font", (FONT_FAMILY, 11))
+        except Exception:
+            pass
         style = ttk.Style(self.root)
         try:
             style.theme_use("clam")
@@ -594,6 +626,36 @@ class OpsToolApp:
             "TSpinbox",
             fieldbackground=[("readonly", PANEL_ALT)],
             foreground=[("disabled", "#64748b")],
+        )
+        style.configure(
+            "TCombobox",
+            background="#172131",
+            foreground=TEXT,
+            fieldbackground=FIELD,
+            arrowcolor=TEXT,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            selectbackground="#1e3a5f",
+            selectforeground="#f8fafc",
+            padding=(6, 5),
+            font=(FONT_FAMILY, 11),
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[
+                ("readonly", FIELD),
+                ("disabled", "#111722"),
+            ],
+            foreground=[
+                ("readonly", TEXT),
+                ("disabled", "#64748b"),
+            ],
+            background=[
+                ("active", "#223047"),
+                ("readonly", "#172131"),
+            ],
+            arrowcolor=[("disabled", "#64748b")],
         )
         style.configure(
             "TCheckbutton",
@@ -1120,6 +1182,9 @@ class OpsToolApp:
             width=10,
         )
         mode_box.grid(row=0, column=5, sticky="w", padx=(0, 16))
+        mode_box.configure(
+            postcommand=lambda box=mode_box: self._style_combobox_popdown(box)
+        )
         mode_box.bind("<<ComboboxSelected>>", self._on_blog_option_toggle)
 
         time_row = ttk.Frame(info, style="Panel.TFrame")
@@ -1135,6 +1200,9 @@ class OpsToolApp:
             width=7,
         )
         start_box.pack(side="left", padx=(8, 4))
+        start_box.configure(
+            postcommand=lambda box=start_box: self._style_combobox_popdown(box)
+        )
         start_box.bind("<<ComboboxSelected>>", self._on_blog_time_change)
         ttk.Label(time_row, text="~", style="Muted.TLabel").pack(side="left")
         end_box = ttk.Combobox(
@@ -1145,6 +1213,9 @@ class OpsToolApp:
             width=7,
         )
         end_box.pack(side="left", padx=(4, 8))
+        end_box.configure(
+            postcommand=lambda box=end_box: self._style_combobox_popdown(box)
+        )
         end_box.bind("<<ComboboxSelected>>", self._on_blog_time_change)
         ttk.Label(
             time_row,
