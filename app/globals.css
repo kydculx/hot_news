@@ -395,59 +395,66 @@ body.folding .tile.touch-hover .tile-photo img {
   transition: none !important;
 }
 
-/* 랜덤 타일 shimmer: 선명하고 쨍한 유리 반사 빛이 타일을 가로지른다 */
-.tile.tile-shimmer::after {
-  content: "";
-  position: absolute;
-  top: -20px;
-  right: 0;
-  bottom: -20px;
-  left: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(125, 211, 252, 0.03) 18%,
-    rgba(186, 230, 253, 0.15) 40%,
-    rgba(255, 255, 255, 0.48) 50%,
-    rgba(186, 230, 253, 0.15) 60%,
-    rgba(125, 211, 252, 0.03) 82%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  transform: translateX(-100%) skewX(-18deg);
-  filter: blur(5px);
-  opacity: 0;
-  animation: tileShimmer var(--shimmer-duration, 2.8s)
-    cubic-bezier(0.37, 0, 0.63, 1) var(--shimmer-delay, 0ms) forwards;
-  mix-blend-mode: screen;
-  will-change: transform, opacity;
+/* 랜덤 타일 유리 반사: 포인터 상호작용과 같은 유리 질감의 빛이 타일 표면을 천천히 훑고 지나간다 */
+@property --glass-light {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
 
-@keyframes tileShimmer {
+@property --glass-x {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+@property --glass-y {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 35%;
+}
+
+@property --glass-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 120deg;
+}
+
+.tile.tile-shimmer .tile-glass-reflection {
+  animation: glassReflectionSweep var(--shimmer-duration, 2.8s)
+    cubic-bezier(0.37, 0, 0.63, 1) var(--shimmer-delay, 0ms) forwards;
+}
+
+@keyframes glassReflectionSweep {
   0% {
-    transform: translateX(-100%) skewX(-18deg);
-    opacity: 0;
+    --glass-light: 0;
+    --glass-x: 6%;
+    --glass-y: 18%;
+    --glass-angle: 108deg;
   }
-  14% {
-    opacity: 0.28;
+  16% {
+    --glass-light: 0.52;
   }
-  50% {
-    opacity: 0.82;
+  48% {
+    --glass-light: 0.88;
+    --glass-x: 48%;
+    --glass-y: 44%;
+    --glass-angle: 122deg;
   }
-  86% {
-    opacity: 0.28;
+  76% {
+    --glass-light: 0.5;
   }
   100% {
-    transform: translateX(100%) skewX(-18deg);
-    opacity: 0;
+    --glass-light: 0;
+    --glass-x: 98%;
+    --glass-y: 84%;
+    --glass-angle: 142deg;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tile.tile-shimmer::after {
+  .tile.tile-shimmer .tile-glass-reflection {
     animation: none;
-    display: none;
   }
 }
 
