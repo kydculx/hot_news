@@ -60,6 +60,7 @@ INVENTORY_MAX = 30
 DEFAULT_NEWS_LIMIT = 18
 DEFAULT_SEARCH_LIMIT = 18
 _RUNTIME_LIMITS: tuple[int, int] | None = None
+_RUNTIME_CRAWL_CATEGORIES: set[str] | None = None
 IMAGE_CACHE_FILE = BASE_DIR / "image_cache.json"
 IMAGE_CACHE_VERSION = 3
 IMAGE_BUDGET_SECONDS = 20
@@ -89,6 +90,7 @@ CATEGORY_LABELS = {
     "society": "사회",
     "etc": "기타",
 }
+CATEGORY_KEYS = ["politics", "world", "tech", "culture", "economy", "society", "etc"]
 
 # 먼저 매칭되는 카테고리가 우선순위를 갖는다 (동점일 때).
 CATEGORY_ORDER = ["politics", "world", "tech", "culture", "economy", "society"]
@@ -4543,12 +4545,24 @@ def _cluster_metrics(members: list[dict]) -> tuple[float, int, int, int]:
     return float(score), source_count, len(outlets), rank_bonus
 
 
+def _cluster_category(
+    keyword: str, rep: dict | None, members: list[dict]
+) -> str:
+    rep_title = str((rep or {}).get("title") or "")
+    return categorize(
+        keyword,
+        rep_title,
+        " ".join(str(m.get("title") or "") for m in (members or [])[:5]),
+    )
+
+
 def _build_cluster_item(
     members: list[dict],
     *,
     keyword: str,
     mode: str,
     rep: dict | None = None,
+    category: str | None = None,
 ) -> dict:
     if rep is None:
         focus_sets = (
@@ -4604,11 +4618,12 @@ def _build_cluster_item(
         key=lambda m: int(m.get("rank") or 9999),
     )
     state_source = signal_members[0] if signal_members else rep
-    category = categorize(
-        keyword,
-        rep_title,
-        " ".join(str(m.get("title") or "") for m in members[:5]),
-    )
+    if category is None:
+        category = categorize(
+            keyword,
+            rep_title,
+            " ".join(str(m.get("title") or "") for m in members[:5]),
+        )
     item = {
         "keyword": keyword,
         "title": rep_title or keyword,
@@ -6270,6 +6285,7 @@ def match_docs(issues: list[dict], docs: list[dict], threshold: float = 0.14):
 def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     """5개 소스 병렬 수집 → 핵심어 클러스터링 → 점수화/정렬 → 쉬운 기사 생성."""
     news_limit, search_limit = get_inventory_limits()
+    selected_categories = get_crawl_categories()
     breaking_limit, breaking_interval = get_breaking_settings()
     errors: list[str] = []
     status: dict = {}
@@ -6396,11 +6412,20 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         norm_kw = re.sub(r"\s+", " ", keyword).lower()
         if not norm_kw or norm_kw in used_news_keywords:
             continue
+        cluster_category = _cluster_category(
+            keyword, cluster.get("rep"), cluster.get("members") or []
+        )
+        if cluster_category not in selected_categories:
+            continue
         tokens = set(cluster["rep"].get("tokens") or set())
         if any(issues_similar_tokens(tokens, prev) for prev in selected_news_tokens):
             continue
         item = _build_cluster_item(
-            cluster["members"], keyword=keyword, mode="news", rep=cluster.get("rep")
+            cluster["members"],
+            keyword=keyword,
+            mode="news",
+            rep=cluster.get("rep"),
+            category=cluster_category,
         )
         used_news_keywords.add(norm_kw)
         selected_news_tokens.append(tokens)
@@ -6473,6 +6498,11 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         norm_kw = re.sub(r"\s+", " ", keyword).lower()
         if not norm_kw or norm_kw in used_search_keywords:
             continue
+        candidate_category = _cluster_category(
+            keyword, candidate.get("rep"), candidate.get("members") or []
+        )
+        if candidate_category not in selected_categories:
+            continue
         if any(issues_similar_tokens(candidate["tokens"], prev) for prev in selected_search_tokens):
             continue
         item = _build_cluster_item(
@@ -6480,6 +6510,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
             keyword=keyword,
             mode="search",
             rep=candidate.get("rep"),
+            category=candidate_category,
         )
         item["rank"] = len(sc_items) + 1
         used_search_keywords.add(norm_kw)
@@ -6505,6 +6536,10 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         rows = existing_rows_by_mode.get(mode) or []
         for row in rows:
             if not _row_has_valid_summary(row):
+                continue
+            row_data = row.get("data") if isinstance(row.get("data"), dict) else {}
+            row_category = str(row_data.get("category") or "").strip()
+            if row_category and row_category not in selected_categories:
                 continue
             if candidate_matches_existing_row(item, row):
                 return row
@@ -6637,8 +6672,18 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
 
     # AI 본문 요약이 없는 기사(원문 없음/메타 설명만 있음/요약 실패)는 이슈에서 제외한다.
     # 여유 후보까지 남겨 두어 기존 행과의 중복 매칭/정리 후에도 정원을 채울 수 있게 한다.
-    items = [it for it in items if _has_valid_ai_summary(it)]
-    sc_items = [it for it in sc_items if _has_valid_ai_summary(it)]
+    items = [
+        it
+        for it in items
+        if _has_valid_ai_summary(it)
+        and str(it.get("category") or "").strip() in selected_categories
+    ]
+    sc_items = [
+        it
+        for it in sc_items
+        if _has_valid_ai_summary(it)
+        and str(it.get("category") or "").strip() in selected_categories
+    ]
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
     for rank, item in enumerate(sc_items, 1):
@@ -6674,6 +6719,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
             "limit": breaking_limit,
             "interval": breaking_interval,
         },
+        "crawlCategories": [
+            key for key in CATEGORY_KEYS if key in selected_categories
+        ],
         "stats": stats,
         "sourceStatus": status,
         "errors": errors,
@@ -6768,6 +6816,51 @@ def get_inventory_limits() -> tuple[int, int]:
             )
     _RUNTIME_LIMITS = (news_limit, search_limit)
     return _RUNTIME_LIMITS
+
+
+def normalize_crawl_categories(value: object) -> list[str]:
+    """크롤링할 카테고리 목록을 정리한다. 비어 있거나 잘못되면 전체 카테고리."""
+    if isinstance(value, str):
+        raw = [part.strip() for part in value.split(",")]
+    elif isinstance(value, (list, tuple, set)):
+        raw = [str(part).strip() for part in value]
+    else:
+        raw = []
+    selected = set(raw)
+    normalized = [key for key in CATEGORY_KEYS if key in selected]
+    return normalized or list(CATEGORY_KEYS)
+
+
+def set_crawl_categories(categories: object) -> list[str]:
+    """운영툴에서 선택한 크롤링 카테고리를 현재 프로세스에 적용한다."""
+    global _RUNTIME_CRAWL_CATEGORIES
+    normalized = normalize_crawl_categories(categories)
+    _RUNTIME_CRAWL_CATEGORIES = set(normalized)
+    return normalized
+
+
+def get_crawl_categories() -> set[str]:
+    """운영툴에 저장된 크롤링 카테고리를 읽는다. 없으면 전체 카테고리."""
+    global _RUNTIME_CRAWL_CATEGORIES
+    if _RUNTIME_CRAWL_CATEGORIES is not None:
+        return set(_RUNTIME_CRAWL_CATEGORIES)
+    selected = list(CATEGORY_KEYS)
+    url, key = _supabase_config()
+    if url and key:
+        try:
+            rows = _supabase_request(
+                url,
+                key,
+                "/rest/v1/inventory_state?id=eq.1&select=meta",
+            )
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                meta = rows[0].get("meta")
+                if isinstance(meta, dict) and "crawlCategories" in meta:
+                    selected = normalize_crawl_categories(meta.get("crawlCategories"))
+        except Exception:
+            pass
+    _RUNTIME_CRAWL_CATEGORIES = set(selected)
+    return set(_RUNTIME_CRAWL_CATEGORIES)
 
 
 def _supabase_request(
@@ -6879,7 +6972,10 @@ def _row_age_key(row: dict) -> tuple[str, str, int]:
 
 
 def plan_inventory_sync(
-    existing_rows: list[dict], items: list[dict], limit: int
+    existing_rows: list[dict],
+    items: list[dict],
+    limit: int,
+    allowed_categories: set[str] | None = None,
 ) -> dict:
     """기존 DB 항목을 우선 보존하고, 정원 초과 시 오래된 항목부터 정리해
     새 항목을 빈 position에만 배치하는 계획을 만든다."""
@@ -6889,8 +6985,19 @@ def plan_inventory_sync(
         if isinstance(row, dict) and str(row.get("keyword") or "").strip()
     ]
     all_rows.sort(key=lambda row: int(row.get("position") or 0))
-    invalid_rows = [row for row in all_rows if not _row_has_valid_summary(row)]
-    rows = [row for row in all_rows if _row_has_valid_summary(row)]
+
+    def row_allowed(row: dict) -> bool:
+        if allowed_categories is None:
+            return True
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        category = str(data.get("category") or "").strip()
+        return not category or category in allowed_categories
+
+    def row_valid(row: dict) -> bool:
+        return _row_has_valid_summary(row) and row_allowed(row)
+
+    invalid_rows = [row for row in all_rows if not row_valid(row)]
+    rows = [row for row in all_rows if row_valid(row)]
 
     matched_row_ids: set[int] = set()
     new_candidates: list[dict] = []
@@ -6910,6 +7017,10 @@ def plan_inventory_sync(
                 matched_row_ids.add(id(row))
         if matched:
             continue
+        if allowed_categories is not None:
+            item_category = str(item.get("category") or "").strip()
+            if item_category and item_category not in allowed_categories:
+                continue
         if not _has_valid_ai_summary(item):
             continue
         norm_keyword = re.sub(r"\s+", " ", keyword).strip().lower()
@@ -7019,7 +7130,9 @@ def _sync_inventory_mode(
         news_limit, search_limit = get_inventory_limits()
         limit = news_limit if mode == "news" else search_limit
 
-    plan = plan_inventory_sync(existing_rows, items, limit)
+    plan = plan_inventory_sync(
+        existing_rows, items, limit, allowed_categories=get_crawl_categories()
+    )
     upserts: list[dict] = []
     replacements = 0
     used_occupants: set[int] = set()
@@ -7239,6 +7352,11 @@ def sync_to_supabase(data: dict) -> dict:
             if include_breaking
             else existing_meta.get("breakingUpdatedAt") or data.get("updatedAt")
         )
+        crawl_categories = data.get("crawlCategories")
+        if not isinstance(crawl_categories, list) or not crawl_categories:
+            crawl_categories = existing_meta.get("crawlCategories")
+        if not isinstance(crawl_categories, list) or not crawl_categories:
+            crawl_categories = sorted(get_crawl_categories())
         meta = {
             "updatedAt": data.get("updatedAt"),
             "newsUpdatedAt": data.get("updatedAt"),
@@ -7258,6 +7376,7 @@ def sync_to_supabase(data: dict) -> dict:
             "breaking": breaking_items,
             "breakingUpdatedAt": breaking_updated_at,
             "breakingSettings": breaking_settings,
+            "crawlCategories": normalize_crawl_categories(crawl_categories),
             "stats": stats,
             "sourceStatus": source_status,
             "errors": data.get("errors"),
