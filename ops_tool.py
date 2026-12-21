@@ -1080,10 +1080,16 @@ class OpsToolApp:
         opts = ttk.Frame(info, style="Panel.TFrame")
         opts.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(
-            opts, text="새 이슈 자동 게시", variable=self.var_blog_auto
+            opts,
+            text="새 이슈 자동 게시",
+            variable=self.var_blog_auto,
+            command=self._on_blog_option_toggle,
         ).grid(row=0, column=0, sticky="w", padx=(0, 16))
         ttk.Checkbutton(
-            opts, text="실시간 검색(실검)도 게시", variable=self.var_blog_search
+            opts,
+            text="실시간 검색(실검)도 게시",
+            variable=self.var_blog_search,
+            command=self._on_blog_option_toggle,
         ).grid(row=0, column=1, sticky="w", padx=(0, 16))
         ttk.Label(opts, text="회당 최대 게시 수", style="Muted.TLabel").grid(
             row=0, column=2, sticky="w", padx=(0, 6)
@@ -1101,13 +1107,15 @@ class OpsToolApp:
         ttk.Label(opts, text="게시 방식", style="Muted.TLabel").grid(
             row=0, column=4, sticky="w", padx=(0, 6)
         )
-        ttk.Combobox(
+        mode_box = ttk.Combobox(
             opts,
             textvariable=self.var_blog_mode,
             values=("바로 발행", "임시저장"),
             state="readonly",
             width=10,
-        ).grid(row=0, column=5, sticky="w", padx=(0, 16))
+        )
+        mode_box.grid(row=0, column=5, sticky="w", padx=(0, 16))
+        mode_box.bind("<<ComboboxSelected>>", self._on_blog_option_toggle)
 
         id_row = ttk.Frame(info, style="Panel.TFrame")
         id_row.grid(row=3, column=0, sticky="ew", pady=(10, 0))
@@ -1799,6 +1807,32 @@ class OpsToolApp:
         )
         self.blog_config = config
         return config
+
+    def _on_blog_option_toggle(self, _event=None) -> None:
+        """블로그 체크박스/게시 방식 변경 시 즉시 저장해 재실행 후에도 유지한다."""
+        if not hasattr(self, "blog_config"):
+            return
+        try:
+            config = naver_blog.save_config(
+                auto_post=bool(self.var_blog_auto.get()),
+                include_search=bool(self.var_blog_search.get()),
+                publish_mode="publish"
+                if self.var_blog_mode.get() == "바로 발행"
+                else "draft",
+            )
+        except Exception as exc:
+            self._log("error", f"네이버 블로그 설정 저장 실패: {exc}")
+            return
+        self.blog_config = config
+        self._refresh_blog_labels()
+        self._log(
+            "success",
+            "네이버 블로그 설정 자동 저장: "
+            f"자동 게시 {'켜짐' if config.get('auto_post') else '꺼짐'} · "
+            f"실시간 검색 게시 {'켜짐' if config.get('include_search') else '꺼짐'} · "
+            f"{'바로 발행' if config.get('publish_mode') == 'publish' else '임시저장'}",
+        )
+        self._maybe_start_blog_post()
 
     def _on_blog_save(self) -> None:
         config = self._read_blog_form()
