@@ -1078,6 +1078,11 @@ def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
         item.get("summaryIntro") or _extract_summary_intro(item)
     ).strip()
     if summary_intro:
+        # 블로그 본문에서는 '이 기사는'으로 시작하지 않고 바로 내용 설명으로 시작한다.
+        summary_intro = re.sub(
+            r"^(?:이|이번)\s*기사는\s*", "", summary_intro
+        ).strip()
+    if summary_intro:
         lines.append(summary_intro)
     elif keyword:
         lines.append(f"{keyword} 관련 새 이슈가 올라왔어요.")
