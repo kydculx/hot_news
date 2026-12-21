@@ -17,6 +17,7 @@
 html,
 body {
   height: 100%;
+  overscroll-behavior: none;
 }
 
 body {
@@ -40,6 +41,12 @@ body {
 }
 
 /* ---------- tiles ---------- */
+.map {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .tile {
   position: absolute;
   display: flex;

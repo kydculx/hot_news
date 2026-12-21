@@ -233,6 +233,26 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, []);
 
+  /* 모바일에서 타일을 문지르다가 브라우저 뒤로가기·새로고침으로 이탈하지 않게 막는다 */
+  useEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const blockTouchMove = (event: TouchEvent) => {
+      if (event.touches.length === 1 && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+    const blockGesture = (event: Event) => {
+      event.preventDefault();
+    };
+    el.addEventListener("touchmove", blockTouchMove, { passive: false });
+    el.addEventListener("gesturestart", blockGesture, { passive: false });
+    return () => {
+      el.removeEventListener("touchmove", blockTouchMove);
+      el.removeEventListener("gesturestart", blockGesture);
+    };
+  }, []);
+
   /* 랜덤 타일 shimmer 효과 */
   useEffect(() => {
     if (
@@ -901,6 +921,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onPointerCancel={handleMapPointerEnd}
           onPointerLeave={handleMapPointerEnd}
           onContextMenu={(event) => event.preventDefault()}
+          onDragStart={(event) => event.preventDefault()}
         >
           {loading ? (
             <TileLoadingGrid
