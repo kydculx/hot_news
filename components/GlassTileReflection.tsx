@@ -11,6 +11,8 @@ interface GlassTileReflectionProps {
 interface TileSample {
   el: HTMLElement;
   sheen: HTMLElement | null;
+  glow: HTMLElement | null;
+  beam: HTMLElement | null;
   left: number;
   top: number;
   width: number;
@@ -59,14 +61,19 @@ export default function GlassTileReflection({
     const refreshTiles = () => {
       mapRect = map.getBoundingClientRect();
       const nodes = Array.from(map.querySelectorAll<HTMLElement>(".tile"));
-      tiles = nodes.map((el) => ({
-        el,
-        sheen: el.querySelector<HTMLElement>(".tile-glass-reflection"),
-        left: el.offsetLeft,
-        top: el.offsetTop,
-        width: el.offsetWidth,
-        height: el.offsetHeight,
-      }));
+      tiles = nodes.map((el) => {
+        const sheen = el.querySelector<HTMLElement>(".tile-glass-reflection");
+        return {
+          el,
+          sheen,
+          glow: sheen?.querySelector<HTMLElement>(".glass-glow") ?? null,
+          beam: sheen?.querySelector<HTMLElement>(".glass-beam") ?? null,
+          left: el.offsetLeft,
+          top: el.offsetTop,
+          width: el.offsetWidth,
+          height: el.offsetHeight,
+        };
+      });
     };
 
     const scheduleRefresh = () => {
@@ -102,23 +109,30 @@ export default function GlassTileReflection({
         return;
       }
       previous.set(tile.el, next);
-      // iOS WebKit은 자식이 있는 요소의 상속 커스텀 프로퍼티를 매 프레임 갱신하면
-      // 메모리를 회수하지 못한다(WebKit bug 337002). 자식이 없는 반사 레이어에만 쓴다.
-      const target = tile.sheen ?? tile.el;
+      // iOS WebKit은 상속 커스텀 프로퍼티를 매 프레임 갱신하면 메모리를 회수하지
+      // 못한다(WebKit bug 337002). 표준 opacity/transform만 직접 갱신한다.
+      const sheen = tile.sheen;
+      if (!sheen) return;
       if (roundedLight <= 0.001) {
-        target.style.setProperty("--glass-light", "0");
+        sheen.style.opacity = "0";
         return;
       }
-      target.style.setProperty("--glass-light", roundedLight.toFixed(3));
-      target.style.setProperty("--glass-x", `${next.x}%`);
-      target.style.setProperty("--glass-y", `${next.y}%`);
-      target.style.setProperty("--glass-angle", `${next.angle}deg`);
+      sheen.style.opacity = roundedLight.toFixed(3);
+      if (tile.glow) {
+        const gw = tile.width * 1.4;
+        const gh = tile.height * 1.4;
+        const tx = (next.x / 100) * tile.width - gw / 2;
+        const ty = (next.y / 100) * tile.height - gh / 2;
+        tile.glow.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+      }
+      if (tile.beam) {
+        tile.beam.style.transform = `rotate(${(next.angle - 90).toFixed(1)}deg)`;
+      }
     };
 
     const clearAll = () => {
       for (const tile of tiles) {
-        const target = tile.sheen ?? tile.el;
-        target.style.setProperty("--glass-light", "0");
+        if (tile.sheen) tile.sheen.style.opacity = "0";
       }
       previous.clear();
     };

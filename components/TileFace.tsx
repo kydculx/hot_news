@@ -17,17 +17,6 @@ export interface TileShimmer {
   endAngle: number;
 }
 
-const SHIMMER_VAR_KEYS = [
-  "--shimmer-delay",
-  "--shimmer-duration",
-  "--shimmer-start-x",
-  "--shimmer-start-y",
-  "--shimmer-end-x",
-  "--shimmer-end-y",
-  "--shimmer-start-angle",
-  "--shimmer-end-angle",
-] as const;
-
 interface TileFaceProps {
   item: Item;
   width: number;
@@ -45,28 +34,78 @@ export default function TileFace({
 }: TileFaceProps) {
   const sheenRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
-    const el = sheenRef.current;
-    if (!el || !shimmer) return;
-    // iOS WebKit 메모리 누수(WebKit bug 337002)를 피하기 위해
-    // 커스텀 프로퍼티는 자식이 없는 유리 반사 레이어에만 기록한다.
-    el.style.setProperty("--shimmer-delay", `${shimmer.delay}ms`);
-    el.style.setProperty("--shimmer-duration", `${shimmer.duration}ms`);
-    el.style.setProperty("--shimmer-start-x", `${shimmer.startX.toFixed(1)}%`);
-    el.style.setProperty("--shimmer-start-y", `${shimmer.startY.toFixed(1)}%`);
-    el.style.setProperty("--shimmer-end-x", `${shimmer.endX.toFixed(1)}%`);
-    el.style.setProperty("--shimmer-end-y", `${shimmer.endY.toFixed(1)}%`);
-    el.style.setProperty(
-      "--shimmer-start-angle",
-      `${shimmer.startAngle.toFixed(1)}deg`
-    );
-    el.style.setProperty(
-      "--shimmer-end-angle",
-      `${shimmer.endAngle.toFixed(1)}deg`
-    );
-    return () => {
-      for (const key of SHIMMER_VAR_KEYS) el.style.removeProperty(key);
+    const sheen = sheenRef.current;
+    if (!sheen || !shimmer) return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const beam = sheen.querySelector<HTMLElement>(".glass-beam");
+    const glow = sheen.querySelector<HTMLElement>(".glass-glow");
+    const timing: KeyframeAnimationOptions = {
+      duration: shimmer.duration,
+      delay: shimmer.delay,
+      easing: "cubic-bezier(0.37, 0, 0.63, 1)",
+      fill: "forwards",
     };
-  }, [shimmer]);
+    const animations: Animation[] = [];
+    // iOS WebKit의 상속 커스텀 프로퍼티 메모리 누수(WebKit bug 337002)를 피하기 위해
+    // 커스텀 프로퍼티 애니메이션 대신 표준 transform/opacity만 Web Animations API로 구동한다.
+    animations.push(
+      sheen.animate(
+        [
+          { opacity: 0, offset: 0 },
+          { opacity: 0.52, offset: 0.16 },
+          { opacity: 0.88, offset: 0.5 },
+          { opacity: 0.5, offset: 0.78 },
+          { opacity: 0, offset: 1 },
+        ],
+        timing
+      )
+    );
+    if (glow) {
+      const gw = width * 1.4;
+      const gh = height * 1.4;
+      const sx = (shimmer.startX / 100) * width - gw / 2;
+      const sy = (shimmer.startY / 100) * height - gh / 2;
+      const ex = (shimmer.endX / 100) * width - gw / 2;
+      const ey = (shimmer.endY / 100) * height - gh / 2;
+      animations.push(
+        glow.animate(
+          [
+            {
+              transform: `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`,
+            },
+            {
+              transform: `translate3d(${ex.toFixed(1)}px, ${ey.toFixed(1)}px, 0)`,
+            },
+          ],
+          timing
+        )
+      );
+    }
+    if (beam) {
+      animations.push(
+        beam.animate(
+          [
+            {
+              transform: `rotate(${(shimmer.startAngle - 90).toFixed(1)}deg)`,
+            },
+            {
+              transform: `rotate(${(shimmer.endAngle - 90).toFixed(1)}deg)`,
+            },
+          ],
+          timing
+        )
+      );
+    }
+    return () => {
+      for (const animation of animations) animation.cancel();
+    };
+  }, [shimmer, width, height]);
   const { fontSize, lines } = tileTextMetrics(width, height);
   const showText = width > 46 && height > 32;
   const dir = movementDir(item);
@@ -120,7 +159,10 @@ export default function TileFace({
         ref={sheenRef}
         className="tile-glass-reflection"
         aria-hidden="true"
-      />
+      >
+        <span className="glass-beam" />
+        <span className="glass-glow" />
+      </span>
       {showText ? (
         <div className="tk" style={textStyle}>
           {item.keyword}
