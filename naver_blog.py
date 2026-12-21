@@ -1303,6 +1303,24 @@ def _upload_screenshot_to_editor(
     if thumbnail is None:
         thumbnail = _download_thumbnail_image(item, config, emit=emit)
 
+    # 상세 스크린샷을 먼저 올리고, 대표이미지(썸네일)는 그 아래쪽에 배치한다.
+    _upload_image_to_editor(
+        page,
+        frame,
+        screenshot,
+        emit=emit,
+        success_message="네이버 블로그에 스크린샷을 첨부했습니다.",
+    )
+    try:
+        post_para = frame.locator(
+            ".se-component.se-image ~ .se-component.se-text .se-text-paragraph"
+        ).last
+        if post_para.count() and post_para.is_visible(timeout=1000):
+            post_para.click()
+            page.wait_for_timeout(250)
+    except Exception:
+        pass
+
     thumbnail_index: int | None = None
     if thumbnail is not None:
         try:
@@ -1311,38 +1329,19 @@ def _upload_screenshot_to_editor(
                 frame,
                 thumbnail,
                 emit=emit,
-                success_message="네이버 블로그에 썸네일 이미지를 첨부했습니다.",
+                success_message="네이버 블로그 아래쪽에 썸네일 이미지를 첨부했습니다.",
             )
-            # 다음 이미지(상세 스크린샷)는 썸네일 아래에 이어 붙인다.
-            try:
-                post_para = frame.locator(
-                    ".se-component.se-image ~ .se-component.se-text .se-text-paragraph"
-                ).last
-                if post_para.count() and post_para.is_visible(timeout=1000):
-                    post_para.click()
-                    page.wait_for_timeout(250)
-            except Exception:
-                pass
             if _set_representative_image(page, frame, thumbnail_index):
-                _emit(emit, "info", "네이버 블로그 대표이미지를 썸네일 이미지로 설정했습니다.")
+                _emit(
+                    emit,
+                    "info",
+                    "네이버 블로그 대표이미지를 아래쪽 썸네일 이미지로 설정했습니다.",
+                )
             else:
                 _emit(emit, "warning", "썸네일을 대표이미지로 설정하지 못했습니다.")
         except Exception as exc:
             thumbnail_index = None
             _emit(emit, "warning", f"썸네일 이미지 첨부 실패: {exc}")
-
-    _upload_image_to_editor(
-        page,
-        frame,
-        screenshot,
-        emit=emit,
-        success_message="네이버 블로그에 스크린샷을 첨부했습니다.",
-    )
-    if thumbnail_index is not None and not _set_representative_image(
-        page, frame, thumbnail_index
-    ):
-        # 두 번째 이미지를 올린 뒤에도 대표이미지가 썸네일로 유지되는지 확인한다.
-        _emit(emit, "warning", "대표이미지가 썸네일로 유지되지 않았습니다.")
 
     hashtags_line = _format_hashtags(item)
     if hashtags_line:
