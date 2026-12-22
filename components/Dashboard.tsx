@@ -18,7 +18,6 @@ import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import GlassTileReflection from "./GlassTileReflection";
-import InfoDialog from "./InfoDialog";
 import PageTurn from "./PageTurn";
 import TileFace, { type TileShimmer } from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
@@ -160,7 +159,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
-  const [showInfo, setShowInfo] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const pushedRef = useRef(false);
@@ -971,15 +969,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              aria-label="서비스 안내"
-              title="서비스 안내"
-              onClick={() => setShowInfo(true)}
-              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border border-[#263244] bg-[#0f1520] text-[15px] font-bold text-[#8b99ab] transition-colors duration-200 hover:border-[#3b4a63] hover:text-[#e2e8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[28px] max-[860px]:text-[13px]"
-            >
-              i
-            </button>
-            <button
-              type="button"
               role="switch"
               aria-checked={mode === "search"}
               aria-label="핫뉴스와 실검 전환"
@@ -1164,8 +1153,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onNavigate={navigateDetail}
         />
       ) : null}
-
-      {showInfo ? <InfoDialog onClose={() => setShowInfo(false)} /> : null}
     </div>
   );
 }
