@@ -164,6 +164,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const pushedRef = useRef(false);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const trackReadyRef = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
 
@@ -199,7 +202,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) */
   useBrowserLayoutEffect(() => {
-    const el = mapRef.current;
+    const el = stageRef.current;
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth;
@@ -747,17 +750,51 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     window.history.replaceState(null, "", buildUrl(next, null));
   };
 
-  const allList = data ? getModeItems(data, mode) : EMPTY_ITEMS;
-  const slotCount = modeLimit(data, mode) ?? allList.length;
-  const list = useMemo(
-    () => slotItems(allList, slotCount),
-    [allList, slotCount]
+  const modeIndex = mode === "search" ? 1 : 0;
+  useBrowserLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    if (swipeAnimatingRef.current) return;
+    if (!trackReadyRef.current) {
+      trackReadyRef.current = true;
+      track.style.transition = "none";
+      track.style.transform = `translate3d(${-modeIndex * 100}%, 0, 0)`;
+      return;
+    }
+    track.style.transition =
+      "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+    track.style.transform = `translate3d(${-modeIndex * 100}%, 0, 0)`;
+    const timer = window.setTimeout(() => {
+      if (trackRef.current) trackRef.current.style.transition = "none";
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [modeIndex]);
+
+  const newsAllList = data ? getModeItems(data, "news") : EMPTY_ITEMS;
+  const searchAllList = data ? getModeItems(data, "search") : EMPTY_ITEMS;
+  const newsSlotCount = modeLimit(data, "news") ?? newsAllList.length;
+  const searchSlotCount = modeLimit(data, "search") ?? searchAllList.length;
+  const newsList = useMemo(
+    () => slotItems(newsAllList, newsSlotCount),
+    [newsAllList, newsSlotCount]
   );
+  const searchList = useMemo(
+    () => slotItems(searchAllList, searchSlotCount),
+    [searchAllList, searchSlotCount]
+  );
+  const newsRects = useMemo(
+    () => layoutItemRects(newsList, newsSlotCount, size.w, size.h),
+    [newsList, newsSlotCount, size.w, size.h]
+  );
+  const searchRects = useMemo(
+    () => layoutItemRects(searchList, searchSlotCount, size.w, size.h),
+    [searchList, searchSlotCount, size.w, size.h]
+  );
+  const allList = mode === "search" ? searchAllList : newsAllList;
+  const slotCount = mode === "search" ? searchSlotCount : newsSlotCount;
+  const list = mode === "search" ? searchList : newsList;
   listRef.current = list;
-  const rects = useMemo(
-    () => layoutItemRects(list, slotCount, size.w, size.h),
-    [list, slotCount, size.w, size.h]
-  );
+  const rects = mode === "search" ? searchRects : newsRects;
 
   const searchData = data ? data.searchCombined ?? data.search : undefined;
   const updatedAt = data
@@ -874,14 +911,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     touchHoverRef.current = el;
   };
 
-  const clearMapSwipeStyles = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    map.style.transition = "";
-    map.style.transform = "";
-    map.style.opacity = "";
-  };
-
   const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse") return;
     touchPointerRef.current = event.pointerId;
@@ -910,10 +939,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }, 120);
   };
 
-  /* 모바일 스와이프: Pointer Events 대신 네이티브 터치 이벤트로 안정적으로 처리 */
+  /* 모바일 스와이프: 두 페이지 트랙을 네이티브 터치 이벤트로 직접 이동 */
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
+    const stage = stageRef.current;
+    const track = trackRef.current;
+    if (!stage || !track) return;
 
     const findTouch = (list: TouchList, id: number): Touch | null => {
       for (let i = 0; i < list.length; i += 1) {
@@ -955,15 +985,18 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
       if (swipeAxisRef.current !== "horizontal") return;
       if (event.cancelable && event.touches.length === 1) event.preventDefault();
-      const width = map.clientWidth || window.innerWidth;
-      const maxDrag = width * 0.62;
-      const resistance = Math.abs(dx) <= maxDrag ? 0.72 : 0.32;
-      const offset = Math.max(-maxDrag, Math.min(maxDrag, dx * resistance));
-      map.style.transition = "none";
-      map.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
-      map.style.opacity = String(
-        Math.max(0.55, 1 - (Math.abs(offset) / Math.max(1, width)) * 0.65)
+      const width = stage.clientWidth || window.innerWidth;
+      const currentIndex = modeRef.current === "search" ? 1 : 0;
+      const baseX = -currentIndex * width;
+      const atEdge =
+        (currentIndex === 0 && dx > 0) || (currentIndex === 1 && dx < 0);
+      const dragDx = atEdge ? dx * 0.22 : dx;
+      const clamped = Math.max(
+        -width * 0.92,
+        Math.min(width * 0.92, dragDx)
       );
+      track.style.transition = "none";
+      track.style.transform = `translate3d(${(baseX + clamped).toFixed(1)}px, 0, 0)`;
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
@@ -978,11 +1011,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const dy = start ? endY - start.y : 0;
       const moved = Math.hypot(dx, dy) > 8;
       const wasHorizontal = swipeAxisRef.current === "horizontal";
-      const width = map.clientWidth || window.innerWidth;
+      const width = stage.clientWidth || window.innerWidth;
+      const currentIndex = modeRef.current === "search" ? 1 : 0;
+      const canSwitch =
+        (dx < 0 && currentIndex === 0) || (dx > 0 && currentIndex === 1);
       const shouldSwitch =
         !cancelled &&
         wasHorizontal &&
-        Math.abs(dx) >= Math.max(44, width * 0.1);
+        canSwitch &&
+        Math.abs(dx) >= Math.max(56, width * 0.18);
       activeTouchIdRef.current = null;
       touchStartRef.current = null;
       lastTouchPosRef.current = null;
@@ -991,40 +1028,29 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setTouchHover(null);
 
       if (shouldSwitch) {
-        const direction = dx < 0 ? -1 : 1;
+        const nextIndex = currentIndex === 0 ? 1 : 0;
         swipeAnimatingRef.current = true;
-        map.style.transition =
-          "transform 200ms cubic-bezier(0.4,0,0.2,1), opacity 200ms ease";
-        map.style.transform = `translate3d(${direction * width}px, 0, 0)`;
-        map.style.opacity = "0.3";
+        track.style.transition =
+          "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)";
+        track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
+        switchMode(nextIndex === 1 ? "search" : "news");
         window.setTimeout(() => {
-          switchMode(modeRef.current === "news" ? "search" : "news");
-          const nextMap = mapRef.current;
-          if (!nextMap) {
-            swipeAnimatingRef.current = false;
-            return;
+          if (trackRef.current) {
+            trackRef.current.style.transition = "none";
+            trackRef.current.style.transform = `translate3d(${-nextIndex * 100}%, 0, 0)`;
           }
-          nextMap.style.transition = "none";
-          nextMap.style.transform = `translate3d(${-direction * width}px, 0, 0)`;
-          nextMap.style.opacity = "0.3";
-          void nextMap.offsetWidth;
-          nextMap.style.transition =
-            "transform 260ms cubic-bezier(0.22,1,0.36,1), opacity 260ms ease";
-          nextMap.style.transform = "translate3d(0, 0, 0)";
-          nextMap.style.opacity = "1";
-          window.setTimeout(() => {
-            clearMapSwipeStyles();
-            swipeAnimatingRef.current = false;
-          }, 280);
-        }, 200);
-      } else if (wasHorizontal) {
-        map.style.transition =
-          "transform 180ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease";
-        map.style.transform = "translate3d(0, 0, 0)";
-        map.style.opacity = "1";
+          swipeAnimatingRef.current = false;
+        }, 280);
+      } else if (wasHorizontal || cancelled) {
+        track.style.transition =
+          "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
+        track.style.transform = `translate3d(${-currentIndex * width}px, 0, 0)`;
         window.setTimeout(() => {
-          if (!swipeAnimatingRef.current) clearMapSwipeStyles();
-        }, 200);
+          if (trackRef.current) {
+            trackRef.current.style.transition = "none";
+            trackRef.current.style.transform = `translate3d(${-currentIndex * 100}%, 0, 0)`;
+          }
+        }, 220);
       }
 
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
@@ -1045,15 +1071,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const onTouchEnd = (event: TouchEvent) => finishTouch(event, false);
     const onTouchCancel = (event: TouchEvent) => finishTouch(event, true);
 
-    map.addEventListener("touchstart", onTouchStart, { passive: true });
-    map.addEventListener("touchmove", onTouchMove, { passive: false });
-    map.addEventListener("touchend", onTouchEnd, { passive: false });
-    map.addEventListener("touchcancel", onTouchCancel, { passive: false });
+    stage.addEventListener("touchstart", onTouchStart, { passive: true });
+    stage.addEventListener("touchmove", onTouchMove, { passive: false });
+    stage.addEventListener("touchend", onTouchEnd, { passive: false });
+    stage.addEventListener("touchcancel", onTouchCancel, { passive: false });
     return () => {
-      map.removeEventListener("touchstart", onTouchStart);
-      map.removeEventListener("touchmove", onTouchMove);
-      map.removeEventListener("touchend", onTouchEnd);
-      map.removeEventListener("touchcancel", onTouchCancel);
+      stage.removeEventListener("touchstart", onTouchStart);
+      stage.removeEventListener("touchmove", onTouchMove);
+      stage.removeEventListener("touchend", onTouchEnd);
+      stage.removeEventListener("touchcancel", onTouchCancel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1064,6 +1090,178 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       DEFAULT_SETTINGS.foldDurationSec * 1000
   );
   const loading = !data;
+
+  const renderInteractiveMap = (pageMode: Mode) => {
+    const isSearch = pageMode === "search";
+    const pageList = isSearch ? searchList : newsList;
+    const pageRects = isSearch ? searchRects : newsRects;
+    return (
+      <div
+        ref={mapRef}
+        className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
+          isSearch ? "search-map" : ""
+        }`}
+        style={
+          {
+            "--turn-duration": `${foldDurationMs}ms`,
+          } as CSSProperties
+        }
+      >
+        {loading ? (
+          <TileLoadingGrid
+            slotCount={
+              modeLimit(data, pageMode) ??
+              (isSearch ? DEFAULT_SETTINGS.searchLimit : DEFAULT_SETTINGS.newsLimit)
+            }
+          />
+        ) : null}
+
+        {data && size.w > 0 && size.h > 0 && pageList.length === 0 ? (
+          <div className="p-5 text-xs text-[#94a3b8]">
+            조건에 맞는 토픽이 없습니다.
+          </div>
+        ) : null}
+
+        {data && size.w > 0 && size.h > 0
+          ? pageList.map((item) => {
+              const rect = pageRects[item.keyword];
+              if (!rect) return null;
+              const tw = Math.max(1, rect.w);
+              const th = Math.max(1, rect.h);
+              const selected = isSearch
+                ? selectedSearchKeyword === item.keyword
+                : selectedKeyword === item.keyword;
+              const dir = movementDir(item);
+              const locked = lockedKeys.has(item.keyword);
+              const shimmer = shimmerTiles.get(item.keyword);
+              const style = {
+                left: rect.x,
+                top: rect.y,
+                width: tw,
+                height: th,
+                "--hsx": ((tw + 12) / tw).toFixed(4),
+                "--hsy": ((th + 12) / th).toFixed(4),
+                "--heat": heatValue(item),
+                ...(locked ? { transition: "none" } : null),
+              } as CSSProperties;
+              const classes = [
+                "tile",
+                `m-${dir}`,
+                tw >= th ? "flip-x" : "flip-y",
+                selected ? "sel" : "",
+                fxNew.has(item.keyword) ? "tile-new" : "",
+                fxReveal.has(item.keyword) ? "page-reveal" : "",
+                fxGlow.has(item.keyword) ? "tile-text-glow" : "",
+                shimmer ? "tile-shimmer" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+
+              return (
+                <div
+                  key={`${pageMode}:${item.keyword}`}
+                  data-k={item.keyword}
+                  data-r={isSearch ? item.rank : undefined}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={selected}
+                  className={classes}
+                  style={style}
+                  onClick={(event) => {
+                    if (suppressClickRef.current) return;
+                    if (Date.now() - lastTouchActivateRef.current < 600) return;
+                    activateTile(item, event.currentTarget);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      activateTile(item, event.currentTarget);
+                    }
+                  }}
+                >
+                  <TileFace
+                    item={item}
+                    width={tw}
+                    height={th}
+                    shimmer={shimmer}
+                    variant={isSearch ? "search" : "news"}
+                  />
+                </div>
+              );
+            })
+          : null}
+
+        <GlassTileReflection
+          key={pageMode}
+          mapRef={mapRef}
+          active={!folding}
+        />
+
+        {covers
+          .filter((cover) => cover.mode === pageMode)
+          .map((cover) => (
+            <PageTurn
+              key={cover.id}
+              oldItem={cover.oldItem}
+              newItem={cover.newItem}
+              rect={cover.rect}
+              settling={cover.settling}
+              waiting={cover.waiting}
+              variant={cover.mode === "search" ? "search" : "news"}
+            />
+          ))}
+      </div>
+    );
+  };
+
+  const renderStaticMap = (pageMode: Mode) => {
+    const isSearch = pageMode === "search";
+    const pageList = isSearch ? searchList : newsList;
+    const pageRects = isSearch ? searchRects : newsRects;
+    return (
+      <div
+        className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
+          isSearch ? "search-map" : ""
+        }`}
+        aria-hidden="true"
+      >
+        {data && size.w > 0 && size.h > 0
+          ? pageList.map((item) => {
+              const rect = pageRects[item.keyword];
+              if (!rect) return null;
+              const tw = Math.max(1, rect.w);
+              const th = Math.max(1, rect.h);
+              const dir = movementDir(item);
+              const style = {
+                left: rect.x,
+                top: rect.y,
+                width: tw,
+                height: th,
+                "--hsx": ((tw + 12) / tw).toFixed(4),
+                "--hsy": ((th + 12) / th).toFixed(4),
+                "--heat": heatValue(item),
+              } as CSSProperties;
+              return (
+                <div
+                  key={`static:${pageMode}:${item.keyword}`}
+                  className={`tile m-${dir} ${tw >= th ? "flip-x" : "flip-y"}`}
+                  style={style}
+                  aria-hidden="true"
+                >
+                  <TileFace
+                    item={item}
+                    width={tw}
+                    height={th}
+                    variant={isSearch ? "search" : "news"}
+                  />
+                </div>
+              );
+            })
+          : null}
+      </div>
+    );
+  };
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
@@ -1151,15 +1349,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       <main className="relative min-h-0 flex-1" inert={detailOpen || undefined}>
         <div
-          ref={mapRef}
-          className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
-            mode === "search" ? "search-map" : ""
-          }`}
-          style={
-            {
-              "--turn-duration": `${foldDurationMs}ms`,
-            } as CSSProperties
-          }
+          ref={stageRef}
+          className="mode-stage relative h-full w-full overflow-hidden"
           onPointerDown={handleMapPointerDown}
           onPointerMove={handleMapPointerMove}
           onPointerUp={handleMapPointerEnd}
@@ -1168,104 +1359,26 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onContextMenu={(event) => event.preventDefault()}
           onDragStart={(event) => event.preventDefault()}
         >
-          {loading ? (
-            <TileLoadingGrid
-              slotCount={modeLimit(data, mode) ?? DEFAULT_SETTINGS.newsLimit}
-            />
-          ) : null}
-
-          {data && size.w > 0 && size.h > 0 && list.length === 0 ? (
-            <div className="p-5 text-xs text-[#94a3b8]">
-              조건에 맞는 토픽이 없습니다.
-            </div>
-          ) : null}
-
-          {data && size.w > 0 && size.h > 0
-            ? list.map((item) => {
-                const rect = rects[item.keyword];
-                if (!rect) return null;
-                const tw = Math.max(1, rect.w);
-                const th = Math.max(1, rect.h);
-                const isSearch = mode === "search";
-                const selected = isSearch
-                  ? selectedSearchKeyword === item.keyword
-                  : selectedKeyword === item.keyword;
-                const dir = movementDir(item);
-                const locked = lockedKeys.has(item.keyword);
-                const shimmer = shimmerTiles.get(item.keyword);
-                const style = {
-                  left: rect.x,
-                  top: rect.y,
-                  width: tw,
-                  height: th,
-                  "--hsx": ((tw + 12) / tw).toFixed(4),
-                  "--hsy": ((th + 12) / th).toFixed(4),
-                  "--heat": heatValue(item),
-                  ...(locked ? { transition: "none" } : null),
-                } as CSSProperties;
-                const classes = [
-                  "tile",
-                  `m-${dir}`,
-                  tw >= th ? "flip-x" : "flip-y",
-                  selected ? "sel" : "",
-                  fxNew.has(item.keyword) ? "tile-new" : "",
-                  fxReveal.has(item.keyword) ? "page-reveal" : "",
-                  fxGlow.has(item.keyword) ? "tile-text-glow" : "",
-                  shimmer ? "tile-shimmer" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ");
-
-                return (
-                  <div
-                    key={`${mode}:${item.keyword}`}
-                    data-k={item.keyword}
-                    data-r={isSearch ? item.rank : undefined}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={selected}
-                    className={classes}
-                    style={style}
-                    onClick={(event) => {
-                      if (suppressClickRef.current) return;
-                      if (Date.now() - lastTouchActivateRef.current < 600) return;
-                      activateTile(item, event.currentTarget);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        activateTile(item, event.currentTarget);
-                      }
-                    }}
-                  >
-                    <TileFace
-                      item={item}
-                      width={tw}
-                      height={th}
-                      shimmer={shimmer}
-                      variant={isSearch ? "search" : "news"}
-                    />
-                  </div>
-                );
-              })
-            : null}
-
-          <GlassTileReflection mapRef={mapRef} active={!folding} />
-
-          {covers
-            .filter((cover) => cover.mode === mode)
-            .map((cover) => (
-              <PageTurn
-                key={cover.id}
-                oldItem={cover.oldItem}
-                newItem={cover.newItem}
-                rect={cover.rect}
-                settling={cover.settling}
-                waiting={cover.waiting}
-                variant={cover.mode === "search" ? "search" : "news"}
-              />
-            ))}
+          <div ref={trackRef} className="mode-track">
+            <section
+              className="mode-page"
+              aria-hidden={mode === "news" ? undefined : "true"}
+              inert={mode !== "news" || undefined}
+            >
+              {mode === "news"
+                ? renderInteractiveMap("news")
+                : renderStaticMap("news")}
+            </section>
+            <section
+              className="mode-page"
+              aria-hidden={mode === "search" ? undefined : "true"}
+              inert={mode !== "search" || undefined}
+            >
+              {mode === "search"
+                ? renderInteractiveMap("search")
+                : renderStaticMap("search")}
+            </section>
+          </div>
         </div>
       </main>
 
