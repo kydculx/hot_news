@@ -14,15 +14,9 @@ import {
   tileBackground,
 } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
-import {
-  buildShareImageFilename,
-  captureArticleImage,
-  shareArticleImageBlob,
-} from "@/lib/share-image";
 import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
-import ShareImageDialog from "./ShareImageDialog";
 import { SourceIconRow } from "./SourceIcon";
 
 export interface FocusOrigin {
@@ -106,23 +100,11 @@ function ArticleSlide({
   onClose,
 }: ArticleSlideProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
   const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
-  const [sharePreview, setSharePreview] = useState<{
-    blob: Blob;
-    filename: string;
-    title: string;
-  } | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
-  const captureGenRef = useRef(0);
-  const captureBusyRef = useRef(false);
-  const preparedShareRef = useRef<{ gen: number; blob: Blob } | null>(null);
-  const pendingShareRef = useRef<{ gen: number; promise: Promise<Blob> } | null>(
-    null
-  );
 
   useEffect(() => {
     setFailedImage(null);
@@ -130,7 +112,6 @@ function ArticleSlide({
 
   useEffect(() => {
     setShareNotice("");
-    setSharePreview(null);
     if (shareNoticeTimerRef.current !== null) {
       window.clearTimeout(shareNoticeTimerRef.current);
       shareNoticeTimerRef.current = null;
@@ -156,12 +137,37 @@ function ArticleSlide({
     }, 2400);
   };
 
+  const ensureArticleUrl = async (): Promise<string> => {
+    if (archiveUrl) return archiveUrl;
+    try {
+      const res = await fetch("/api/articles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: isSearch ? "search" : "news",
+          item,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { url?: string };
+        if (data.url) {
+          const full = `${window.location.origin}${data.url}`;
+          setArchiveUrl(full);
+          return full;
+        }
+      }
+    } catch {
+      // fall back to the current URL
+    }
+    return window.location.href;
+  };
+
   const handleCopyLink = async () => {
-    const url = archiveUrl || window.location.href;
+    const url = await ensureArticleUrl();
     try {
       await navigator.clipboard.writeText(url);
       showShareNotice(
-        archiveUrl ? "영구 링크를 복사했어요" : "링크를 복사했어요"
+        url.includes("/article/") ? "영구 링크를 복사했어요" : "링크를 복사했어요"
       );
     } catch {
       showShareNotice("링크를 복사하지 못했어요");
@@ -194,61 +200,25 @@ function ArticleSlide({
   }, [active, item, isSearch]);
 
   const handleShare = async () => {
-    const slide = slideRef.current;
-    if (!slide || sharing) return;
-    const shareTitle = isSearch ? item.keyword : title;
-    const gen = captureGenRef.current;
-    const prepared = preparedShareRef.current;
-
-    // 미리 만들어 둔 이미지가 있으면 클릭 즉시 공유 창을 열어 사용자 제스처를 유지한다.
-    if (prepared && prepared.gen === gen) {
-      setSharing(true);
+    const url = await ensureArticleUrl();
+    const shareTitle = isSearch
+      ? item.keyword
+      : item.aiTitle?.trim() || item.title || item.keyword;
+    if (typeof navigator.share === "function") {
       try {
-        const outcome = await shareArticleImageBlob(prepared.blob, shareTitle);
-        if (outcome === "preview") {
-          setSharePreview({
-            blob: prepared.blob,
-            filename: buildShareImageFilename(shareTitle),
-            title: shareTitle,
-          });
-        }
+        await navigator.share({ title: shareTitle, url });
+        return;
       } catch (error) {
-        console.warn("article image share failed:", error);
-        showShareNotice("이미지를 공유하지 못했어요");
-      } finally {
-        setSharing(false);
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
-      return;
     }
-
-    setSharing(true);
     try {
-      let blob: Blob;
-      const pending = pendingShareRef.current;
-      if (pending && pending.gen === gen) {
-        blob = await pending.promise;
-      } else {
-        const promise = captureArticleImage(slide);
-        pendingShareRef.current = { gen, promise };
-        blob = await promise;
-      }
-      if (gen === captureGenRef.current) {
-        preparedShareRef.current = { gen, blob };
-        pendingShareRef.current = null;
-      }
-      const outcome = await shareArticleImageBlob(blob, shareTitle);
-      if (outcome === "preview") {
-        setSharePreview({
-          blob,
-          filename: buildShareImageFilename(shareTitle),
-          title: shareTitle,
-        });
-      }
-    } catch (error) {
-      console.warn("article image share failed:", error);
-      showShareNotice("이미지를 만들지 못했어요");
-    } finally {
-      setSharing(false);
+      await navigator.clipboard.writeText(url);
+      showShareNotice(
+        url.includes("/article/") ? "영구 링크를 복사했어요" : "링크를 복사했어요"
+      );
+    } catch {
+      showShareNotice("링크를 공유하지 못했어요");
     }
   };
 
@@ -262,47 +232,6 @@ function ArticleSlide({
     return sanitized.trim() ? sanitized : null;
   }, [body]);
   const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
-
-  /* 상세가 열린 뒤 공유용 전체 이미지를 미리 만들어 둔다. */
-  useEffect(() => {
-    if (!active) return;
-    const gen = ++captureGenRef.current;
-    preparedShareRef.current = null;
-    pendingShareRef.current = null;
-    let timer = 0;
-    const run = () => {
-      if (gen !== captureGenRef.current) return;
-      if (preparedShareRef.current?.gen === gen) return;
-      if (pendingShareRef.current?.gen === gen) return;
-      if (captureBusyRef.current) {
-        timer = window.setTimeout(run, 900);
-        return;
-      }
-      const slide = slideRef.current;
-      if (!slide) return;
-      captureBusyRef.current = true;
-      const promise = captureArticleImage(slide);
-      pendingShareRef.current = { gen, promise };
-      promise
-        .then((blob) => {
-          captureBusyRef.current = false;
-          if (gen !== captureGenRef.current) return;
-          preparedShareRef.current = { gen, blob };
-          pendingShareRef.current = null;
-        })
-        .catch(() => {
-          captureBusyRef.current = false;
-          if (gen === captureGenRef.current) pendingShareRef.current = null;
-        });
-    };
-    timer = window.setTimeout(run, 650);
-    return () => {
-      window.clearTimeout(timer);
-      captureGenRef.current += 1;
-      preparedShareRef.current = null;
-      pendingShareRef.current = null;
-    };
-  }, [active, item.keyword, item.image, htmlBody, title, isSearch]);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -450,36 +379,27 @@ function ArticleSlide({
           type="button"
           onClick={handleShare}
           tabIndex={active ? undefined : -1}
-          disabled={sharing}
-          aria-label="이미지로 공유"
-          aria-busy={sharing || undefined}
-          title={sharing ? "이미지를 만드는 중" : "이미지로 공유"}
+          aria-label="링크 공유"
+          title="링크 공유"
           data-capture-hide="true"
-          className="absolute right-14 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default disabled:opacity-75"
+          className="absolute right-14 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
         >
-          {sharing ? (
-            <span
-              aria-hidden="true"
-              className="h-[17px] w-[17px] animate-spin rounded-full border-2 border-white/25 border-t-white"
-            />
-          ) : (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="h-[17px] w-[17px]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-          )}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="h-[17px] w-[17px]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+          </svg>
         </button>
         <button
           ref={active ? closeRef : undefined}
@@ -679,15 +599,6 @@ function ArticleSlide({
           </button>
         </div>
       </div>
-
-      {sharePreview ? (
-        <ShareImageDialog
-          blob={sharePreview.blob}
-          filename={sharePreview.filename}
-          title={sharePreview.title}
-          onClose={() => setSharePreview(null)}
-        />
-      ) : null}
     </div>
   );
 }
