@@ -40,7 +40,7 @@ export default function BreakingTicker({ items, inert }: BreakingTickerProps) {
         <div className="breaking-label">속보</div>
         <div className="breaking-viewport">
           <div className="breaking-empty">
-            최근 30분 이내 속보가 없습니다
+            현재 속보가 없습니다
           </div>
         </div>
       </footer>
