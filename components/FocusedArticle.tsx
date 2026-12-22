@@ -863,7 +863,7 @@ export default function FocusedArticle({
         fill: "both",
       }
     );
-    closeBtn?.focus({ preventScroll: true });
+    card?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -1133,7 +1133,8 @@ export default function FocusedArticle({
           role="dialog"
           aria-modal="true"
           aria-label={currentTitle}
-          className="focus-card pointer-events-auto relative flex flex-col overflow-hidden rounded-2xl border border-[#2a3648] bg-[#0d131d] shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
+          tabIndex={-1}
+          className="focus-card pointer-events-auto relative flex flex-col overflow-hidden rounded-2xl border border-[#2a3648] bg-[#0d131d] shadow-[0_30px_90px_rgba(0,0,0,0.65)] outline-none"
           style={{ touchAction: "pan-y" }}
           onPointerDown={handleCardPointerDown}
           onPointerMove={handleCardPointerMove}
