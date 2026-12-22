@@ -100,16 +100,18 @@ function layoutGeneric(
   const targetAspect = desktop ? 1.35 : 1.05;
   const minCols = desktop ? 3 : 2;
   const maxCols = desktop ? 8 : 5;
+  const useHero = n >= 10;
+  const extra = useHero ? 3 : 0;
 
   let bestCols = desktop ? 5 : 3;
   let bestScore = Infinity;
   for (let cols = minCols; cols <= maxCols; cols++) {
-    const rows = Math.ceil(n / cols);
+    const rows = Math.ceil((n + extra) / cols);
     if (rows < 1) continue;
     const cellW = (iw - gap * (cols - 1)) / cols;
     const cellH = (ih - gap * (rows - 1)) / rows;
     const aspect = cellW / Math.max(1, cellH);
-    const leftover = cols * rows - n;
+    const leftover = cols * rows - (n + extra);
     const score =
       Math.abs(Math.log(aspect / targetAspect)) +
       (leftover / cols) * 0.75;
@@ -120,29 +122,86 @@ function layoutGeneric(
   }
 
   const cols = bestCols;
-  const rows = Math.ceil(n / cols);
+  const rows = Math.ceil((n + extra) / cols);
   const cellH = (ih - gap * (rows - 1)) / rows;
+  const cellW = (iw - gap * (cols - 1)) / cols;
 
-  let index = 0;
+  if (!useHero || cols < 2 || rows < 2) {
+    let index = 0;
+    for (let r = 0; r < rows; r++) {
+      const remaining = n - index;
+      const rowCount = Math.min(cols, remaining);
+      if (rowCount <= 0) break;
+      const rowW = (iw - gap * (rowCount - 1)) / rowCount;
+      const y = pad + r * (cellH + gap);
+      for (let c = 0; c < rowCount; c++) {
+        const entry = entries[index + c];
+        if (entry) {
+          rects[entry.key] = {
+            x: pad + c * (rowW + gap),
+            y,
+            w: rowW,
+            h: cellH,
+          };
+        }
+      }
+      index += rowCount;
+    }
+    return rects;
+  }
+
+  const hero = entries[0];
+  if (hero) {
+    rects[hero.key] = {
+      x: pad,
+      y: pad,
+      w: cellW * 2 + gap,
+      h: cellH * 2 + gap,
+    };
+  }
+
+  const free: [number, number][] = [];
   for (let r = 0; r < rows; r++) {
-    const remaining = n - index;
-    const rowCount = Math.min(cols, remaining);
-    if (rowCount <= 0) break;
-    const cellW = (iw - gap * (rowCount - 1)) / rowCount;
-    const y = pad + r * (cellH + gap);
-    for (let c = 0; c < rowCount; c++) {
-      const entry = entries[index + c];
-      if (entry) {
-        rects[entry.key] = {
-          x: pad + c * (cellW + gap),
-          y,
-          w: cellW,
+    for (let c = 0; c < cols; c++) {
+      if (r < 2 && c < 2) continue;
+      free.push([c, r]);
+    }
+  }
+
+  const placed: { key: string; row: number }[] = [];
+  let index = 1;
+  let lastRow = -1;
+  for (const [c, r] of free) {
+    if (index >= n) break;
+    const entry = entries[index];
+    if (!entry) break;
+    rects[entry.key] = {
+      x: pad + c * (cellW + gap),
+      y: pad + r * (cellH + gap),
+      w: cellW,
+      h: cellH,
+    };
+    placed.push({ key: entry.key, row: r });
+    lastRow = r;
+    index += 1;
+  }
+
+  if (lastRow >= 2) {
+    const rowTiles = placed.filter((tile) => tile.row === lastRow);
+    const count = rowTiles.length;
+    if (count > 0) {
+      const rowW = (iw - gap * (count - 1)) / count;
+      rowTiles.forEach((tile, i) => {
+        rects[tile.key] = {
+          x: pad + i * (rowW + gap),
+          y: pad + lastRow * (cellH + gap),
+          w: rowW,
           h: cellH,
         };
-      }
+      });
     }
-    index += rowCount;
   }
+
   return rects;
 }
 

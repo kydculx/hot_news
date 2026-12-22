@@ -18,6 +18,7 @@ import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import GlassTileReflection from "./GlassTileReflection";
+import InfoDialog from "./InfoDialog";
 import PageTurn from "./PageTurn";
 import TileFace, { type TileShimmer } from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
@@ -96,9 +97,24 @@ function formatUpdateTime(value: string): string {
   ) {
     return "--:--";
   }
-  const period = hours >= 12 ? "PM" : "AM";
+  const period = hours >= 12 ? "오후" : "오전";
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-  return `${period}${String(hour12).padStart(2, "0")}:${match[2]}`;
+  return `${period} ${hour12}:${match[2]}`;
+}
+
+function formatRelativeUpdate(value: string, now: number): string {
+  const raw = String(value || "");
+  if (!raw) return "";
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return "";
+  const diffSec = Math.max(0, Math.floor((now - parsed) / 1000));
+  if (diffSec < 60) return "방금";
+  const minutes = Math.floor(diffSec / 60);
+  if (minutes < 60) return `${minutes}분 전`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}시간 전`;
+  const days = Math.floor(hours / 24);
+  return `${days}일 전`;
 }
 
 function modeLimit(data: AppData | null, mode: Mode): number | undefined {
@@ -144,6 +160,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const pushedRef = useRef(false);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -510,7 +530,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     dataRef.current = next;
     setData(next);
 
-    if (!baseCovers.length) {
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!baseCovers.length || reduceMotion) {
       setCovers([]);
       setLockedKeys(new Set());
       setFxNew(new Set());
@@ -533,37 +558,44 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       Number(next.foldDurationMs) ||
         DEFAULT_SETTINGS.foldDurationSec * 1000
     );
-    // 한 번에 모두 접지 않고, 대기 중인 타일 위에 이전 화면을 덮어둔 채
-    // 한 타일씩 순서대로 접힘 애니메이션을 실행한다.
-    for (const cover of baseCovers) {
+    // 한 번에 모두 접지 않고, 소그룹으로 묶어 순차 갱신한다.
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < baseCovers.length; i += BATCH_SIZE) {
       if (foldRunRef.current !== runId) return;
+      const batch = baseCovers.slice(i, i + BATCH_SIZE);
+      const batchIds = new Set(batch.map((cover) => cover.id));
       setCovers((prevCovers) =>
         prevCovers.map((item) =>
-          item.id === cover.id
+          batchIds.has(item.id)
             ? { ...item, waiting: false, settling: false }
             : item
         )
       );
       await sleep(foldDurationMs);
-      const activeFree = mapRef.current?.querySelector<HTMLElement>(
+      const activeFree = mapRef.current?.querySelectorAll<HTMLElement>(
         ".page-turn:not(.waiting):not(.settling) .sheet-free"
       );
-      if (activeFree && typeof activeFree.getAnimations === "function") {
-        const anims = activeFree.getAnimations();
+      if (activeFree && activeFree.length) {
         await Promise.all(
-          anims.map((animation) => animation.finished.catch(() => undefined))
+          Array.from(activeFree).flatMap((el) =>
+            typeof el.getAnimations === "function"
+              ? el.getAnimations().map((animation) =>
+                  animation.finished.catch(() => undefined)
+                )
+              : []
+          )
         );
       }
       if (foldRunRef.current !== runId) return;
       setCovers((prevCovers) =>
         prevCovers.map((item) =>
-          item.id === cover.id ? { ...item, settling: true } : item
+          batchIds.has(item.id) ? { ...item, settling: true } : item
         )
       );
       await sleep(170);
       if (foldRunRef.current !== runId) return;
       setCovers((prevCovers) =>
-        prevCovers.filter((item) => item.id !== cover.id)
+        prevCovers.filter((item) => !batchIds.has(item.id))
       );
       await sleep(70);
     }
@@ -587,12 +619,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as AppData;
+      setFetchError(false);
       const signature = JSON.stringify(next);
       if (signature === dataSigRef.current) return;
       dataSigRef.current = signature;
       await applyData(next);
     } catch (err) {
       console.warn("load failed:", err);
+      setFetchError(true);
     } finally {
       inFlightRef.current = false;
     }
@@ -601,6 +635,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   useEffect(() => {
     if (!initialData) void fetchLive();
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       void fetchLive();
     }, 5000);
     const onVisible = () => {
@@ -614,6 +649,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       window.removeEventListener("focus", onVisible);
     };
   }, [fetchLive, initialData]);
+
+  /* 상대 갱신 시각 표시용 tick */
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   /* 선택 항목이 데이터에서 사라지면 해제 */
   useEffect(() => {
@@ -632,6 +673,58 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }
   }, [data, mode, selectedKeyword, selectedSearchKeyword]);
 
+  const buildUrl = useCallback((nextMode: Mode, keyword: string | null) => {
+    const url = new URL(window.location.href);
+    if (nextMode === "search") url.searchParams.set("mode", "search");
+    else url.searchParams.delete("mode");
+    if (keyword) url.searchParams.set("article", keyword);
+    else url.searchParams.delete("article");
+    return url.pathname + url.search + url.hash;
+  }, []);
+
+  const applyUrlToState = useCallback(() => {
+    const params = new URLSearchParams(window.location.search);
+    const nextMode: Mode = params.get("mode") === "search" ? "search" : "news";
+    const article = params.get("article");
+    modeRef.current = nextMode;
+    setMode(nextMode);
+    if (nextMode === "search") {
+      setSelectedSearchKeyword(article);
+      setSelectedKeyword(null);
+    } else {
+      setSelectedKeyword(article);
+      setSelectedSearchKeyword(null);
+    }
+    setFocusOrigin(null);
+  }, []);
+
+  useEffect(() => {
+    applyUrlToState();
+    const onPop = () => {
+      pushedRef.current = false;
+      applyUrlToState();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [applyUrlToState]);
+
+  /* 딥링크로 진입한 article은 데이터가 준비된 뒤 선택 상태를 복원한다 */
+  useEffect(() => {
+    if (!data) return;
+    const params = new URLSearchParams(window.location.search);
+    const article = params.get("article");
+    if (!article) return;
+    const urlMode: Mode = params.get("mode") === "search" ? "search" : "news";
+    if (urlMode !== modeRef.current) return;
+    const list = getModeItems(data, urlMode);
+    if (!list.some((item) => item.keyword === article)) return;
+    if (urlMode === "search") {
+      setSelectedSearchKeyword((prev) => prev ?? article);
+    } else {
+      setSelectedKeyword((prev) => prev ?? article);
+    }
+  }, [data]);
+
   const switchMode = (next: Mode) => {
     if (next === modeRef.current) return;
     modeRef.current = next;
@@ -643,6 +736,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxReveal(new Set());
     setFxGlow(new Set());
     setFolding(false);
+    setSelectedKeyword(null);
+    setSelectedSearchKeyword(null);
+    setFocusOrigin(null);
+    pushedRef.current = false;
+    window.history.replaceState(null, "", buildUrl(next, null));
   };
 
   const allList = data ? getModeItems(data, mode) : EMPTY_ITEMS;
@@ -663,6 +761,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       : data.updatedAt
     : "";
   const when = formatUpdateTime(String(updatedAt || ""));
+  const relativeWhen = formatRelativeUpdate(String(updatedAt || ""), nowTick);
 
   const selectedItem =
     mode === "news"
@@ -711,16 +810,24 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     } else {
       setSelectedKeyword(nextArticle.keyword);
     }
+    window.history.replaceState(null, "", buildUrl(mode, nextArticle.keyword));
     return true;
   };
 
   const closeFocused = () => {
+    const currentMode = modeRef.current;
     if (mode === "search") {
       setSelectedSearchKeyword(null);
     } else {
       setSelectedKeyword(null);
     }
     setFocusOrigin(null);
+    if (pushedRef.current) {
+      pushedRef.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", buildUrl(currentMode, null));
+    }
   };
 
   const activateTile = (item: Item, element: HTMLElement) => {
@@ -733,6 +840,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       return;
     }
     const box = element.getBoundingClientRect();
+    element.focus({ preventScroll: true });
     setFocusOrigin({
       left: box.left,
       top: box.top,
@@ -744,6 +852,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     } else {
       setSelectedKeyword(item.keyword);
     }
+    window.history.pushState(null, "", buildUrl(mode, item.keyword));
+    pushedRef.current = true;
   };
 
   const setTouchHover = (el: HTMLElement | null) => {
@@ -829,7 +939,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
-      <header className="shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5">
+      <header
+        className="app-header shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5"
+        inert={detailOpen || undefined}
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
             <img
@@ -844,23 +957,36 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               {SITE_NAME}
             </h1>
             <span
-              aria-label={`업데이트 ${when}`}
+              aria-label={`업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`}
+              title={when}
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:px-1.5 max-[860px]:py-[2.5px] max-[860px]:text-[10px] max-[400px]:text-[9px]"
             >
               <span className="font-semibold text-[#94a3b8]">업데이트</span>
-              <span className="font-extrabold text-[#cbd5e1]">{when}</span>
+              <span className="font-extrabold text-[#cbd5e1]">
+                {relativeWhen || when}
+              </span>
             </span>
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={mode === "search"}
-            aria-label="핫뉴스와 실검 전환"
-            title={mode === "search" ? "실검 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실검)"}
-            onClick={() => switchMode(mode === "search" ? "news" : "search")}
-            className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
-          >
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="서비스 안내"
+              title="서비스 안내"
+              onClick={() => setShowInfo(true)}
+              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border border-[#263244] bg-[#0f1520] text-[15px] font-bold text-[#8b99ab] transition-colors duration-200 hover:border-[#3b4a63] hover:text-[#e2e8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[28px] max-[860px]:text-[13px]"
+            >
+              i
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mode === "search"}
+              aria-label="핫뉴스와 실검 전환"
+              title={mode === "search" ? "실검 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실검)"}
+              onClick={() => switchMode(mode === "search" ? "news" : "search")}
+              className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
+            >
             <span
               aria-hidden="true"
               className={`absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -884,10 +1010,27 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               </span>
             </span>
           </button>
+          </div>
         </div>
       </header>
 
-      <main className="relative min-h-0 flex-1">
+      {fetchError ? (
+        <div
+          role="status"
+          className="shrink-0 border-b border-[#3a1a22] bg-[#2a1116] px-4 py-1.5 text-[11.5px] font-semibold text-[#fda4af]"
+        >
+          갱신에 실패해 마지막 데이터를 표시 중입니다.
+          <button
+            type="button"
+            onClick={() => void fetchLive()}
+            className="ml-2 cursor-pointer rounded border border-[#fda4af]/40 px-2 py-0.5 text-[11px] font-bold text-[#fecdd3] hover:bg-[#3a1a22]"
+          >
+            다시 시도
+          </button>
+        </div>
+      ) : null}
+
+      <main className="relative min-h-0 flex-1" inert={detailOpen || undefined}>
         <div
           ref={mapRef}
           className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
@@ -982,6 +1125,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                       width={tw}
                       height={th}
                       shimmer={shimmer}
+                      variant={isSearch ? "search" : "news"}
                     />
                   </div>
                 );
@@ -1000,12 +1144,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 rect={cover.rect}
                 settling={cover.settling}
                 waiting={cover.waiting}
+                variant={cover.mode === "search" ? "search" : "news"}
               />
             ))}
         </div>
       </main>
 
-      <BreakingTicker items={data?.breaking} />
+      <BreakingTicker items={data?.breaking} inert={detailOpen} />
 
       {selectedItem ? (
         <FocusedArticle
@@ -1019,6 +1164,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onNavigate={navigateDetail}
         />
       ) : null}
+
+      {showInfo ? <InfoDialog onClose={() => setShowInfo(false)} /> : null}
     </div>
   );
 }

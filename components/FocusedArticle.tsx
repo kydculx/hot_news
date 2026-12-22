@@ -7,7 +7,12 @@ import type {
 } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { articleLinkItems, tileBackground } from "@/lib/display";
+import {
+  relatedLinkHref,
+  searchLinks,
+  sourceLabel,
+  tileBackground,
+} from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import {
   buildShareImageFilename,
@@ -147,6 +152,15 @@ function ArticleSlide({
       shareNoticeTimerRef.current = null;
       setShareNotice("");
     }, 2400);
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showShareNotice("링크를 복사했어요");
+    } catch {
+      showShareNotice("링크를 복사하지 못했어요");
+    }
   };
 
   const handleShare = async () => {
@@ -352,7 +366,12 @@ function ArticleSlide({
   const related = (item.related ?? [])
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
-  const links = articleLinkItems(item);
+  const primaryHref = (item.originalUrl || item.url || "").trim();
+  const actionLinks = isSearch
+    ? searchLinks(item.keyword)
+    : primaryHref
+      ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
+      : searchLinks(item.keyword).slice(0, 1);
   const pillLabel = isSearch
     ? "실시간 검색"
     : item.categoryLabel || "핫뉴스";
@@ -365,6 +384,7 @@ function ArticleSlide({
       ref={slideRef}
       className="detail-slide"
       aria-hidden={active ? undefined : "true"}
+      inert={active ? undefined : true}
     >
       {/* 상단 이미지/키워드 영역 */}
       <div
@@ -560,36 +580,71 @@ function ArticleSlide({
               관련 기사
             </div>
             <div className="flex flex-col gap-1.5">
-              {related.map((relatedItem, index) => (
-                <div
-                  key={`${relatedItem.url ?? relatedItem.title ?? "rel"}-${index}`}
-                  className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
-                >
-                  <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
-                  <span className="min-w-0 flex-1 [word-break:keep-all]">
-                    {relatedItem.title || relatedItem.url}
-                  </span>
-                </div>
-              ))}
+              {related.map((relatedItem, index) => {
+                const href = relatedLinkHref(relatedItem);
+                const label = relatedItem.title || relatedItem.url || "관련 기사";
+                const source = relatedItem.source
+                  ? sourceLabel(relatedItem.source)
+                  : "";
+                return href ? (
+                  <a
+                    key={`${href}-${index}`}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8] no-underline transition-colors hover:text-[#e2e8f0] hover:underline"
+                  >
+                    <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
+                    <span className="min-w-0 flex-1 [word-break:keep-all]">
+                      {label}
+                      {source ? (
+                        <span className="ml-1 text-[11px] text-[#64748b]">
+                          · {source}
+                        </span>
+                      ) : null}
+                      <span aria-hidden="true" className="ml-1 text-[#64748b]">
+                        ↗
+                      </span>
+                    </span>
+                  </a>
+                ) : (
+                  <div
+                    key={`${label}-${index}`}
+                    className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
+                  >
+                    <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
+                    <span className="min-w-0 flex-1 [word-break:keep-all]">
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : null}
+      </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#1a2433] pt-4 text-[12px]">
-          {links.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`font-bold no-underline transition-colors hover:underline ${
-                link.primary ? "text-[#fbbf24]" : "text-[#7dd3fc]"
-              }`}
-            >
-              {link.label}
-            </a>
-          ))}
-        </div>
+      <div className="detail-actions" data-capture-hide="true">
+        {actionLinks.map((link) => (
+          <a
+            key={link.href}
+            href={link.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={link.primary ? "action-primary" : "action-secondary"}
+          >
+            {link.label}
+          </a>
+        ))}
+        <button
+          type="button"
+          className="action-copy"
+          onClick={handleCopyLink}
+          aria-label="현재 기사 링크 복사"
+          title="링크 복사"
+        >
+          링크 복사
+        </button>
       </div>
 
       {sharePreview ? (
@@ -614,6 +669,7 @@ export default function FocusedArticle({
   onNavigate,
 }: FocusedArticleProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const shareRef = useRef<HTMLButtonElement | null>(null);
@@ -625,6 +681,7 @@ export default function FocusedArticle({
   const closingRef = useRef(false);
   const pagingRef = useRef(false);
   const navigationTimerRef = useRef<number | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const originRef = useRef(origin);
   originRef.current = origin;
   const gestureRef = useRef<{
@@ -803,6 +860,10 @@ export default function FocusedArticle({
   };
 
   useLayoutEffect(() => {
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const card = cardRef.current;
     const backdrop = backdropRef.current;
     const content = contentRef.current;
@@ -914,10 +975,72 @@ export default function FocusedArticle({
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      restoreFocusRef.current?.focus?.({ preventScroll: true });
+    };
     // origin은 열릴 때 한 번만 캡처된 값이라 마운트 시 1회만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* 포커스 트랩: dialog 밖으로 Tab이 벗어나지 않게 한다 */
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const selector =
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    const focusables = () =>
+      Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) =>
+          !el.hasAttribute("disabled") &&
+          el.getAttribute("aria-hidden") !== "true" &&
+          el.offsetParent !== null
+      );
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const overlayOpen = Array.from(
+        document.querySelectorAll('[role="dialog"]')
+      ).some((dialog) => !root.contains(dialog));
+      if (overlayOpen) return;
+      const items = focusables();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !root.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !root.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  /* 좌우 화살표로 이전/다음 기사 이동 */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const root = rootRef.current;
+      const overlayOpen = Array.from(
+        document.querySelectorAll('[role="dialog"]')
+      ).some((dialog) => !root?.contains(dialog));
+      if (overlayOpen) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        pageTrackTo("prev");
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        pageTrackTo("next");
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [prevItem, nextItem, isPaging]);
 
   const handleCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
@@ -1104,7 +1227,10 @@ export default function FocusedArticle({
         onClick={requestClose}
         aria-hidden="true"
       />
-      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-2">
+      <div
+        ref={rootRef}
+        className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-2"
+      >
         <div
           ref={cardRef}
           role="dialog"

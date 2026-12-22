@@ -23,6 +23,7 @@ interface TileFaceProps {
   height: number;
   hidden?: boolean;
   shimmer?: TileShimmer | null;
+  variant?: "news" | "search";
 }
 
 export default function TileFace({
@@ -31,6 +32,7 @@ export default function TileFace({
   height,
   hidden,
   shimmer,
+  variant = "news",
 }: TileFaceProps) {
   const sheenRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
@@ -134,7 +136,7 @@ export default function TileFace({
 
   return (
     <div
-      className={`tile-face m-${dir}`}
+      className={`tile-face m-${dir}${variant === "search" ? " tile-face-search" : ""}`}
       style={style}
       aria-hidden={hidden || undefined}
     >

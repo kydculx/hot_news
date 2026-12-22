@@ -12,6 +12,7 @@ interface PageTurnProps {
   rect: Rect;
   settling?: boolean;
   waiting?: boolean;
+  variant?: "news" | "search";
 }
 
 export default function PageTurn({
@@ -20,6 +21,7 @@ export default function PageTurn({
   rect,
   settling,
   waiting,
+  variant = "news",
 }: PageTurnProps) {
   const hfold = rect.w >= rect.h;
   const backBg = newItem ? tileBackground(newItem) : tileBackground(oldItem);
@@ -60,6 +62,7 @@ export default function PageTurn({
                   width={rect.w}
                   height={rect.h}
                   hidden
+                  variant={variant}
                 />
               </div>
             </div>
@@ -73,6 +76,7 @@ export default function PageTurn({
                   width={rect.w}
                   height={rect.h}
                   hidden
+                  variant={variant}
                 />
               </div>
             </div>
@@ -85,6 +89,7 @@ export default function PageTurn({
                       width={rect.w}
                       height={rect.h}
                       hidden
+                      variant={variant}
                     />
                   </div>
                 </div>

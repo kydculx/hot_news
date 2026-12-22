@@ -50,6 +50,13 @@ export function articleLinkItems(item: Item): LinkItem[] {
   ];
 }
 
+export function relatedLinkHref(related: {
+  url?: string;
+  originalUrl?: string;
+}): string {
+  return String(related.originalUrl || related.url || "").trim();
+}
+
 export function movementDir(item: Item): MoveDir {
   if (item.state === "NEW") return "new";
   const delta = Number(item.delta) || 0;
