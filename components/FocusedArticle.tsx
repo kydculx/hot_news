@@ -283,15 +283,6 @@ function ArticleSlide({
   const related = (item.related ?? [])
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
-  const actionLinks = item.articleId
-    ? [
-        {
-          href: `/news/${item.articleId}`,
-          label: "기사 페이지 보기",
-          primary: true,
-        },
-      ]
-    : [];
   const pillLabel = isSearch
     ? "실시간 검색"
     : item.categoryLabel || "핫뉴스";
@@ -520,19 +511,6 @@ function ArticleSlide({
 
       <div className="detail-footer" data-capture-hide="true">
         <SourceIconRow item={item} className="detail-source-bar" />
-        {actionLinks.length ? (
-          <div className="detail-actions">
-            {actionLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className={link.primary ? "action-primary" : "action-secondary"}
-              >
-                {link.label}
-              </a>
-            ))}
-          </div>
-        ) : null}
       </div>
     </div>
   );
