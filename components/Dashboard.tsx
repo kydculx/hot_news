@@ -191,6 +191,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const activeTouchIdRef = useRef<number | null>(null);
   const swipeAxisRef = useRef<"horizontal" | "vertical" | null>(null);
   const swipeAnimatingRef = useRef(false);
+  const swipeWidthRef = useRef(0);
   const lastTouchActivateRef = useRef(0);
   const activateTileRef = useRef<(item: Item, element: HTMLElement) => void>(() => {});
   const listRef = useRef<Item[]>([]);
@@ -770,6 +771,34 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return () => window.clearTimeout(timer);
   }, [modeIndex]);
 
+  const transitionToMode = (next: Mode) => {
+    if (next === modeRef.current || swipeAnimatingRef.current) return;
+    const track = trackRef.current;
+    const stage = stageRef.current;
+    if (!track || !stage) {
+      switchMode(next);
+      return;
+    }
+    const width = stage.clientWidth || window.innerWidth;
+    const nextIndex = next === "search" ? 1 : 0;
+    swipeAnimatingRef.current = true;
+    track.style.transition =
+      "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+    track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
+    window.setTimeout(() => {
+      if (trackRef.current) {
+        trackRef.current.style.transition = "none";
+        trackRef.current.style.transform = `translate3d(${-nextIndex * 100}%, 0, 0)`;
+      }
+      switchMode(next);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          swipeAnimatingRef.current = false;
+        });
+      });
+    }, 280);
+  };
+
   const newsAllList = data ? getModeItems(data, "news") : EMPTY_ITEMS;
   const searchAllList = data ? getModeItems(data, "search") : EMPTY_ITEMS;
   const newsSlotCount = modeLimit(data, "news") ?? newsAllList.length;
@@ -959,6 +988,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       activeTouchIdRef.current = touch.identifier;
       touchStartRef.current = { x: touch.clientX, y: touch.clientY };
       lastTouchPosRef.current = { x: touch.clientX, y: touch.clientY };
+      swipeWidthRef.current = stage.clientWidth || window.innerWidth;
       swipeAxisRef.current = null;
       suppressClickRef.current = false;
       touchTileKeyRef.current =
@@ -985,7 +1015,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
       if (swipeAxisRef.current !== "horizontal") return;
       if (event.cancelable && event.touches.length === 1) event.preventDefault();
-      const width = stage.clientWidth || window.innerWidth;
+      const width = swipeWidthRef.current || stage.clientWidth || window.innerWidth;
       const currentIndex = modeRef.current === "search" ? 1 : 0;
       const baseX = -currentIndex * width;
       const atEdge =
@@ -1011,7 +1041,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const dy = start ? endY - start.y : 0;
       const moved = Math.hypot(dx, dy) > 8;
       const wasHorizontal = swipeAxisRef.current === "horizontal";
-      const width = stage.clientWidth || window.innerWidth;
+      const width = swipeWidthRef.current || stage.clientWidth || window.innerWidth;
       const currentIndex = modeRef.current === "search" ? 1 : 0;
       const canSwitch =
         (dx < 0 && currentIndex === 0) || (dx > 0 && currentIndex === 1);
@@ -1029,17 +1059,22 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       if (shouldSwitch) {
         const nextIndex = currentIndex === 0 ? 1 : 0;
+        const nextMode: Mode = nextIndex === 1 ? "search" : "news";
         swipeAnimatingRef.current = true;
         track.style.transition =
-          "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)";
+          "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
         track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
-        switchMode(nextIndex === 1 ? "search" : "news");
         window.setTimeout(() => {
           if (trackRef.current) {
             trackRef.current.style.transition = "none";
             trackRef.current.style.transform = `translate3d(${-nextIndex * 100}%, 0, 0)`;
           }
-          swipeAnimatingRef.current = false;
+          switchMode(nextMode);
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              swipeAnimatingRef.current = false;
+            });
+          });
         }, 280);
       } else if (wasHorizontal || cancelled) {
         track.style.transition =
@@ -1301,7 +1336,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               aria-checked={mode === "search"}
               aria-label="핫뉴스와 실검 전환"
               title={mode === "search" ? "실검 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실검)"}
-              onClick={() => switchMode(mode === "search" ? "news" : "search")}
+              onClick={() => transitionToMode(mode === "search" ? "news" : "search")}
               className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
             >
             <span

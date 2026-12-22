@@ -1742,6 +1742,8 @@ body.folding .tile:hover .tile-photo img {
   display: flex;
   width: 100%;
   height: 100%;
+  transform: translateZ(0);
+  backface-visibility: hidden;
   will-change: transform;
 }
 
@@ -1752,6 +1754,11 @@ body.folding .tile:hover .tile-photo img {
   height: 100%;
   overflow: hidden;
   background: #0b0f16;
+  contain: layout paint;
+}
+
+.mode-page[aria-hidden="true"] .tile {
+  transition: none;
 }
 
 .mode-page[aria-hidden="true"] {
