@@ -202,3 +202,171 @@ export function tileTextMetrics(
   );
   return { fontSize, lines };
 }
+
+export interface KeywordSegment {
+  text: string;
+  highlight: boolean;
+}
+
+const KEYWORD_TOKEN_RE =
+  /[\uAC00-\uD7A3A-Za-z0-9]+(?:[·&][\uAC00-\uD7A3A-Za-z0-9]+)*/g;
+const HIGHLIGHT_TOKEN_END_RE =
+  /(?:하면서|하면서도|하더니|더니|했더니|하니|해서|하여|하고|한다|했다|된다|됐다|이다|였다|하는|되는|있는|없는|않는|많은|적은|위한|통해|대해|라고|다고|라는|다는|면서|지만|는데|도록|으며|하며|이면|같은|같다|싶다|해명한|폭등한|터졌다|터진|어졌다|졌다|내려온다|올라간다|나타났다|들어온다|벌어지나|되었나요|했네|졌네|온다|간다|사라진|먹고|가고|쓰고|산다|만든|나선|열렸다|잡았다|터졌네|꿈꾸던|하던|되던|던|챙기고|챙겨라|벌어|만들|나서|열려|잡아|나왔다|왔다|갔다|있어|없어|맛있어|재밌어)$/;
+const HIGHLIGHT_SUFFIX_RE =
+  /(?:에서부터|으로부터|에게서|한테서|에서는|에서도|으로는|으로도|까지는|부터는|이라도|이라고는|이라고|에서|에게|한테|으로|까지|부터|보다|처럼|같이|에는|에도|이나|이란|와는|과는|라도|씨|께|와|과|의|은|는|이|가|을|를|에|서|도|만|로|나|란|랑|하다|한다|했다|된다|됐다|이다|였다|해요|했던|됐던|였던|이었던|였습니다|습니다|합니다|됩니다|하면)$/;
+const HIGHLIGHT_STOP_WORDS = new Set([
+  ...SEARCH_STOP_WORDS,
+  "그",
+  "안",
+  "못",
+  "더",
+  "또",
+  "잘",
+  "좀",
+  "연",
+  "월",
+  "년",
+  "명",
+  "곳",
+  "때",
+  "및",
+  "등",
+  "위",
+  "중",
+  "후",
+  "전",
+  "내",
+  "외",
+  "새",
+  "옛",
+  "온",
+  "간",
+  "본",
+  "한",
+  "두",
+  "세",
+  "네",
+  "수",
+  "것",
+  "줄",
+  "때문",
+  "이후",
+  "이전",
+  "현재",
+  "최근",
+  "오늘",
+  "내일",
+  "어제",
+  "실제",
+  "정도",
+]);
+const HIGHLIGHT_NUMERIC_RE =
+  /^\d[\d,.]*(?:년|개월|일|시간|분|초|명|개|억|만|천|원|도|%|인|대|위|조|회|차|호|월)*$/;
+
+function splitParticle(token: string): { stem: string; suffix: string } {
+  const match = token.match(HIGHLIGHT_SUFFIX_RE);
+  if (match && match.index !== undefined && match.index >= 2) {
+    return { stem: token.slice(0, match.index), suffix: token.slice(match.index) };
+  }
+  return { stem: token, suffix: "" };
+}
+
+function highlightTokenScore(token: string, index: number): {
+  score: number;
+  stem: string;
+} {
+  if (!token) return { score: 0, stem: "" };
+  const lower = token.toLowerCase();
+  if (HIGHLIGHT_STOP_WORDS.has(token) || HIGHLIGHT_STOP_WORDS.has(lower)) {
+    return { score: 0, stem: "" };
+  }
+  if (/^\d/.test(token) || HIGHLIGHT_NUMERIC_RE.test(token)) {
+    return { score: 0, stem: "" };
+  }
+  if (HIGHLIGHT_TOKEN_END_RE.test(token)) return { score: 0, stem: "" };
+  const { stem } = splitParticle(token);
+  if (HIGHLIGHT_TOKEN_END_RE.test(stem)) return { score: 0, stem: "" };
+  if (stem.length < 2) return { score: 0, stem: "" };
+  if (HIGHLIGHT_STOP_WORDS.has(stem)) return { score: 0, stem: "" };
+  let score = stem.length;
+  if (token.includes("·")) score += 1.5;
+  if (/[A-Z]/.test(token)) score += 0.8;
+  if (stem.length >= 5) score += 0.5;
+  score -= index * 0.02;
+  return { score, stem };
+}
+
+/**
+ * 이슈 제목에서 강조할 핵심 단어 1~2개를 골라 세그먼트로 반환한다.
+ * 원문 문자열과 공백/구두점은 그대로 유지한다.
+ */
+export function highlightKeywordSegments(text: string): KeywordSegment[] {
+  const raw = String(text || "");
+  if (!raw) return [];
+  const matches: {
+    start: number;
+    end: number;
+    stemLength: number;
+    score: number;
+    order: number;
+  }[] = [];
+  KEYWORD_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let order = 0;
+  while ((match = KEYWORD_TOKEN_RE.exec(raw)) !== null) {
+    const token = match[0];
+    const { score, stem } = highlightTokenScore(token, order);
+    if (score > 0 && stem) {
+      matches.push({
+        start: match.index,
+        end: match.index + token.length,
+        stemLength: stem.length,
+        score,
+        order,
+      });
+    }
+    order += 1;
+  }
+  let intervals: { start: number; end: number }[] = [];
+  if (matches.length) {
+    const maxHighlights = raw.length <= 10 ? 1 : 2;
+    intervals = [...matches]
+      .sort((a, b) => b.score - a.score || a.order - b.order)
+      .slice(0, maxHighlights)
+      .map((item) => ({
+        start: item.start,
+        end: item.start + item.stemLength,
+      }));
+  } else {
+    const fallback = [...raw.matchAll(/[\uAC00-\uD7A3A-Za-z0-9]{2,}/g)]
+      .map((m) => ({
+        start: m.index ?? 0,
+        text: m[0],
+      }))
+      .sort((a, b) => b.text.length - a.text.length)[0];
+    if (fallback) {
+      const { stem } = splitParticle(fallback.text);
+      intervals = [
+        { start: fallback.start, end: fallback.start + Math.max(1, stem.length) },
+      ];
+    }
+  }
+  if (!intervals.length) return [{ text: raw, highlight: false }];
+  intervals.sort((a, b) => a.start - b.start);
+  const segments: KeywordSegment[] = [];
+  let cursor = 0;
+  for (const interval of intervals) {
+    if (interval.start > cursor) {
+      segments.push({ text: raw.slice(cursor, interval.start), highlight: false });
+    }
+    segments.push({
+      text: raw.slice(interval.start, interval.end),
+      highlight: true,
+    });
+    cursor = interval.end;
+  }
+  if (cursor < raw.length) {
+    segments.push({ text: raw.slice(cursor), highlight: false });
+  }
+  return segments;
+}

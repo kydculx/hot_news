@@ -249,7 +249,7 @@ body {
   padding: 0 15%;
   overflow: hidden;
   color: inherit;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.18;
   text-wrap: balance;
   text-shadow: none;
@@ -257,6 +257,16 @@ body {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+
+.tile .tk-em,
+.tile-face .tk-em {
+  font-size: 1.15em;
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.62);
 }
 
 .tile .t-rank,
