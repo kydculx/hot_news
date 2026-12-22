@@ -60,3 +60,21 @@ grant select, insert, update, delete on table public.app_settings to service_rol
 
 -- 이전 전체 스냅샷 방식 테이블 정리
 drop table if exists public.news_snapshots;
+
+-- 기사 아카이브: 영구 링크(/article/[id])용 스냅샷
+create table if not exists public.articles (
+  id text primary key,
+  mode text not null check (mode in ('news', 'search')),
+  keyword text not null,
+  data jsonb not null,
+  first_seen_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists articles_mode_keyword_idx
+  on public.articles (mode, keyword);
+
+alter table public.articles enable row level security;
+
+revoke all on table public.articles from anon, authenticated;
+grant select, insert, update, delete on table public.articles to service_role;

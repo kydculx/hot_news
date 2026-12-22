@@ -107,6 +107,7 @@ function ArticleSlide({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
+  const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
   const [sharePreview, setSharePreview] = useState<{
     blob: Blob;
     filename: string;
@@ -155,13 +156,41 @@ function ArticleSlide({
   };
 
   const handleCopyLink = async () => {
+    const url = archiveUrl || window.location.href;
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      showShareNotice("링크를 복사했어요");
+      await navigator.clipboard.writeText(url);
+      showShareNotice(
+        archiveUrl ? "영구 링크를 복사했어요" : "링크를 복사했어요"
+      );
     } catch {
       showShareNotice("링크를 복사하지 못했어요");
     }
   };
+
+  /* 상세가 열리면 기사 스냅샷을 아카이브에 저장하고 영구 링크를 준비한다 */
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setArchiveUrl(null);
+    fetch("/api/articles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: isSearch ? "search" : "news",
+        item,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { url?: string } | null) => {
+        if (!cancelled && data?.url) {
+          setArchiveUrl(`${window.location.origin}${data.url}`);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, item, isSearch]);
 
   const handleShare = async () => {
     const slide = slideRef.current;
@@ -640,8 +669,8 @@ function ArticleSlide({
           type="button"
           className="action-copy"
           onClick={handleCopyLink}
-          aria-label="현재 기사 링크 복사"
-          title="링크 복사"
+          aria-label="기사 영구 링크 복사"
+          title={archiveUrl ? "영구 링크 복사" : "링크 복사"}
         >
           링크 복사
         </button>

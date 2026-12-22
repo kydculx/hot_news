@@ -73,6 +73,10 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - **고정 슬롯 인벤토리**: 한 번 자리를 잡은 키워드는 목록에 남아 있는 한 기존 `position`과 저장된 기사 데이터(제목·본문·사진·링크)를 그대로 유지
   - 키워드가 목록에서 빠지면 그 빈 슬롯은 새 키워드가 대신 채움 (기존 타일 재정렬 없음)
   - 같은 키워드의 새 수집 데이터는 기존 기사에 덮어쓰지 않음 (키워드가 같으면 같은 기사로 취급)
+- `articles` — 기사 아카이브. 영구 링크 `/article/[id]`용 스냅샷 저장
+  - `id` (sha1 기반 16자), `mode`, `keyword`, `data`(기사 스냅샷 jsonb), `first_seen_at`, `updated_at`
+  - 상세 카드가 열리면 `/api/articles`가 스냅샷을 upsert하고, 링크 복사는 이 영구 URL을 복사
+  - 인벤토리에서 기사가 사라져도 아카이브 페이지는 유지됨
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
 - `app_settings` — `id = 1` 단일 행. `news_limit`, `search_limit` (10~30, 기본 15), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100ms 이상, 기본 1440 → 화면/운영툴에서는 **초 단위 0.1초 이상, 상한 없음**으로 표시·입력)
   - 운영툴에서 이 값을 바꾸면 다음 수집/갱신부터 적용됨
