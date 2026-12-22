@@ -50,7 +50,7 @@ export default function ArticleArchiveView({
 
   return (
     <div className="fixed inset-0 overflow-y-auto bg-[#0b0f16] text-[#f3f4f6]">
-      <header className="sticky top-0 z-20 border-b border-[#1a2433] bg-[#0b0f16]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-20 border-b border-[#1a2433] bg-[#0b0f16]/95 backdrop-blur-sm" data-capture-hide="true">
         <div className="mx-auto flex max-w-[760px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <a
             href="/"
@@ -229,7 +229,7 @@ export default function ArticleArchiveView({
               </section>
             ) : null}
 
-            <div className="mt-6 border-t border-[#1a2433] pt-5">
+            <div className="mt-6 border-t border-[#1a2433] pt-5" data-capture-hide="true">
               <SourceIconRow item={item} className={actionLinks.length ? "mb-3" : ""} />
               {actionLinks.length ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -252,7 +252,7 @@ export default function ArticleArchiveView({
               ) : null}
             </div>
 
-            <p className="mt-6 text-[11.5px] leading-[1.6] text-[#64748b] [word-break:keep-all]">
+            <p className="mt-6 text-[11.5px] leading-[1.6] text-[#64748b] [word-break:keep-all]" data-capture-hide="true">
               이 페이지는 기사가 처음 저장된 시점의 스냅샷입니다. 원문 기사의
               최신 내용과 다를 수 있습니다.
             </p>

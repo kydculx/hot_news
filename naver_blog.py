@@ -978,10 +978,35 @@ def _download_thumbnail_image(
     return output_path
 
 
+def _ensure_archive_url(site_url: str, mode: str, item: dict) -> str:
+    """기사 스냅샷을 아카이브에 저장하고 영구 페이지 URL을 돌려준다."""
+    import urllib.request
+    import json as _json
+
+    payload = _json.dumps(
+        {"mode": mode, "item": item},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        site_url + "/api/articles",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = _json.loads(response.read().decode("utf-8"))
+    path = str(data.get("url") or "")
+    if not path and data.get("id"):
+        path = f"/article/{data['id']}"
+    if not path:
+        raise RuntimeError("아카이브 페이지 주소를 받지 못했습니다.")
+    return path if path.startswith(("http://", "https://")) else site_url + path
+
+
 def _capture_issue_screenshot(
     item: dict, config: dict, emit: Emit | None = None
 ) -> Path:
-    """Vercel 상세페이지의 공유용 전체 이미지(스크린샷)를 PNG로 저장한다."""
+    """Vercel 아카이브 페이지를 전체 스크린샷 PNG로 저장한다."""
     sync_playwright = _require_playwright()
     site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
     keyword = str(item.get("keyword") or "").strip()
@@ -996,6 +1021,18 @@ def _capture_issue_screenshot(
     output_path = DRAFTS_DIR / filename
     _emit(emit, "info", f"상세페이지 스크린샷 생성 중: {keyword}")
 
+    inventory_item = _lookup_inventory_data(item)
+    archive_item = dict(inventory_item or {})
+    archive_item.update(
+        {
+            k: v
+            for k, v in item.items()
+            if v not in (None, "") and k not in ("mode",)
+        }
+    )
+    archive_item["keyword"] = keyword
+    archive_url = _ensure_archive_url(site_url, mode, archive_item)
+
     with sync_playwright() as p:
         browser = _launch_browser(p, headless=True, persistent=False)
         try:
@@ -1009,83 +1046,45 @@ def _capture_issue_screenshot(
                 locale="ko-KR",
                 timezone_id="Asia/Seoul",
             )
-            # 헤드리스 Chrome은 navigator.share가 있어 네이티브 공유창으로 빠지므로
-            # PC 공유 미리보기 다이얼로그를 쓰도록 Web Share API를 비활성화한다.
-            context.add_init_script(
-                "(() => { try { Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }); } catch (e) {} "
-                "try { Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined, configurable: true }); } catch (e) {} })();"
-            )
             page = context.new_page()
-            page.goto(site_url + "/", wait_until="domcontentloaded", timeout=30_000)
-            page.wait_for_selector(".tile", timeout=30_000)
-            page.wait_for_timeout(700)
-
-            switch = page.locator('button[role="switch"]').first
-            if switch.count():
-                current_search = switch.get_attribute("aria-checked") == "true"
-                want_search = mode == "search"
-                if current_search != want_search:
-                    switch.click(timeout=5000)
-                    page.wait_for_function(
-                        "(want) => document.querySelector('button[role=\"switch\"]')?.getAttribute('aria-checked') === String(want)",
-                        arg=want_search,
-                        timeout=5000,
-                    )
-                    page.wait_for_timeout(600)
-
-            clicked = False
-            for _ in range(10):
-                clicked = bool(
-                    page.evaluate(
-                        """(kw) => {
-                            const tile = Array.from(document.querySelectorAll('.tile')).find(
-                                (el) => el.dataset.k === kw
-                            );
-                            if (!tile) return false;
-                            tile.click();
-                            return true;
-                        }""",
-                        keyword,
-                    )
+            page.goto(archive_url, wait_until="domcontentloaded", timeout=30_000)
+            page.wait_for_selector("main", timeout=30_000)
+            page.wait_for_timeout(1200)
+            page.add_style_tag(
+                content=(
+                    "header, [data-capture-hide] { display: none !important; }"
+                    "html, body { position: static !important; inset: auto !important;"
+                    " height: auto !important; overflow: visible !important;"
+                    " touch-action: auto !important; background: #0b0f16 !important; }"
+                    ".fixed.inset-0.overflow-y-auto { position: static !important;"
+                    " inset: auto !important; height: auto !important;"
+                    " overflow: visible !important; }"
+                    "main { max-width: 100% !important; padding-top: 16px !important; }"
                 )
-                if clicked:
-                    break
-                page.wait_for_timeout(1000)
-            if not clicked:
-                raise RuntimeError(f"사이트에서 '{keyword}' 타일을 찾지 못했습니다.")
-
-            page.wait_for_selector(".focus-card", timeout=10_000)
-            page.wait_for_timeout(1000)
-            page.locator(
-                '.detail-slide:not([aria-hidden="true"]) button[aria-label="이미지로 공유"]'
-            ).click(timeout=8000)
-            page.wait_for_selector("#share-image-dialog-title", timeout=30_000)
+            )
             page.wait_for_function(
-                """() => {
-                    const img = document.querySelector('[aria-labelledby="share-image-dialog-title"] img');
-                    return Boolean(img && img.complete && img.naturalWidth > 0);
-                }""",
+                """() => Array.from(document.images).every(
+                    (img) => img.complete
+                )""",
                 timeout=30_000,
             )
-            b64 = page.evaluate(
-                """async () => {
-                    const img = document.querySelector('[aria-labelledby="share-image-dialog-title"] img');
-                    const res = await fetch(img.src);
-                    const buf = await res.arrayBuffer();
-                    const bytes = new Uint8Array(buf);
-                    let binary = '';
-                    for (let i = 0; i < bytes.length; i += 0x8000) {
-                        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-                    }
-                    return btoa(binary);
-                }"""
+            height = int(
+                page.evaluate(
+                    """() => Math.max(
+                        document.body.scrollHeight,
+                        document.documentElement.scrollHeight,
+                        document.querySelector('main')?.getBoundingClientRect().height || 0
+                    )"""
+                )
+                or 844
             )
-            import base64
-
-            image_bytes = base64.b64decode(b64)
-            if not image_bytes:
+            page.set_viewport_size(
+                {"width": 390, "height": max(844, min(height + 24, 12000))}
+            )
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(output_path), full_page=True)
+            if not output_path.exists() or output_path.stat().st_size <= 0:
                 raise RuntimeError("스크린샷 이미지가 비어 있습니다.")
-            output_path.write_bytes(image_bytes)
             _emit(emit, "info", f"스크린샷 저장 완료: {output_path.name}")
             return output_path
         finally:
@@ -1093,7 +1092,6 @@ def _capture_issue_screenshot(
                 browser.close()
             except Exception:
                 pass
-
 
 # ---------------------------------------------------------------- login
 def login_naver_blog(
