@@ -332,7 +332,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           clearTimer = null;
         }
         const allKeys = Array.from(
-          document.querySelectorAll<HTMLElement>(".tile")
+          document.querySelectorAll<HTMLElement>(
+            '.mode-page:not([aria-hidden="true"]) .tile'
+          )
         )
           .map((tile) => tile.dataset.k || "")
           .filter(Boolean);
@@ -1126,23 +1128,25 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   );
   const loading = !data;
 
-  const renderInteractiveMap = (pageMode: Mode) => {
+  const renderModeMap = (pageMode: Mode) => {
     const isSearch = pageMode === "search";
+    const isActive = pageMode === mode;
     const pageList = isSearch ? searchList : newsList;
     const pageRects = isSearch ? searchRects : newsRects;
     return (
       <div
-        ref={mapRef}
+        ref={isActive ? mapRef : undefined}
         className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
           isSearch ? "search-map" : ""
         }`}
         style={
-          {
-            "--turn-duration": `${foldDurationMs}ms`,
-          } as CSSProperties
+          isActive
+            ? ({ "--turn-duration": `${foldDurationMs}ms` } as CSSProperties)
+            : undefined
         }
+        aria-hidden={isActive ? undefined : "true"}
       >
-        {loading ? (
+        {isActive && loading ? (
           <TileLoadingGrid
             slotCount={
               modeLimit(data, pageMode) ??
@@ -1151,24 +1155,28 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           />
         ) : null}
 
-        {data && size.w > 0 && size.h > 0 && pageList.length === 0 ? (
+        {isActive && data && size.w > 0 && size.h > 0 && pageList.length === 0 ? (
           <div className="p-5 text-xs text-[#94a3b8]">
             조건에 맞는 토픽이 없습니다.
           </div>
         ) : null}
 
-        {data && size.w > 0 && size.h > 0
+        {data
           ? pageList.map((item) => {
               const rect = pageRects[item.keyword];
               if (!rect) return null;
               const tw = Math.max(1, rect.w);
               const th = Math.max(1, rect.h);
-              const selected = isSearch
-                ? selectedSearchKeyword === item.keyword
-                : selectedKeyword === item.keyword;
+              const selected =
+                isActive &&
+                (isSearch
+                  ? selectedSearchKeyword === item.keyword
+                  : selectedKeyword === item.keyword);
               const dir = movementDir(item);
-              const locked = lockedKeys.has(item.keyword);
-              const shimmer = shimmerTiles.get(item.keyword);
+              const locked = isActive && lockedKeys.has(item.keyword);
+              const shimmer = isActive
+                ? shimmerTiles.get(item.keyword)
+                : undefined;
               const style = {
                 left: rect.x,
                 top: rect.y,
@@ -1184,9 +1192,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 `m-${dir}`,
                 tw >= th ? "flip-x" : "flip-y",
                 selected ? "sel" : "",
-                fxNew.has(item.keyword) ? "tile-new" : "",
-                fxReveal.has(item.keyword) ? "page-reveal" : "",
-                fxGlow.has(item.keyword) ? "tile-text-glow" : "",
+                isActive && fxNew.has(item.keyword) ? "tile-new" : "",
+                isActive && fxReveal.has(item.keyword) ? "page-reveal" : "",
+                isActive && fxGlow.has(item.keyword) ? "tile-text-glow" : "",
                 shimmer ? "tile-shimmer" : "",
               ]
                 .filter(Boolean)
@@ -1197,23 +1205,34 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   key={`${pageMode}:${item.keyword}`}
                   data-k={item.keyword}
                   data-r={isSearch ? item.rank : undefined}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={selected}
+                  role={isActive ? "button" : undefined}
+                  tabIndex={isActive ? 0 : -1}
+                  aria-hidden={isActive ? undefined : "true"}
+                  aria-pressed={isActive ? selected : undefined}
                   className={classes}
                   style={style}
-                  onClick={(event) => {
-                    if (suppressClickRef.current) return;
-                    if (Date.now() - lastTouchActivateRef.current < 600) return;
-                    activateTile(item, event.currentTarget);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      activateTile(item, event.currentTarget);
-                    }
-                  }}
+                  onClick={
+                    isActive
+                      ? (event) => {
+                          if (suppressClickRef.current) return;
+                          if (Date.now() - lastTouchActivateRef.current < 600) {
+                            return;
+                          }
+                          activateTile(item, event.currentTarget);
+                        }
+                      : undefined
+                  }
+                  onKeyDown={
+                    isActive
+                      ? (event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            activateTile(item, event.currentTarget);
+                          }
+                        }
+                      : undefined
+                  }
                 >
                   <TileFace
                     item={item}
@@ -1227,77 +1246,32 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             })
           : null}
 
-        <GlassTileReflection
-          key={pageMode}
-          mapRef={mapRef}
-          active={!folding}
-        />
+        {isActive ? (
+          <GlassTileReflection
+            key={pageMode}
+            mapRef={mapRef}
+            active={!folding}
+          />
+        ) : null}
 
-        {covers
-          .filter((cover) => cover.mode === pageMode)
-          .map((cover) => (
-            <PageTurn
-              key={cover.id}
-              oldItem={cover.oldItem}
-              newItem={cover.newItem}
-              rect={cover.rect}
-              settling={cover.settling}
-              waiting={cover.waiting}
-              variant={cover.mode === "search" ? "search" : "news"}
-            />
-          ))}
-      </div>
-    );
-  };
-
-  const renderStaticMap = (pageMode: Mode) => {
-    const isSearch = pageMode === "search";
-    const pageList = isSearch ? searchList : newsList;
-    const pageRects = isSearch ? searchRects : newsRects;
-    return (
-      <div
-        className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
-          isSearch ? "search-map" : ""
-        }`}
-        aria-hidden="true"
-      >
-        {data && size.w > 0 && size.h > 0
-          ? pageList.map((item) => {
-              const rect = pageRects[item.keyword];
-              if (!rect) return null;
-              const tw = Math.max(1, rect.w);
-              const th = Math.max(1, rect.h);
-              const dir = movementDir(item);
-              const style = {
-                left: rect.x,
-                top: rect.y,
-                width: tw,
-                height: th,
-                "--hsx": ((tw + 12) / tw).toFixed(4),
-                "--hsy": ((th + 12) / th).toFixed(4),
-                "--heat": heatValue(item),
-              } as CSSProperties;
-              return (
-                <div
-                  key={`static:${pageMode}:${item.keyword}`}
-                  className={`tile m-${dir} ${tw >= th ? "flip-x" : "flip-y"}`}
-                  style={style}
-                  aria-hidden="true"
-                >
-                  <TileFace
-                    item={item}
-                    width={tw}
-                    height={th}
-                    variant={isSearch ? "search" : "news"}
-                  />
-                </div>
-              );
-            })
+        {isActive
+          ? covers
+              .filter((cover) => cover.mode === pageMode)
+              .map((cover) => (
+                <PageTurn
+                  key={cover.id}
+                  oldItem={cover.oldItem}
+                  newItem={cover.newItem}
+                  rect={cover.rect}
+                  settling={cover.settling}
+                  waiting={cover.waiting}
+                  variant={cover.mode === "search" ? "search" : "news"}
+                />
+              ))
           : null}
       </div>
     );
   };
-
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
       <header
@@ -1400,18 +1374,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               aria-hidden={mode === "news" ? undefined : "true"}
               inert={mode !== "news" || undefined}
             >
-              {mode === "news"
-                ? renderInteractiveMap("news")
-                : renderStaticMap("news")}
+              {renderModeMap("news")}
             </section>
             <section
               className="mode-page"
               aria-hidden={mode === "search" ? undefined : "true"}
               inert={mode !== "search" || undefined}
             >
-              {mode === "search"
-                ? renderInteractiveMap("search")
-                : renderStaticMap("search")}
+              {renderModeMap("search")}
             </section>
           </div>
         </div>

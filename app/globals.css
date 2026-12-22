@@ -1757,8 +1757,13 @@ body.folding .tile:hover .tile-photo img {
   contain: layout paint;
 }
 
-.mode-page[aria-hidden="true"] .tile {
+.mode-page[aria-hidden="true"] .tile,
+.mode-page[aria-hidden="true"] .tile-face {
   transition: none;
+}
+
+.mode-page .tile-photo img {
+  backface-visibility: hidden;
 }
 
 .mode-page[aria-hidden="true"] {
