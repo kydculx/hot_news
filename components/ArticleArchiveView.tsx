@@ -13,6 +13,8 @@ import { getSafeArticleVideos } from "@/lib/video";
 import { SITE_NAME } from "@/lib/site";
 import type { Item, Mode } from "@/lib/types";
 
+import { SourceIconRow } from "./SourceIcon";
+
 interface ArticleArchiveViewProps {
   item: Item;
   mode: Mode;
@@ -234,22 +236,25 @@ export default function ArticleArchiveView({
               </section>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#1a2433] pt-5">
-              {actionLinks.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`inline-flex h-10 items-center justify-center rounded-lg px-4 text-[13px] font-extrabold no-underline transition-colors ${
-                    link.primary
-                      ? "bg-[#7dd3fc] text-[#08111b] hover:bg-[#bae6fd]"
-                      : "border border-[#31435b] bg-[#131c29] text-[#e2e8f0] hover:border-[#475569] hover:bg-[#1a2637]"
-                  }`}
-                >
-                  {link.label}
-                </a>
-              ))}
+            <div className="mt-6 border-t border-[#1a2433] pt-5">
+              <SourceIconRow item={item} className="mb-3" />
+              <div className="flex flex-wrap items-center gap-2">
+                {actionLinks.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex h-10 items-center justify-center rounded-lg px-4 text-[13px] font-extrabold no-underline transition-colors ${
+                      link.primary
+                        ? "bg-[#7dd3fc] text-[#08111b] hover:bg-[#bae6fd]"
+                        : "border border-[#31435b] bg-[#131c29] text-[#e2e8f0] hover:border-[#475569] hover:bg-[#1a2637]"
+                    }`}
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </div>
             </div>
 
             <p className="mt-6 text-[11.5px] leading-[1.6] text-[#64748b] [word-break:keep-all]">

@@ -23,6 +23,7 @@ import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
 import ShareImageDialog from "./ShareImageDialog";
+import { SourceIconRow } from "./SourceIcon";
 
 export interface FocusOrigin {
   left: number;
@@ -653,27 +654,30 @@ function ArticleSlide({
         ) : null}
       </div>
 
-      <div className="detail-actions" data-capture-hide="true">
-        {actionLinks.map((link) => (
-          <a
-            key={link.href}
-            href={link.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={link.primary ? "action-primary" : "action-secondary"}
+      <div className="detail-footer" data-capture-hide="true">
+        <SourceIconRow item={item} className="detail-source-bar" />
+        <div className="detail-actions">
+          {actionLinks.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={link.primary ? "action-primary" : "action-secondary"}
+            >
+              {link.label}
+            </a>
+          ))}
+          <button
+            type="button"
+            className="action-copy"
+            onClick={handleCopyLink}
+            aria-label="기사 영구 링크 복사"
+            title={archiveUrl ? "영구 링크 복사" : "링크 복사"}
           >
-            {link.label}
-          </a>
-        ))}
-        <button
-          type="button"
-          className="action-copy"
-          onClick={handleCopyLink}
-          aria-label="기사 영구 링크 복사"
-          title={archiveUrl ? "영구 링크 복사" : "링크 복사"}
-        >
-          링크 복사
-        </button>
+            링크 복사
+          </button>
+        </div>
       </div>
 
       {sharePreview ? (

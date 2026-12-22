@@ -1636,6 +1636,20 @@ body.folding .tile.touch-hover .tile-photo img {
   letter-spacing: -0.2px;
 }
 
+.detail-footer {
+  border-top: 1px solid #1a2433;
+  background: #0b111b;
+}
+
+.detail-source-bar {
+  padding: 8px 16px 0;
+}
+
+.detail-footer .detail-actions {
+  border-top: 0;
+  padding-top: 6px;
+}
+
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
