@@ -400,6 +400,7 @@ class OpsToolApp:
         self.blog_config = naver_blog.load_config()
         self.blog_posting = False
         self.blog_logging_in = False
+        self.blog_logging_out = False
         self.blog_next_attempt_at = 0.0
         self.blog_initial_sync_done = False
         self.blog_pending_count = naver_blog.pending_count()
@@ -1139,7 +1140,7 @@ class OpsToolApp:
         ttk.Label(
             info,
             text=(
-                "핫뉴스 1위 이슈와(옵션 시) 실시간 검색 1위 이슈가 바뀌면 네이버 블로그에 자동 게시합니다.\n"
+                "핫뉴스와(옵션 시) 실시간 검색에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
                 "지정한 게시 가능 시간과 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
                 "눌러 열린 Chrome 창에서 직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
@@ -1151,13 +1152,13 @@ class OpsToolApp:
         opts.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(
             opts,
-            text="핫뉴스 1위 자동 게시",
+            text="핫뉴스 자동 게시",
             variable=self.var_blog_auto,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=0, sticky="w", padx=(0, 16))
         ttk.Checkbutton(
             opts,
-            text="실시간 검색(실검) 1위도 게시",
+            text="실시간 검색(실검)도 게시",
             variable=self.var_blog_search,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=1, sticky="w", padx=(0, 16))
@@ -1262,6 +1263,10 @@ class OpsToolApp:
             command=self._on_blog_login,
         )
         self.btn_blog_login.pack(side="left", padx=(0, 6))
+        self.btn_blog_logout = ttk.Button(
+            id_row, text="세션 종료", command=self._on_blog_logout
+        )
+        self.btn_blog_logout.pack(side="left", padx=(0, 6))
         self.btn_blog_process = ttk.Button(
             id_row, text="대기열 지금 게시", command=self._on_blog_process_now
         )
@@ -1437,6 +1442,22 @@ class OpsToolApp:
             self._refresh_blog_labels()
             self._log("error", f"네이버 로그인 실패: {error}")
             self.var_footer.set("네이버 로그인 실패 · 로그 확인")
+        elif kind == "blog_logout_done":
+            self.blog_logging_out = False
+            self.blog_config = naver_blog.load_config()
+            self.blog_next_attempt_at = 0.0
+            self._refresh_blog_labels()
+            self._log(
+                "success",
+                "네이버 로그인 세션을 종료했습니다. 다시 자동 게시하려면 [네이버 로그인]을 눌러주세요.",
+            )
+            self.var_footer.set("네이버 로그인 세션 종료됨")
+        elif kind == "blog_logout_error":
+            _, error = message
+            self.blog_logging_out = False
+            self._refresh_blog_labels()
+            self._log("error", f"네이버 로그인 세션 종료 실패: {error}")
+            self.var_footer.set("네이버 로그인 세션 종료 실패 · 로그 확인")
         elif kind == "blog_post_done":
             _, results, manual = message
             self.blog_posting = False
@@ -1900,6 +1921,8 @@ class OpsToolApp:
             today_count = 0
         if self.blog_logging_in:
             status = "로그인 대기 중… (열린 Chrome 창에서 로그인)"
+        elif self.blog_logging_out:
+            status = "세션 종료 중…"
         elif not str(config.get("logged_in_at") or "").strip():
             status = "로그인 필요 · [네이버 로그인] 버튼을 눌러주세요"
         else:
@@ -2134,7 +2157,7 @@ class OpsToolApp:
         self._maybe_start_blog_post()
 
     def _on_blog_login(self) -> None:
-        if self.blog_logging_in or self.blog_posting:
+        if self.blog_logging_in or self.blog_logging_out or self.blog_posting:
             return
         config = self._read_blog_form()
         if config is None:
@@ -2155,8 +2178,31 @@ class OpsToolApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_blog_logout(self) -> None:
+        if self.blog_logging_in or self.blog_logging_out or self.blog_posting:
+            return
+        if not messagebox.askyesno(
+            "세션 종료",
+            "저장된 네이버 로그인 세션을 종료할까요?\n"
+            "종료 후 자동 게시하려면 [네이버 로그인]을 다시 눌러야 합니다.",
+            parent=self.root,
+        ):
+            return
+        self.blog_logging_out = True
+        self._refresh_blog_labels()
+        self.var_footer.set("네이버 로그인 세션 종료 중…")
+
+        def worker() -> None:
+            try:
+                result = naver_blog.logout_naver_blog()
+                self.queue.put(("blog_logout_done", result))
+            except Exception as exc:
+                self.queue.put(("blog_logout_error", str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _maybe_start_blog_post(self) -> None:
-        if self.blog_posting or self.blog_logging_in:
+        if self.blog_posting or self.blog_logging_in or self.blog_logging_out:
             return
         if self.crawling:
             return
@@ -2166,6 +2212,8 @@ class OpsToolApp:
             return
         config = naver_blog.load_config()
         self.blog_config = config
+        if not str(config.get("logged_in_at") or "").strip():
+            return
         if not bool(config.get("auto_post", True)):
             return
         daily_limit = naver_blog.get_daily_limit(config)
@@ -2184,7 +2232,7 @@ class OpsToolApp:
         self._start_blog_post_batch(manual=False)
 
     def _start_blog_post_batch(self, *, manual: bool) -> None:
-        if self.blog_posting or self.blog_logging_in:
+        if self.blog_posting or self.blog_logging_in or self.blog_logging_out:
             return
         try:
             state = naver_blog.load_state()
@@ -2260,7 +2308,7 @@ class OpsToolApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_blog_process_now(self) -> None:
-        if self.blog_logging_in or self.blog_posting:
+        if self.blog_logging_in or self.blog_logging_out or self.blog_posting:
             return
         config = self._read_blog_form()
         if config is None:
@@ -2269,7 +2317,7 @@ class OpsToolApp:
         self._start_blog_post_batch(manual=True)
 
     def _on_blog_clear_queue(self) -> None:
-        if self.blog_posting:
+        if self.blog_posting or self.blog_logging_out:
             return
         try:
             pending = naver_blog.pending_count()
@@ -2565,6 +2613,7 @@ class OpsToolApp:
         if (
             not self.blog_posting
             and not self.blog_logging_in
+            and not self.blog_logging_out
             and self.blog_pending_count > 0
             and not self.crawling
         ):

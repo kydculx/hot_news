@@ -599,25 +599,18 @@ def observe_inventory(
     include_search: bool = False,
     initial: bool = False,
 ) -> list[dict]:
-    """1위 이슈(핫뉴스 1위, 옵션 시 실검 1위)만 새 이슈 대기열에 추가한다.
+    """새로 등장한 이슈를 대기열에 추가한다.
 
-    - 최초 실행(initial=True)에는 현재 1위 이슈를 '이미 본 이슈'로만 기록한다.
-    - 1위가 바뀐 경우에만 새로 대기열에 넣는다.
-    - 실검 1위는 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
+    - 최초 실행(initial=True)에는 현재 인벤토리를 '이미 본 이슈'로만 기록한다.
+    - 실검은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
+      (나중에 실검 옵션을 켜도 과거 실검 18개가 한꺼번에 올라가지 않게 함)
     """
     state = load_state()
     known = {str(key) for key in state.get("known", []) if str(key).strip()}
     first_run = bool(initial or not state.get("initialized"))
-    if first_run:
-        # 이전에 모든 순위를 known에 쌓던 기록은 새 1위 기준에 맞게 초기화한다.
-        known = set()
 
-    entries: list[tuple[str, dict]] = []
-    for mode, items in (("news", news or []), ("search", search or [])):
-        for item in items:
-            if isinstance(item, dict) and item_keys(item):
-                entries.append((mode, item))
-                break
+    entries: list[tuple[str, dict]] = [("news", item) for item in news if isinstance(item, dict)]
+    entries += [("search", item) for item in search if isinstance(item, dict)]
     newly_queued: list[dict] = []
 
     for mode, item in entries:
@@ -640,7 +633,6 @@ def observe_inventory(
     state["known"] = list(known)
     save_state(state)
     return newly_queued
-
 
 def pending_count() -> int:
     state = load_state()
@@ -671,29 +663,9 @@ def _current_inventory_items() -> list[dict]:
         item = dict(data)
         item["keyword"] = str(item.get("keyword") or row.get("keyword") or "").strip()
         item["mode"] = str(row.get("mode") or "news")
-        try:
-            item["position"] = int(row.get("position") or 0)
-        except (TypeError, ValueError):
-            item["position"] = 0
         if item["keyword"]:
             items.append(item)
-    items.sort(key=lambda entry: (str(entry.get("mode") or "news"), int(entry.get("position") or 0)))
     return items
-
-
-def _top_inventory_items(current_items: list[dict]) -> list[dict]:
-    """모드별(position 순) 1위 이슈만 추린다."""
-    top: dict[str, dict] = {}
-    for current in current_items or []:
-        if not isinstance(current, dict):
-            continue
-        mode = str(current.get("mode") or "news")
-        if mode in top:
-            continue
-        if not item_keys(current):
-            continue
-        top[mode] = current
-    return list(top.values())
 
 
 def _queue_item_in_inventory(item: dict, current_items: list[dict]) -> bool:
@@ -715,7 +687,7 @@ def prune_stale_queue(
     news: list[dict] | None = None,
     search: list[dict] | None = None,
 ) -> list[dict]:
-    """현재 1위가 아니거나 인벤토리에 없는 대기열 항목을 제거한다."""
+    """현재 인벤토리에 더 이상 없는 지난 대기열 항목을 제거한다."""
     state = load_state()
     queue = state.get("queue") or []
     if not queue:
@@ -733,13 +705,10 @@ def prune_stale_queue(
                 current_items.append(copied)
     if not current_items:
         return []
-    top_items = _top_inventory_items(current_items)
-    if not top_items:
-        return []
     kept: list[dict] = []
     removed: list[dict] = []
     for item in queue:
-        if isinstance(item, dict) and _queue_item_in_inventory(item, top_items):
+        if isinstance(item, dict) and _queue_item_in_inventory(item, current_items):
             kept.append(item)
         else:
             removed.append(item if isinstance(item, dict) else {"keyword": str(item)})
@@ -747,7 +716,6 @@ def prune_stale_queue(
         state["queue"] = kept
         save_state(state)
     return removed
-
 
 def clear_queue() -> int:
     state = load_state()
@@ -857,6 +825,36 @@ def _has_login_cookies(context) -> bool:
         return False
     names = {str(cookie.get("name") or "") for cookie in cookies}
     return "NID_AUT" in names and "NID_SES" in names
+
+
+def _clear_login_session(context) -> None:
+    """만료된 로그인 세션을 지워 [네이버 로그인] 클릭 시 로그인 화면이 뜨게 한다."""
+    for name in ("NID_AUT", "NID_SES", "NID_JST", "nid_inf", "JSESSIONID"):
+        try:
+            context.clear_cookies(name=name)
+        except Exception:
+            pass
+    try:
+        SESSION_COOKIE_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _has_valid_login_session(context, page) -> bool:
+    """저장된 쿠키가 실제로 네이버 로그인 상태인지 서버 응답으로 확인한다."""
+    if not _has_login_cookies(context):
+        return False
+    try:
+        page.goto(
+            "https://blog.naver.com/MyBlog.naver",
+            wait_until="domcontentloaded",
+            timeout=20_000,
+        )
+        page.wait_for_timeout(1000)
+    except Exception:
+        return False
+    url = str(getattr(page, "url", "") or "")
+    return "nid.naver.com" not in url and "nidlogin" not in url and "blog.naver.com" in url
 
 
 def _extract_blog_id(url: str) -> str:
@@ -1111,7 +1109,9 @@ def login_naver_blog(
             context = _launch_browser(p, headless=False, persistent=True)
             try:
                 page = context.pages[0] if context.pages else context.new_page()
-                if not _has_login_cookies(context):
+                reused_session = _has_valid_login_session(context, page)
+                if not reused_session:
+                    _clear_login_session(context)
                     try:
                         page.goto(
                             "https://nid.naver.com/nidlogin.login",
@@ -1120,26 +1120,26 @@ def login_naver_blog(
                         )
                     except Exception:
                         pass
-                started = time.time()
-                while time.time() - started < timeout:
-                    if _has_login_cookies(context):
+                    started = time.time()
+                    while time.time() - started < timeout:
+                        if _has_login_cookies(context):
+                            try:
+                                page.wait_for_timeout(700)
+                            except Exception:
+                                pass
+                            break
+                        if not context.pages or all(pg.is_closed() for pg in context.pages):
+                            raise RuntimeError("로그인 창이 닫혔습니다.")
                         try:
-                            page.wait_for_timeout(700)
+                            page.wait_for_timeout(1000)
                         except Exception:
-                            pass
-                        break
-                    if not context.pages or all(pg.is_closed() for pg in context.pages):
-                        raise RuntimeError("로그인 창이 닫혔습니다.")
-                    try:
-                        page.wait_for_timeout(1000)
-                    except Exception:
-                        time.sleep(1)
-                if not _has_login_cookies(context):
-                    raise TimeoutError("네이버 로그인 시간이 초과되었습니다.")
+                            time.sleep(1)
+                    if not _has_login_cookies(context):
+                        raise TimeoutError("네이버 로그인 시간이 초과되었습니다.")
                 saved_cookies = _save_session_cookies(context)
                 config = load_config()
                 blog_id = str(config.get("blog_id") or "").strip()
-                if not blog_id:
+                if not blog_id and not reused_session:
                     # 글쓰기 창은 열지 않고 블로그 홈에서 블로그 ID만 확인한다.
                     try:
                         page.goto(
@@ -1156,15 +1156,22 @@ def login_naver_blog(
                                     break
                     except Exception:
                         blog_id = ""
+                if not blog_id and reused_session:
+                    blog_id = _extract_blog_id(page.url)
                 saved_cookies = max(saved_cookies, _save_session_cookies(context))
                 config = save_config(
                     blog_id=blog_id or config.get("blog_id") or "",
                     logged_in_at=_now_iso(),
                 )
+                message = (
+                    "이미 로그인된 네이버 세션을 확인했습니다. 기존 세션을 유지합니다."
+                    if reused_session
+                    else "네이버 로그인 세션을 저장했습니다."
+                )
                 _emit(
                     emit,
                     "success",
-                    "네이버 로그인 세션을 저장했습니다."
+                    message
                     + (f" (블로그 ID: {config.get('blog_id')})" if config.get("blog_id") else "")
                     + (f" · 쿠키 {saved_cookies}개" if saved_cookies else ""),
                 )
@@ -1178,6 +1185,33 @@ def login_naver_blog(
                     context.close()
                 except Exception:
                     pass
+    finally:
+        _BROWSER_LOCK.release()
+
+
+def logout_naver_blog(emit: Emit | None = None) -> dict:
+    """저장된 네이버 로그인 세션과 전용 Chrome 프로필의 쿠키를 모두 종료한다."""
+    if not _BROWSER_LOCK.acquire(blocking=False):
+        raise BlogBusyError("네이버 블로그 브라우저가 이미 사용 중입니다.")
+    sync_playwright = _require_playwright()
+    try:
+        _emit(emit, "info", "네이버 로그인 세션을 종료합니다.")
+        with sync_playwright() as p:
+            context = _launch_browser(p, headless=True, persistent=True)
+            try:
+                context.clear_cookies()
+            finally:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+        try:
+            SESSION_COOKIE_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        config = save_config(logged_in_at="")
+        _emit(emit, "success", "네이버 로그인 세션을 종료했습니다.")
+        return {"ok": True, "blog_id": config.get("blog_id") or ""}
     finally:
         _BROWSER_LOCK.release()
 
@@ -1963,7 +1997,7 @@ def process_next_queued_item(
     state = load_state()
     queue = state.get("queue") or []
     if queue:
-        current_items = _top_inventory_items(_current_inventory_items())
+        current_items = _current_inventory_items()
         if current_items:
             kept_queue: list[dict] = []
             removed_queue: list[dict] = []
@@ -1988,7 +2022,7 @@ def process_next_queued_item(
                 _emit(
                     emit,
                     "info",
-                    f"1위가 아니거나 사이트에 없는 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
+                    f"사이트에 없는 지난 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
                 )
     if not queue:
         _BROWSER_LOCK.release()
