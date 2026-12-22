@@ -20,3 +20,4 @@ next-server.pid
 naver_blog_config.json
 naver_blog_state.json
 blog_drafts/
+supabase/.temp/
