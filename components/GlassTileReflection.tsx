@@ -27,7 +27,6 @@ interface TileVisual {
   angle: number;
 }
 
-const INFLUENCE_RADIUS = 245;
 const MAX_LIGHT = 0.92;
 
 function clamp(value: number, min: number, max: number): number {
@@ -183,8 +182,13 @@ export default function GlassTileReflection({
       }
       requestUpdate();
       if (!tiles.length) return;
+      const activeTile =
+        hoveredTile && hoveredTile.isConnected ? hoveredTile : null;
       for (const tile of tiles) {
-        if (tile.width < 12 || tile.height < 12) continue;
+        if (tile.el !== activeTile || tile.width < 12 || tile.height < 12) {
+          writeTile(tile, 0, 50, 35, 120);
+          continue;
+        }
         const right = tile.left + tile.width;
         const bottom = tile.top + tile.height;
         const closestX = clamp(lightX, tile.left, right);
@@ -193,24 +197,13 @@ export default function GlassTileReflection({
         const dy = lightY - closestY;
         const distance = Math.hypot(dx, dy);
         const inside = distance <= 0.01;
-        const falloff = inside
-          ? 1
-          : Math.max(0, 1 - distance / INFLUENCE_RADIUS);
-        if (falloff <= 0) {
+        if (!inside) {
           writeTile(tile, 0, 50, 35, 120);
           continue;
         }
-        const proximity = inside ? 1 : Math.pow(falloff, 2.35);
-        const light = Math.min(
-          MAX_LIGHT,
-          proximity * lightStrength * (inside ? 1 : 0.55)
-        );
-        const lx = inside
-          ? ((lightX - tile.left) / tile.width) * 100
-          : ((closestX - tile.left) / tile.width) * 100;
-        const ly = inside
-          ? ((lightY - tile.top) / tile.height) * 100
-          : ((closestY - tile.top) / tile.height) * 100;
+        const light = Math.min(MAX_LIGHT, lightStrength);
+        const lx = ((lightX - tile.left) / tile.width) * 100;
+        const ly = ((lightY - tile.top) / tile.height) * 100;
         const cx = tile.left + tile.width / 2;
         const cy = tile.top + tile.height / 2;
         const angle =
