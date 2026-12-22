@@ -461,7 +461,8 @@ body.folding .tile.touch-hover .tile-photo img {
 @media (max-width: 860px) {
   .focus-card {
     width: calc(100vw - 20px);
-    height: min(78dvh, calc(100dvh - 80px));
+    height: 90dvh;
+    max-height: 90dvh;
   }
 }
 
