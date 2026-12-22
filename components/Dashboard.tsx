@@ -895,7 +895,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ? {
           ...selectedDetail,
           ...selectedItem,
-          aiTitle: selectedDetail.aiTitle,
+          aiTitle: selectedItem.aiTitle || selectedDetail.aiTitle,
           aiSummary: selectedDetail.aiSummary,
           content: selectedDetail.content,
           summary: selectedDetail.summary,

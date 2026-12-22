@@ -204,6 +204,7 @@ export function toHomeListData(data: AppData): AppData {
     articleId: item.articleId,
     rank: item.rank,
     title: item.title,
+    aiTitle: item.aiTitle,
     url: item.url,
     image: item.image,
     state: item.state,
