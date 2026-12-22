@@ -94,18 +94,20 @@ function uniqueByPosition(rows: InventoryItemRow[]): InventoryItemRow[] {
   return result.sort((a, b) => Number(a.position) - Number(b.position));
 }
 
-async function readSupabaseData(): Promise<AppData | null> {
+async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
   const config = getSupabaseConfig();
   if (!config) return null;
 
   const [states, rows] = await Promise.all([
     supabaseGet<InventoryStateRow[]>(
       config,
-      "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,meta"
+      "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,meta",
+      { revalidate }
     ),
     supabaseGet<InventoryItemRow[]>(
       config,
-      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,updated_at&order=mode.asc,position.asc,updated_at.desc"
+      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,updated_at&order=mode.asc,position.asc,updated_at.desc",
+      { revalidate }
     ),
   ]);
 
@@ -191,10 +193,55 @@ function attachArticleIds(data: AppData): AppData {
   };
 }
 
-export async function readAppData(): Promise<AppData> {
+/**
+ * 홈 목록 API/초기 화면용 최소 필드만 남긴다.
+ * 긴 본문(aiSummary/content/summary), 원문 메타, 관련 기사·영상 등은
+ * 기사 상세(/api/articles/[id], /news/[id])에서만 내려준다.
+ */
+export function toHomeListData(data: AppData): AppData {
+  const trimItem = (item: Item): Item => ({
+    keyword: item.keyword,
+    articleId: item.articleId,
+    rank: item.rank,
+    title: item.title,
+    url: item.url,
+    image: item.image,
+    state: item.state,
+    delta: item.delta,
+    category: item.category,
+    categoryLabel: item.categoryLabel,
+    sources: item.sources,
+    urlSource: item.urlSource,
+  });
+  const rawSearch = data.searchCombined ?? data.search;
+  const search = rawSearch
+    ? {
+        source: rawSearch.source,
+        sourceName: rawSearch.sourceName,
+        updatedAt: rawSearch.updatedAt,
+        items: (rawSearch.items ?? []).map(trimItem),
+      }
+    : undefined;
+  return {
+    updatedAt: data.updatedAt,
+    foldDurationMs: data.foldDurationMs,
+    newsLimit: data.newsLimit,
+    searchLimit: data.searchLimit,
+    source: data.source,
+    items: (data.items ?? []).map(trimItem),
+    breaking: data.breaking,
+    ...(search ? { searchCombined: search, search } : {}),
+  };
+}
+
+export async function readHomeListData(revalidate = 60): Promise<AppData> {
+  return toHomeListData(await readAppData(revalidate));
+}
+
+export async function readAppData(revalidate = 60): Promise<AppData> {
   let data: AppData;
   try {
-    const remote = await readSupabaseData();
+    const remote = await readSupabaseData(revalidate);
     data = filterSummarizedData(remote ?? (await readLocalData()));
   } catch (error) {
     console.warn(
@@ -203,7 +250,7 @@ export async function readAppData(): Promise<AppData> {
     );
     data = filterSummarizedData(await readLocalData());
   }
-  const settings = await readAppSettings();
+  const settings = await readAppSettings(revalidate);
   return attachArticleIds({
     ...data,
     foldDurationMs: Math.round(settings.foldDurationSec * 1000),

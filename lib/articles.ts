@@ -94,7 +94,8 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
   if (!config) return null;
   const rows = await supabaseGet<ArticleRecord[]>(
     config,
-    `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`
+    `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`,
+    { revalidate: 300 }
   );
   if (rows[0]) return rows[0];
   // 아직 공유되지 않은 현재 인벤토리 기사도 /news/[id]에서 열 수 있게 보완
@@ -103,7 +104,8 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
       { mode: Mode; keyword: string; data: Item }[]
     >(
       config,
-      "/rest/v1/inventory_items?select=mode,keyword,data"
+      "/rest/v1/inventory_items?select=mode,keyword,data",
+      { revalidate: 300 }
     );
     for (const row of inventory) {
       if (!row || !row.keyword) continue;
@@ -134,7 +136,8 @@ export async function listArticleSitemapEntries(): Promise<ArticleSitemapEntry[]
   try {
     const rows = await supabaseGet<{ id: string; updated_at?: string }[]>(
       config,
-      "/rest/v1/articles?select=id,updated_at&order=updated_at.desc&limit=1000"
+      "/rest/v1/articles?select=id,updated_at&order=updated_at.desc&limit=1000",
+      { revalidate: 1800 }
     );
     return rows
       .filter((row) => row && isValidArticleId(String(row.id || "")))
@@ -153,15 +156,30 @@ export interface ArticleFeedEntry {
   updatedAt?: string;
 }
 
+function plainSummary(value: unknown, maxLength = 160): string {
+  const text = String(value || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.slice(0, maxLength);
+}
+
 export async function listArchivedFeedEntries(
-  limit = 100
+  limit = 60
 ): Promise<ArticleFeedEntry[]> {
   const config = getSupabaseConfig();
   if (!config) return [];
   try {
     const rows = await supabaseGet<ArticleRecord[]>(
       config,
-      `/rest/v1/articles?select=id,mode,keyword,data,updated_at&order=updated_at.desc&limit=${Math.max(1, Math.min(limit, 500))}`
+      `/rest/v1/articles?select=id,mode,keyword,data,updated_at&order=updated_at.desc&limit=${Math.max(1, Math.min(limit, 500))}`,
+      { revalidate: 1800 }
     );
     return rows
       .filter((row) => row && isValidArticleId(String(row.id || "")))
@@ -176,11 +194,10 @@ export async function listArchivedFeedEntries(
             item.keyword ||
             row.keyword ||
             "쉬운뉴스",
-          description:
-            item.aiSummary?.trim() ||
-            item.summary?.trim() ||
-            item.content?.trim()?.slice(0, 160) ||
-            "",
+          description: plainSummary(
+            item.aiSummary || item.summary || item.content || "",
+            160
+          ),
           image: item.image,
           updatedAt: row.updated_at,
         };

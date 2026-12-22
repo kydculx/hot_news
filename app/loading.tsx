@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
+import { DEFAULT_SETTINGS } from "@/lib/inventory-limits";
 import { SITE_NAME } from "@/lib/site";
-import { readAppSettings } from "@/lib/settings";
 
 /*
  * 실제 타일과 동일한 layoutGeneric 계산을 로딩 HTML 파싱 직후 바로 실행한다.
@@ -109,9 +109,8 @@ function loadingLayoutScript(n: number): string {
 `;
 }
 
-export default async function Loading() {
-  const settings = await readAppSettings();
-  const slotCount = settings.newsLimit;
+export default function Loading() {
+  const slotCount = DEFAULT_SETTINGS.newsLimit;
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
       <header className="app-header shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5">

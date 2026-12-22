@@ -27,6 +27,7 @@ interface FocusedArticleProps {
   nextItem?: Item | null;
   origin: FocusOrigin | null;
   isSearch: boolean;
+  loading?: boolean;
   onClose: () => void;
   onNavigate?: (direction: "prev" | "next") => boolean;
 }
@@ -35,6 +36,7 @@ interface ArticleSlideProps {
   item: Item;
   isSearch: boolean;
   active: boolean;
+  loading?: boolean;
   contentRef?: RefObject<HTMLDivElement | null>;
   heroTextRef?: RefObject<HTMLDivElement | null>;
   closeRef?: RefObject<HTMLButtonElement | null>;
@@ -87,6 +89,7 @@ function ArticleSlide({
   item,
   isSearch,
   active,
+  loading,
   contentRef,
   heroTextRef,
   closeRef,
@@ -426,7 +429,9 @@ function ArticleSlide({
           )
         ) : (
           <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
-            본문 요약이 없습니다. 원문 기사에서 확인하세요.
+            {loading
+              ? "본문을 불러오는 중…"
+              : "본문 요약이 없습니다."}
           </p>
         )}
 
@@ -522,6 +527,7 @@ export default function FocusedArticle({
   nextItem = null,
   origin,
   isSearch,
+  loading,
   onClose,
   onNavigate,
 }: FocusedArticleProps) {
@@ -1123,6 +1129,7 @@ export default function FocusedArticle({
                 item={item}
                 isSearch={isSearch}
                 active
+                loading={loading}
                 contentRef={contentRef}
                 heroTextRef={heroTextRef}
                 closeRef={closeRef}

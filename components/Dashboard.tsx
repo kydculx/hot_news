@@ -27,8 +27,8 @@ import TileLoadingGrid from "./TileLoadingGrid";
 // 점수·순위·상태·등락·위치 변화만으로는 접히지 않고 부드럽게 재배치/색상만 갱신한다.
 type DiffField = "title" | "summary" | "content" | "image";
 
-const NEWS_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
-const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "summary", "content", "image"];
+const NEWS_DIFF_FIELDS: DiffField[] = ["title", "image"];
+const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "image"];
 const EMPTY_ITEMS: Item[] = [];
 
 const useBrowserLayoutEffect =
@@ -158,6 +158,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -866,6 +867,48 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         ? list.find((item) => item.keyword === selectedSearchKeyword)
         : undefined;
 
+  useEffect(() => {
+    const id = selectedItem?.articleId;
+    if (!id) {
+      setSelectedDetail(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/articles/${id}`, { cache: "force-cache" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { article?: { data?: Item } } | null) => {
+        if (cancelled) return;
+        const detail = payload?.article?.data;
+        if (detail) setSelectedDetail({ ...detail, articleId: id });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedItem?.articleId]);
+
+  const detailLoaded =
+    Boolean(selectedDetail) &&
+    selectedDetail?.articleId === selectedItem?.articleId;
+  const selectedFullItem = selectedItem
+    ? detailLoaded && selectedDetail
+      ? {
+          ...selectedDetail,
+          ...selectedItem,
+          aiTitle: selectedDetail.aiTitle,
+          aiSummary: selectedDetail.aiSummary,
+          content: selectedDetail.content,
+          summary: selectedDetail.summary,
+          related: selectedDetail.related,
+          videos: selectedDetail.videos,
+          sources: selectedDetail.sources ?? selectedItem.sources,
+          categoryLabel:
+            selectedDetail.categoryLabel ?? selectedItem.categoryLabel,
+          category: selectedDetail.category ?? selectedItem.category,
+        }
+      : selectedItem
+    : undefined;
+
   const selectedIndex = selectedItem
     ? list.findIndex((item) => item.keyword === selectedItem.keyword)
     : -1;
@@ -1431,14 +1474,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       <BreakingTicker items={data?.breaking} inert={detailOpen} />
 
-      {selectedItem ? (
+      {selectedFullItem ? (
         <FocusedArticle
           key={`detail:${mode}`}
-          item={selectedItem}
+          item={selectedFullItem}
           prevItem={prevDetailItem}
           nextItem={nextDetailItem}
           origin={focusOrigin}
           isSearch={mode === "search"}
+          loading={!detailLoaded}
           onClose={closeFocused}
           onNavigate={navigateDetail}
         />

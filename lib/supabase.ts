@@ -30,11 +30,12 @@ function authHeaders(config: SupabaseConfig): Record<string, string> {
 
 export async function supabaseGet<T>(
   config: SupabaseConfig,
-  pathAndQuery: string
+  pathAndQuery: string,
+  options?: { revalidate?: number }
 ): Promise<T> {
   const res = await fetch(`${config.url}${pathAndQuery}`, {
     headers: authHeaders(config),
-    cache: "no-store",
+    next: { revalidate: options?.revalidate ?? 60 },
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");

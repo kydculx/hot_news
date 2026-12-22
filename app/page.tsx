@@ -1,5 +1,5 @@
 import Dashboard from "@/components/Dashboard";
-import { readAppData } from "@/lib/data";
+import { readHomeListData } from "@/lib/data";
 import {
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -8,12 +8,12 @@ import {
 } from "@/lib/site";
 import type { AppData } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
 
 export default async function Page() {
   let data: AppData | null = null;
   try {
-    data = await readAppData();
+    data = await readHomeListData(120);
   } catch {
     data = null;
   }

@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 
-import { readAppData } from "@/lib/data";
+import { readHomeListData } from "@/lib/data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const CACHE_HEADER =
+  "public, s-maxage=60, stale-while-revalidate=300";
+
 export async function GET() {
   try {
-    const data = await readAppData();
+    const data = await readHomeListData();
     return NextResponse.json(data, {
-      headers: { "Cache-Control": "no-store" },
+      headers: { "Cache-Control": CACHE_HEADER },
     });
   } catch (error) {
     return NextResponse.json(

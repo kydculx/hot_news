@@ -12,7 +12,7 @@ interface SettingsRow {
   fold_duration_ms?: number;
 }
 
-export async function readAppSettings(): Promise<AppSettings> {
+export async function readAppSettings(revalidate = 60): Promise<AppSettings> {
   const config = getSupabaseConfig();
   if (!config) return { ...DEFAULT_SETTINGS };
   try {
@@ -20,13 +20,15 @@ export async function readAppSettings(): Promise<AppSettings> {
     try {
       rows = await supabaseGet<SettingsRow[]>(
         config,
-        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval,fold_duration_ms"
+        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval,fold_duration_ms",
+        { revalidate }
       );
     } catch {
       // fold_duration_ms 컬럼 추가 전(마이그레이션 전) 호환
       rows = await supabaseGet<SettingsRow[]>(
         config,
-        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval"
+        "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit,refresh_interval",
+        { revalidate }
       );
     }
     const row = rows[0];
