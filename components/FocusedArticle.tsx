@@ -401,6 +401,7 @@ function ArticleSlide({
       <div
         ref={active ? contentRef : undefined}
         data-article-scroll="true"
+        style={{ touchAction: "pan-y" }}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
       >
         {isSearch ? (
