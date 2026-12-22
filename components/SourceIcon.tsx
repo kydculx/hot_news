@@ -34,6 +34,11 @@ export function sourceMeta(source: string): SourceIconMeta {
   };
 }
 
+type SourceRowItem = Pick<Item, "sources" | "urlSource"> & {
+  url?: string;
+  originalUrl?: string;
+};
+
 export function sourceList(item: Pick<Item, "sources" | "urlSource">): string[] {
   const seen = new Set<string>();
   const list: string[] = [];
@@ -83,11 +88,13 @@ export function SourceIconRow({
   item,
   className = "",
 }: {
-  item: Pick<Item, "sources" | "urlSource">;
+  item: SourceRowItem;
   className?: string;
 }) {
   const sources = sourceList(item);
   if (!sources.length) return null;
+  const rawHref = String(item.originalUrl || item.url || "").trim();
+  const articleHref = /^https?:\/\//i.test(rawHref) ? rawHref : "";
   return (
     <div
       className={`flex flex-wrap items-center gap-1.5 ${className}`}
@@ -96,9 +103,24 @@ export function SourceIconRow({
       <span className="text-[10px] font-bold tracking-[0.2px] text-[#64748b]">
         출처
       </span>
-      {sources.map((source) => (
-        <SourceIcon key={source} source={source} />
-      ))}
+      {sources.map((source) => {
+        const label = sourceMeta(source).label;
+        const icon = <SourceIcon source={source} />;
+        if (!articleHref) return <span key={source}>{icon}</span>;
+        return (
+          <a
+            key={source}
+            href={articleHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="source-icon-link"
+            aria-label={`${label} 원문 기사 열기`}
+            title={`${label} 원문 기사 열기`}
+          >
+            {icon}
+          </a>
+        );
+      })}
     </div>
   );
 }
