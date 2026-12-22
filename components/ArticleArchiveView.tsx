@@ -131,7 +131,7 @@ export default function ArticleArchiveView({
             {body ? (
               htmlBody ? (
                 <div
-                  className="article-content"
+                  className="article-content article-live"
                   dangerouslySetInnerHTML={{ __html: htmlBody }}
                 />
               ) : (
