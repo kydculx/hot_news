@@ -411,20 +411,7 @@ body.folding .tile-glass-reflection {
   }
 }
 
-/* 모바일 터치 드래그 호버 */
-.tile.touch-hover {
-  z-index: 8 !important;
-  transform: scale(var(--hsx, 1.02), var(--hsy, 1.02));
-  filter: brightness(1.08);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
-}
-
-.tile.touch-hover .tile-photo img {
-  filter: brightness(0.82) saturate(0.94) contrast(1);
-}
-
-body.folding .tile:hover,
-body.folding .tile.touch-hover {
+body.folding .tile:hover {
   z-index: 4 !important;
   transform: none !important;
   filter: none !important;
@@ -432,8 +419,7 @@ body.folding .tile.touch-hover {
   transition: none !important;
 }
 
-body.folding .tile:hover .tile-photo img,
-body.folding .tile.touch-hover .tile-photo img {
+body.folding .tile:hover .tile-photo img {
   filter: brightness(0.68) saturate(0.9) contrast(1) !important;
   transition: none !important;
 }

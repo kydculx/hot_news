@@ -53,7 +53,6 @@ export default function GlassTileReflection({
     let targetStrength = 0;
     let hasPointer = false;
     let hoveredTile: HTMLElement | null = null;
-    let activeTouchId: number | null = null;
     let lastTime = 0;
     let mapRect = map.getBoundingClientRect();
     let refreshTimer: number | null = null;
@@ -254,26 +253,18 @@ export default function GlassTileReflection({
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerType === "touch") {
-        if (activeTouchId !== event.pointerId) return;
-        updatePointer(event, true);
-        return;
-      }
+      if (event.pointerType === "touch") return;
       updatePointer(event);
     };
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.pointerType === "touch") {
-        activeTouchId = event.pointerId;
-      }
+      if (event.pointerType === "touch") return;
       updatePointer(event, true);
     };
     const handlePointerUp = (event: PointerEvent) => {
-      if (event.pointerType === "touch") {
-        if (activeTouchId === event.pointerId) activeTouchId = null;
-        targetStrength = 0;
-        hoveredTile = null;
-        requestUpdate();
-      }
+      if (event.pointerType === "touch") return;
+      targetStrength = 0;
+      hoveredTile = null;
+      requestUpdate();
     };
     const handlePointerLeave = () => {
       targetStrength = 0;
@@ -281,9 +272,7 @@ export default function GlassTileReflection({
       requestUpdate();
     };
     const handlePointerCancel = (event: PointerEvent) => {
-      if (event.pointerType === "touch" && activeTouchId === event.pointerId) {
-        activeTouchId = null;
-      }
+      if (event.pointerType === "touch") return;
       targetStrength = 0;
       hoveredTile = null;
       requestUpdate();

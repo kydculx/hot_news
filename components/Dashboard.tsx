@@ -180,7 +180,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
-  const touchHoverRef = useRef<HTMLElement | null>(null);
   const touchPointerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
@@ -854,13 +853,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     pushedRef.current = true;
   };
 
-  const setTouchHover = (el: HTMLElement | null) => {
-    if (touchHoverRef.current === el) return;
-    touchHoverRef.current?.classList.remove("touch-hover");
-    el?.classList.add("touch-hover");
-    touchHoverRef.current = el;
-  };
-
   const tileAtPoint = (x: number, y: number): HTMLElement | null => {
     const el = document.elementFromPoint(x, y);
     return el ? (el.closest(".tile") as HTMLElement | null) : null;
@@ -877,7 +869,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     if (event.pointerType === "mouse") lastTouchActivateRef.current = 0;
     suppressClickRef.current = false;
     if (event.pointerType === "touch") {
-      setTouchHover(tileAtPoint(event.clientX, event.clientY));
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -890,9 +886,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     ) {
       suppressClickRef.current = true;
     }
-    if (event.pointerType === "touch") {
-      setTouchHover(tileAtPoint(event.clientX, event.clientY));
-    }
   };
 
   const handleMapPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -900,9 +893,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const wasTouch = event.pointerType === "touch";
     const start = touchStartRef.current;
     const tileKey = touchTileKeyRef.current;
-    const moved =
-      start !== null &&
-      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8;
+    const dx = start ? event.clientX - start.x : 0;
+    const dy = start ? event.clientY - start.y : 0;
+    const moved = Math.hypot(dx, dy) > 8;
+    const isHorizontalSwipe =
+      wasTouch &&
+      event.type === "pointerup" &&
+      Boolean(start) &&
+      Math.abs(dx) >= 56 &&
+      Math.abs(dx) > Math.abs(dy) * 1.15;
     const isTap =
       wasTouch &&
       event.type === "pointerup" &&
@@ -912,8 +911,16 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     touchPointerRef.current = null;
     touchStartRef.current = null;
     touchTileKeyRef.current = null;
-    if (wasTouch) setTouchHover(null);
-    if (isTap && tileKey) {
+    if (wasTouch) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    if (isHorizontalSwipe) {
+      switchMode(modeRef.current === "news" ? "search" : "news");
+    } else if (isTap && tileKey) {
       const tile = tileAtPoint(event.clientX, event.clientY);
       if (tile && tile.dataset.k === tileKey) {
         const tapped = list.find((entry) => entry.keyword === tileKey);
