@@ -32,6 +32,7 @@ export interface Item {
   aiSummaryVersion?: number;
   aiSummaryModel?: string;
   aiSummaryAt?: string;
+  displayKeyword?: string;
   state?: string;
   delta?: number;
   traffic?: string;

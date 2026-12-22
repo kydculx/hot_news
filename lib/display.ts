@@ -20,6 +20,123 @@ export interface LinkItem {
 
 export type MoveDir = "up" | "down" | "new" | "same";
 
+const SEARCH_PREFIX_RE =
+  /^(?:가수|배우|감독|교수|의원|장관|대통령|검사|판사|작가|아나운서|코미디언|개그맨|모델|선수|코치|대표|회장|사장|목사|신부|박사)\s+/;
+const SEARCH_TOKEN_END_RE =
+  /(?:하면서|하면서도|하더니|더니|했더니|하니|해서|하여|하고|한다|했다|된다|됐다|이다|였다|하는|되는|있는|없는|않는|많은|적은|위한|통해|대해|부터|까지|에서|으로|라고|다고|라는|다는|면서|지만|는데|도록|으며|하며|하면|같은|같다|싶다|해명한|폭등한|터졌다|터진|어졌다|졌다|내려온다|올라간다|나타났다)$/;
+const SEARCH_STOP_WORDS = new Set([
+  "정말",
+  "진짜",
+  "이제",
+  "다시",
+  "모두",
+  "가장",
+  "너무",
+  "아직",
+  "이번",
+  "오늘",
+  "내일",
+  "어제",
+  "올해",
+  "올해의",
+  "내년",
+  "단독",
+  "속보",
+  "영상",
+  "사진",
+  "인터뷰",
+  "이유",
+  "상황",
+  "사실",
+  "문제",
+  "논란",
+  "발언",
+  "공개",
+  "발표",
+  "결국",
+  "관련",
+  "대한",
+  "위한",
+  "통해",
+  "대해",
+  "어떻게",
+  "왜",
+  "무슨",
+  "누가",
+  "어디",
+  "언제",
+  "그리고",
+  "하지만",
+  "그러나",
+  "또는",
+  "및",
+  "vs",
+  "VS",
+  "만에",
+  "분야",
+  "연속",
+  "정도",
+  "가운데",
+  "모습",
+  "선임",
+  "발생",
+]);
+
+function stripSearchParticle(token: string): string {
+  let value = token;
+  const multi = /(?:보다|처럼|같이|에서|으로|까지|부터|에게|한테|용)$/;
+  if (multi.test(value)) {
+    value = value.replace(multi, "");
+  } else if (value.length >= 4) {
+    value = value.replace(/(?:은|는|이|가|을|를|에|와|과|의|도|만|로|서)$/, "");
+  }
+  return value;
+}
+
+export function shortSearchKeyword(
+  item: Pick<Item, "keyword" | "displayKeyword">
+): string {
+  const explicit = String(item.displayKeyword || "").trim();
+  if (explicit) return explicit.slice(0, 16);
+  let raw = String(item.keyword || "").trim();
+  if (!raw) return "";
+  raw = raw.replace(/^[\s[\](){}<>【】"'"“”‘’]+|[\s[\](){}<>【】"'"“”‘’]+$/g, "");
+  const commaPart = raw.split(/[,，]/)[0]?.trim();
+  if (commaPart && commaPart.length >= 2 && commaPart.length <= 18) {
+    raw = commaPart;
+  }
+  raw = raw
+    .replace(SEARCH_PREFIX_RE, "")
+    .replace(/["'“”‘’]/g, "")
+    .replace(/\s*[.!?…].*$/, "")
+    .trim();
+  const tokens = raw
+    .split(/\s+/)
+    .map((token) =>
+      stripSearchParticle(token.replace(/^[,·\-~]+|[,·\-~]+$/g, ""))
+    )
+    .filter((token) => {
+      if (!token) return false;
+      if (/^\d/.test(token)) return false;
+      if (token.length < 2 && !/[A-Za-z0-9]/.test(token)) return false;
+      if (SEARCH_STOP_WORDS.has(token)) return false;
+      if (SEARCH_TOKEN_END_RE.test(token)) return false;
+      return true;
+    });
+  const chosen: string[] = [];
+  for (const token of tokens) {
+    const next = [...chosen, token].join(" ");
+    if (next.length <= 14) {
+      chosen.push(token);
+    } else if (!chosen.length) {
+      chosen.push(token.slice(0, 14));
+    }
+    if (chosen.length >= 2) break;
+  }
+  if (chosen.length) return chosen.join(" ");
+  return raw.slice(0, 14) || String(item.keyword || "").slice(0, 14);
+}
+
 export function sourceLabel(source?: string): string {
   if (!source) return "기사";
   return SOURCE_LABELS[source] ?? source;

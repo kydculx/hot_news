@@ -1614,20 +1614,22 @@ body.folding .tile.touch-hover .tile-photo img {
 
 .tile-face-search .tile-photo img,
 .tile-face-search .tile-photo.photo-loaded img {
-  opacity: 0.42;
-  filter: blur(1.5px) brightness(0.55) saturate(0.8);
+  opacity: 0.82;
+  filter: brightness(0.82) saturate(0.95) contrast(1);
 }
 
 .tile-face-search .tile-photo::after {
   background: linear-gradient(
     180deg,
-    rgba(4, 8, 14, 0.5),
-    rgba(4, 8, 14, 0.78)
+    rgba(4, 8, 14, 0.12),
+    rgba(4, 8, 14, 0.32) 55%,
+    rgba(4, 8, 14, 0.74)
   );
 }
 
 .tile-face-search .tk {
   font-weight: 900;
+  letter-spacing: -0.2px;
 }
 
 .detail-actions {

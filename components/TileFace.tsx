@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, SyntheticEvent } from "react";
 
-import { heatValue, movementDir, tileTextMetrics } from "@/lib/display";
+import { heatValue, movementDir, shortSearchKeyword, tileTextMetrics } from "@/lib/display";
 import type { Item } from "@/lib/types";
 
 export interface TileShimmer {
@@ -110,6 +110,8 @@ export default function TileFace({
   }, [shimmer, width, height]);
   const { fontSize, lines } = tileTextMetrics(width, height);
   const showText = width > 46 && height > 32;
+  const displayKeyword =
+    variant === "search" ? shortSearchKeyword(item) : item.keyword;
   const dir = movementDir(item);
   const [loadedImageSrc, setLoadedImageSrc] = useState<string | null>(null);
   const imageLoaded = Boolean(item.image) && loadedImageSrc === item.image;
@@ -167,7 +169,7 @@ export default function TileFace({
       </span>
       {showText ? (
         <div className="tk" style={textStyle}>
-          {item.keyword}
+          {displayKeyword}
         </div>
       ) : null}
     </div>
