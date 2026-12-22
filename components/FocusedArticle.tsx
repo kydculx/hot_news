@@ -9,7 +9,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   relatedLinkHref,
-  searchLinks,
   sourceLabel,
   tileBackground,
 } from "@/lib/display";
@@ -162,43 +161,6 @@ function ArticleSlide({
     return window.location.href;
   };
 
-  const handleCopyLink = async () => {
-    const url = await ensureArticleUrl();
-    try {
-      await navigator.clipboard.writeText(url);
-      showShareNotice(
-        url.includes("/article/") ? "영구 링크를 복사했어요" : "링크를 복사했어요"
-      );
-    } catch {
-      showShareNotice("링크를 복사하지 못했어요");
-    }
-  };
-
-  /* 상세가 열리면 기사 스냅샷을 아카이브에 저장하고 영구 링크를 준비한다 */
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    setArchiveUrl(null);
-    fetch("/api/articles", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: isSearch ? "search" : "news",
-        item,
-      }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { url?: string } | null) => {
-        if (!cancelled && data?.url) {
-          setArchiveUrl(`${window.location.origin}${data.url}`);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [active, item, isSearch]);
-
   const handleShare = async () => {
     const url = await ensureArticleUrl();
     const shareTitle = isSearch
@@ -326,11 +288,9 @@ function ArticleSlide({
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
   const primaryHref = (item.originalUrl || item.url || "").trim();
-  const actionLinks = isSearch
-    ? searchLinks(item.keyword)
-    : primaryHref
-      ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
-      : searchLinks(item.keyword).slice(0, 1);
+  const actionLinks = primaryHref
+    ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
+    : [];
   const pillLabel = isSearch
     ? "실시간 검색"
     : item.categoryLabel || "핫뉴스";
@@ -576,28 +536,21 @@ function ArticleSlide({
 
       <div className="detail-footer" data-capture-hide="true">
         <SourceIconRow item={item} className="detail-source-bar" />
-        <div className="detail-actions">
-          {actionLinks.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={link.primary ? "action-primary" : "action-secondary"}
-            >
-              {link.label}
-            </a>
-          ))}
-          <button
-            type="button"
-            className="action-copy"
-            onClick={handleCopyLink}
-            aria-label="기사 영구 링크 복사"
-            title={archiveUrl ? "영구 링크 복사" : "링크 복사"}
-          >
-            링크 복사
-          </button>
-        </div>
+        {actionLinks.length ? (
+          <div className="detail-actions">
+            {actionLinks.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={link.primary ? "action-primary" : "action-secondary"}
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

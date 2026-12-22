@@ -2,12 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import {
-  relatedLinkHref,
-  searchLinks,
-  sourceLabel,
-  tileBackground,
-} from "@/lib/display";
+import { relatedLinkHref, sourceLabel, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import { SITE_NAME } from "@/lib/site";
@@ -38,11 +33,9 @@ export default function ArticleArchiveView({
     .filter((entry) => entry.title || entry.url)
     .slice(0, 8);
   const primaryHref = (item.originalUrl || item.url || "").trim();
-  const actionLinks = isSearch
-    ? searchLinks(item.keyword)
-    : primaryHref
-      ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
-      : searchLinks(item.keyword).slice(0, 1);
+  const actionLinks = primaryHref
+    ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
+    : [];
   const pillLabel = isSearch ? "실시간 검색" : item.categoryLabel || "핫뉴스";
 
   const handleCopy = async () => {
@@ -237,24 +230,26 @@ export default function ArticleArchiveView({
             ) : null}
 
             <div className="mt-6 border-t border-[#1a2433] pt-5">
-              <SourceIconRow item={item} className="mb-3" />
-              <div className="flex flex-wrap items-center gap-2">
-                {actionLinks.map((link) => (
-                  <a
-                    key={link.href}
-                    href={link.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`inline-flex h-10 items-center justify-center rounded-lg px-4 text-[13px] font-extrabold no-underline transition-colors ${
-                      link.primary
-                        ? "bg-[#7dd3fc] text-[#08111b] hover:bg-[#bae6fd]"
-                        : "border border-[#31435b] bg-[#131c29] text-[#e2e8f0] hover:border-[#475569] hover:bg-[#1a2637]"
-                    }`}
-                  >
-                    {link.label}
-                  </a>
-                ))}
-              </div>
+              <SourceIconRow item={item} className={actionLinks.length ? "mb-3" : ""} />
+              {actionLinks.length ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {actionLinks.map((link) => (
+                    <a
+                      key={link.href}
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex h-10 items-center justify-center rounded-lg px-4 text-[13px] font-extrabold no-underline transition-colors ${
+                        link.primary
+                          ? "bg-[#7dd3fc] text-[#08111b] hover:bg-[#bae6fd]"
+                          : "border border-[#31435b] bg-[#131c29] text-[#e2e8f0] hover:border-[#475569] hover:bg-[#1a2637]"
+                      }`}
+                    >
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <p className="mt-6 text-[11.5px] leading-[1.6] text-[#64748b] [word-break:keep-all]">

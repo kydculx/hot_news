@@ -1642,12 +1642,13 @@ body.folding .tile.touch-hover .tile-photo img {
 }
 
 .detail-source-bar {
-  padding: 8px 16px 0;
+  padding: 8px 16px;
 }
 
 .detail-footer .detail-actions {
   border-top: 0;
   padding-top: 6px;
+  padding-bottom: 10px;
 }
 
 .detail-actions {
@@ -1696,18 +1697,6 @@ body.folding .tile.touch-hover .tile-photo img {
   background: #1a2637;
   border-color: #475569;
   color: #ffffff;
-}
-
-.detail-actions .action-copy {
-  margin-left: auto;
-  background: transparent;
-  color: #94a3b8;
-  border: 1px solid #263244;
-}
-
-.detail-actions .action-copy:hover {
-  color: #e2e8f0;
-  border-color: #475569;
 }
 
 .detail-actions a:focus-visible,

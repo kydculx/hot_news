@@ -142,19 +142,6 @@ export function sourceLabel(source?: string): string {
   return SOURCE_LABELS[source] ?? source;
 }
 
-export function searchLinks(keyword: string): LinkItem[] {
-  const q = encodeURIComponent(keyword);
-  return [
-    { href: `https://search.naver.com/search.naver?query=${q}`, label: "네이버" },
-    { href: `https://search.daum.net/search?w=tot&q=${q}`, label: "다음" },
-    {
-      href: `https://news.google.com/search?q=${q}&hl=ko&gl=KR&ceid=KR%3Ako`,
-      label: "구글뉴스",
-    },
-    { href: `https://search.zum.com/search.zum?query=${q}`, label: "Zum" },
-  ];
-}
-
 export function articleLinkItems(item: Item): LinkItem[] {
   const primaryHref = (item.originalUrl || item.url || "").trim();
   if (!primaryHref) return [];
