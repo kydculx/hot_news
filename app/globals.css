@@ -76,6 +76,7 @@ body {
   background: #0d131c;
   color: #f5f3ef;
   text-align: center;
+  text-decoration: none;
   cursor: pointer;
   box-shadow: none;
   touch-action: none;

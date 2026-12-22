@@ -20,6 +20,7 @@ export interface ArticleVideo {
 
 export interface Item {
   keyword: string;
+  articleId?: string;
   rank: number;
   title?: string;
   url?: string;

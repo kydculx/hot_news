@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { relatedLinkHref, sourceLabel, tileBackground } from "@/lib/display";
+import { sourceLabel, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import { SITE_NAME } from "@/lib/site";
@@ -32,10 +32,6 @@ export default function ArticleArchiveView({
   const related = (item.related ?? [])
     .filter((entry) => entry.title || entry.url)
     .slice(0, 8);
-  const primaryHref = (item.originalUrl || item.url || "").trim();
-  const actionLinks = primaryHref
-    ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
-    : [];
   const pillLabel = isSearch ? "실시간 검색" : item.categoryLabel || "핫뉴스";
 
   const handleCopy = async () => {
@@ -189,16 +185,12 @@ export default function ArticleArchiveView({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   {related.map((entry, index) => {
-                    const href = relatedLinkHref(entry);
                     const label = entry.title || entry.url || "관련 기사";
                     const source = entry.source ? sourceLabel(entry.source) : "";
-                    return href ? (
-                      <a
-                        key={`${href}-${index}`}
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-2 text-[12.5px] leading-[1.5] text-[#9fb1c8] no-underline hover:text-[#e2e8f0] hover:underline"
+                    return (
+                      <div
+                        key={`${label}-${index}`}
+                        className="flex items-start gap-2 text-[12.5px] leading-[1.5] text-[#9fb1c8]"
                       >
                         <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
                         <span className="min-w-0 flex-1 [word-break:keep-all]">
@@ -208,19 +200,6 @@ export default function ArticleArchiveView({
                               · {source}
                             </span>
                           ) : null}
-                          <span aria-hidden="true" className="ml-1 text-[#64748b]">
-                            ↗
-                          </span>
-                        </span>
-                      </a>
-                    ) : (
-                      <div
-                        key={`${label}-${index}`}
-                        className="flex items-start gap-2 text-[12.5px] leading-[1.5] text-[#9fb1c8]"
-                      >
-                        <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
-                        <span className="min-w-0 flex-1 [word-break:keep-all]">
-                          {label}
                         </span>
                       </div>
                     );
@@ -230,26 +209,7 @@ export default function ArticleArchiveView({
             ) : null}
 
             <div className="mt-6 border-t border-[#1a2433] pt-5" data-capture-hide="true">
-              <SourceIconRow item={item} className={actionLinks.length ? "mb-3" : ""} />
-              {actionLinks.length ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {actionLinks.map((link) => (
-                    <a
-                      key={link.href}
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`inline-flex h-10 items-center justify-center rounded-lg px-4 text-[13px] font-extrabold no-underline transition-colors ${
-                        link.primary
-                          ? "bg-[#7dd3fc] text-[#08111b] hover:bg-[#bae6fd]"
-                          : "border border-[#31435b] bg-[#131c29] text-[#e2e8f0] hover:border-[#475569] hover:bg-[#1a2637]"
-                      }`}
-                    >
-                      {link.label}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
+              <SourceIconRow item={item} />
             </div>
 
             <p className="mt-6 text-[11.5px] leading-[1.6] text-[#64748b] [word-break:keep-all]" data-capture-hide="true">

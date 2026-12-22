@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     }
     const id = await saveArticle(mode, item);
     return NextResponse.json(
-      { ok: true, id, url: `/article/${id}` },
+      { ok: true, id, url: `/news/${id}` },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

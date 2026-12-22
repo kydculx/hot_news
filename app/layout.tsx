@@ -36,6 +36,9 @@ export const metadata: Metadata = {
   ],
   alternates: {
     canonical: "/",
+    types: {
+      "application/rss+xml": "/rss.xml",
+    },
   },
   robots: {
     index: true,
@@ -47,6 +50,9 @@ export const metadata: Metadata = {
       "max-snippet": -1,
       "max-video-preview": -1,
     },
+  },
+  verification: {
+    google: "GnpzRf6QFNmzR-pK5nWIsiknvpB7-hhHB_wAZ8XCpCw",
   },
   openGraph: {
     type: "website",

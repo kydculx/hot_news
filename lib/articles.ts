@@ -96,5 +96,100 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
     config,
     `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`
   );
-  return rows[0] ?? null;
+  if (rows[0]) return rows[0];
+  // 아직 공유되지 않은 현재 인벤토리 기사도 /news/[id]에서 열 수 있게 보완
+  try {
+    const inventory = await supabaseGet<
+      { mode: Mode; keyword: string; data: Item }[]
+    >(
+      config,
+      "/rest/v1/inventory_items?select=mode,keyword,data"
+    );
+    for (const row of inventory) {
+      if (!row || !row.keyword) continue;
+      if (articleId(row.mode, row.keyword) !== id) continue;
+      const item = { ...(row.data || {}) } as Item;
+      item.keyword = item.keyword || row.keyword;
+      return {
+        id,
+        mode: row.mode,
+        keyword: row.keyword,
+        data: item,
+      };
+    }
+  } catch {
+    // ignore fallback error
+  }
+  return null;
+}
+
+export interface ArticleSitemapEntry {
+  id: string;
+  updatedAt?: string;
+}
+
+export async function listArticleSitemapEntries(): Promise<ArticleSitemapEntry[]> {
+  const config = getSupabaseConfig();
+  if (!config) return [];
+  try {
+    const rows = await supabaseGet<{ id: string; updated_at?: string }[]>(
+      config,
+      "/rest/v1/articles?select=id,updated_at&order=updated_at.desc&limit=1000"
+    );
+    return rows
+      .filter((row) => row && isValidArticleId(String(row.id || "")))
+      .map((row) => ({ id: row.id, updatedAt: row.updated_at }));
+  } catch {
+    return [];
+  }
+}
+
+export interface ArticleFeedEntry {
+  id: string;
+  mode: Mode;
+  title: string;
+  description: string;
+  image?: string;
+  updatedAt?: string;
+}
+
+export async function listArchivedFeedEntries(
+  limit = 100
+): Promise<ArticleFeedEntry[]> {
+  const config = getSupabaseConfig();
+  if (!config) return [];
+  try {
+    const rows = await supabaseGet<ArticleRecord[]>(
+      config,
+      `/rest/v1/articles?select=id,mode,keyword,data,updated_at&order=updated_at.desc&limit=${Math.max(1, Math.min(limit, 500))}`
+    );
+    return rows
+      .filter((row) => row && isValidArticleId(String(row.id || "")))
+      .map((row) => {
+        const item = row.data || ({} as Item);
+        return {
+          id: row.id,
+          mode: row.mode || "news",
+          title:
+            item.aiTitle?.trim() ||
+            item.title?.trim() ||
+            item.keyword ||
+            row.keyword ||
+            "쉬운뉴스",
+          description:
+            item.aiSummary?.trim() ||
+            item.summary?.trim() ||
+            item.content?.trim()?.slice(0, 160) ||
+            "",
+          image: item.image,
+          updatedAt: row.updated_at,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export function articlePath(id: string): string {
+  return `/news/${id}`;
 }

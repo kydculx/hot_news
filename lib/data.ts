@@ -1,9 +1,10 @@
 import { promises as fs } from "fs";
 import path from "path";
 
+import { articleId } from "./articles";
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
-import type { AppData, BreakingNewsItem, Item } from "./types";
+import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
 
 interface InventoryStateRow {
   id: number;
@@ -168,6 +169,28 @@ async function readLocalData(): Promise<AppData> {
  * Supabase 환경변수가 설정되어 있으면 인벤토리 테이블(inventory_items)에서
  * 항목을 읽어 조합하고, 없거나 실패하면 로컬 keywords.json으로 폴백한다.
  */
+function withArticleIds(items: Item[], mode: Mode): Item[] {
+  return items.map((item) => ({
+    ...item,
+    articleId: item.keyword ? articleId(mode, item.keyword) : undefined,
+  }));
+}
+
+function attachArticleIds(data: AppData): AppData {
+  const rawSearch = data.searchCombined ?? data.search;
+  const searchItems = rawSearch?.items ?? [];
+  const newsItems = withArticleIds(data.items ?? [], "news");
+  const searchWithIds = withArticleIds(searchItems, "search");
+  const search = rawSearch
+    ? { ...rawSearch, items: searchWithIds }
+    : undefined;
+  return {
+    ...data,
+    items: newsItems,
+    ...(search ? { searchCombined: search, search } : {}),
+  };
+}
+
 export async function readAppData(): Promise<AppData> {
   let data: AppData;
   try {
@@ -181,12 +204,12 @@ export async function readAppData(): Promise<AppData> {
     data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings();
-  return {
+  return attachArticleIds({
     ...data,
     foldDurationMs: Math.round(settings.foldDurationSec * 1000),
     newsLimit: settings.newsLimit,
     searchLimit: settings.searchLimit,
-  };
+  });
 }
 
 export function hasSupabaseConfig(): boolean {

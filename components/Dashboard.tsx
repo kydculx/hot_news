@@ -694,8 +694,29 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const applyUrlToState = useCallback(() => {
     const params = new URLSearchParams(window.location.search);
-    const nextMode: Mode = params.get("mode") === "search" ? "search" : "news";
-    const article = params.get("article");
+    let nextMode: Mode = params.get("mode") === "search" ? "search" : "news";
+    let article = params.get("article");
+    const pathMatch = /^\/news\/([a-f0-9]{16})\/?$/.exec(
+      window.location.pathname
+    );
+    if (pathMatch) {
+      const id = pathMatch[1];
+      const current = dataRef.current;
+      let found = false;
+      if (current) {
+        for (const checkMode of ["news", "search"] as Mode[]) {
+          const items = getModeItems(current, checkMode);
+          const match = items.find((entry) => entry.articleId === id);
+          if (match) {
+            nextMode = checkMode;
+            article = match.keyword;
+            found = true;
+            break;
+          }
+        }
+      }
+      if (!found) article = null;
+    }
     modeRef.current = nextMode;
     setMode(nextMode);
     if (nextMode === "search") {
@@ -883,7 +904,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     } else {
       setSelectedKeyword(nextArticle.keyword);
     }
-    window.history.replaceState(null, "", buildUrl(mode, nextArticle.keyword));
+    window.history.replaceState(
+      null,
+      "",
+      nextArticle.articleId
+        ? `/news/${nextArticle.articleId}`
+        : buildUrl(mode, nextArticle.keyword)
+    );
     return true;
   };
 
@@ -925,7 +952,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     } else {
       setSelectedKeyword(item.keyword);
     }
-    window.history.pushState(null, "", buildUrl(mode, item.keyword));
+    window.history.pushState(
+      null,
+      "",
+      item.articleId ? `/news/${item.articleId}` : buildUrl(mode, item.keyword)
+    );
     pushedRef.current = true;
   };
   activateTileRef.current = activateTile;
@@ -1201,19 +1232,30 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 .join(" ");
 
               return (
-                <div
+                <a
                   key={`${pageMode}:${item.keyword}`}
+                  href={item.articleId ? `/news/${item.articleId}` : undefined}
+                  draggable={false}
                   data-k={item.keyword}
                   data-r={isSearch ? item.rank : undefined}
-                  role={isActive ? "button" : undefined}
                   tabIndex={isActive ? 0 : -1}
                   aria-hidden={isActive ? undefined : "true"}
-                  aria-pressed={isActive ? selected : undefined}
+                  aria-label={`${item.keyword} 기사 보기`}
                   className={classes}
                   style={style}
                   onClick={
                     isActive
                       ? (event) => {
+                          if (
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey ||
+                            event.button !== 0
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
                           if (suppressClickRef.current) return;
                           if (Date.now() - lastTouchActivateRef.current < 600) {
                             return;
@@ -1226,7 +1268,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     isActive
                       ? (event) => {
                           if (event.target !== event.currentTarget) return;
-                          if (event.key === "Enter" || event.key === " ") {
+                          if (event.key === " ") {
                             event.preventDefault();
                             activateTile(item, event.currentTarget);
                           }
@@ -1241,7 +1283,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     shimmer={shimmer}
                     variant={isSearch ? "search" : "news"}
                   />
-                </div>
+                </a>
               );
             })
           : null}

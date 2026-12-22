@@ -7,11 +7,7 @@ import type {
 } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import {
-  relatedLinkHref,
-  sourceLabel,
-  tileBackground,
-} from "@/lib/display";
+import { sourceLabel, tileBackground } from "@/lib/display";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
@@ -287,9 +283,14 @@ function ArticleSlide({
   const related = (item.related ?? [])
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
-  const primaryHref = (item.originalUrl || item.url || "").trim();
-  const actionLinks = primaryHref
-    ? [{ href: primaryHref, label: "원문 기사 열기 ↗", primary: true }]
+  const actionLinks = item.articleId
+    ? [
+        {
+          href: `/news/${item.articleId}`,
+          label: "기사 페이지 보기",
+          primary: true,
+        },
+      ]
     : [];
   const pillLabel = isSearch
     ? "실시간 검색"
@@ -491,18 +492,14 @@ function ArticleSlide({
             </div>
             <div className="flex flex-col gap-1.5">
               {related.map((relatedItem, index) => {
-                const href = relatedLinkHref(relatedItem);
                 const label = relatedItem.title || relatedItem.url || "관련 기사";
                 const source = relatedItem.source
                   ? sourceLabel(relatedItem.source)
                   : "";
-                return href ? (
-                  <a
-                    key={`${href}-${index}`}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8] no-underline transition-colors hover:text-[#e2e8f0] hover:underline"
+                return (
+                  <div
+                    key={`${label}-${index}`}
+                    className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
                   >
                     <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
                     <span className="min-w-0 flex-1 [word-break:keep-all]">
@@ -512,19 +509,6 @@ function ArticleSlide({
                           · {source}
                         </span>
                       ) : null}
-                      <span aria-hidden="true" className="ml-1 text-[#64748b]">
-                        ↗
-                      </span>
-                    </span>
-                  </a>
-                ) : (
-                  <div
-                    key={`${label}-${index}`}
-                    className="flex items-start gap-2 text-[12px] leading-[1.45] text-[#9fb1c8]"
-                  >
-                    <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#475569]" />
-                    <span className="min-w-0 flex-1 [word-break:keep-all]">
-                      {label}
                     </span>
                   </div>
                 );
@@ -542,8 +526,6 @@ function ArticleSlide({
               <a
                 key={link.href}
                 href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
                 className={link.primary ? "action-primary" : "action-secondary"}
               >
                 {link.label}
