@@ -180,9 +180,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
+  const touchHoverRef = useRef<HTMLElement | null>(null);
   const touchPointerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
+  const swipeAxisRef = useRef<"horizontal" | "vertical" | null>(null);
+  const swipeAnimatingRef = useRef(false);
   const lastTouchActivateRef = useRef(0);
   const suppressClickRef = useRef(false);
   const detailOpen =
@@ -858,10 +861,27 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return el ? (el.closest(".tile") as HTMLElement | null) : null;
   };
 
+  const setTouchHover = (el: HTMLElement | null) => {
+    if (touchHoverRef.current === el) return;
+    touchHoverRef.current?.classList.remove("touch-hover");
+    el?.classList.add("touch-hover");
+    touchHoverRef.current = el;
+  };
+
+  const clearMapSwipeStyles = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.style.transition = "";
+    map.style.transform = "";
+    map.style.opacity = "";
+  };
+
   const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "touch" && event.pointerType !== "mouse") return;
+    if (event.pointerType === "touch" && swipeAnimatingRef.current) return;
     touchPointerRef.current = event.pointerId;
     touchStartRef.current = { x: event.clientX, y: event.clientY };
+    swipeAxisRef.current = null;
     touchTileKeyRef.current =
       event.pointerType === "touch"
         ? tileAtPoint(event.clientX, event.clientY)?.dataset.k ?? null
@@ -869,6 +889,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     if (event.pointerType === "mouse") lastTouchActivateRef.current = 0;
     suppressClickRef.current = false;
     if (event.pointerType === "touch") {
+      setTouchHover(tileAtPoint(event.clientX, event.clientY));
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
       } catch {
@@ -880,12 +901,29 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const handleMapPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (touchPointerRef.current !== event.pointerId) return;
     const start = touchStartRef.current;
-    if (
-      start &&
-      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8
-    ) {
-      suppressClickRef.current = true;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.hypot(dx, dy) <= 8) return;
+    suppressClickRef.current = true;
+    if (event.pointerType !== "touch") return;
+    if (!swipeAxisRef.current) {
+      swipeAxisRef.current =
+        Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
+      setTouchHover(null);
     }
+    if (swipeAxisRef.current !== "horizontal") return;
+    const map = mapRef.current;
+    if (!map) return;
+    const width = map.clientWidth || window.innerWidth;
+    const maxDrag = width * 0.62;
+    const resistance = Math.abs(dx) <= maxDrag ? 0.72 : 0.32;
+    const offset = Math.max(-maxDrag, Math.min(maxDrag, dx * resistance));
+    map.style.transition = "none";
+    map.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+    map.style.opacity = String(
+      Math.max(0.55, 1 - Math.abs(offset) / Math.max(1, width) * 0.65)
+    );
   };
 
   const handleMapPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -896,12 +934,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const dx = start ? event.clientX - start.x : 0;
     const dy = start ? event.clientY - start.y : 0;
     const moved = Math.hypot(dx, dy) > 8;
-    const isHorizontalSwipe =
+    const wasHorizontal = swipeAxisRef.current === "horizontal";
+    const width = mapRef.current?.clientWidth || window.innerWidth;
+    const shouldSwitch =
       wasTouch &&
+      wasHorizontal &&
       event.type === "pointerup" &&
-      Boolean(start) &&
-      Math.abs(dx) >= 56 &&
-      Math.abs(dx) > Math.abs(dy) * 1.15;
+      Math.abs(dx) >= Math.max(46, width * 0.12);
     const isTap =
       wasTouch &&
       event.type === "pointerup" &&
@@ -911,6 +950,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     touchPointerRef.current = null;
     touchStartRef.current = null;
     touchTileKeyRef.current = null;
+    swipeAxisRef.current = null;
+    setTouchHover(null);
     if (wasTouch) {
       try {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -918,9 +959,50 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         // ignore
       }
     }
-    if (isHorizontalSwipe) {
-      switchMode(modeRef.current === "news" ? "search" : "news");
-    } else if (isTap && tileKey) {
+    const map = mapRef.current;
+    if (shouldSwitch && map) {
+      const direction = dx < 0 ? -1 : 1;
+      swipeAnimatingRef.current = true;
+      map.style.transition =
+        "transform 200ms cubic-bezier(0.4,0,0.2,1), opacity 200ms ease";
+      map.style.transform = `translate3d(${direction * width}px, 0, 0)`;
+      map.style.opacity = "0.3";
+      window.setTimeout(() => {
+        switchMode(modeRef.current === "news" ? "search" : "news");
+        const nextMap = mapRef.current;
+        if (!nextMap) {
+          swipeAnimatingRef.current = false;
+          return;
+        }
+        nextMap.style.transition = "none";
+        nextMap.style.transform = `translate3d(${-direction * width}px, 0, 0)`;
+        nextMap.style.opacity = "0.3";
+        void nextMap.offsetWidth;
+        nextMap.style.transition =
+          "transform 260ms cubic-bezier(0.22,1,0.36,1), opacity 260ms ease";
+        nextMap.style.transform = "translate3d(0, 0, 0)";
+        nextMap.style.opacity = "1";
+        window.setTimeout(() => {
+          clearMapSwipeStyles();
+          swipeAnimatingRef.current = false;
+        }, 280);
+      }, 200);
+    } else if (map && wasHorizontal) {
+      map.style.transition =
+        "transform 180ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease";
+      map.style.transform = "translate3d(0, 0, 0)";
+      map.style.opacity = "1";
+      window.setTimeout(() => {
+        if (!swipeAnimatingRef.current) clearMapSwipeStyles();
+      }, 200);
+    }
+    if (shouldSwitch) {
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 120);
+      return;
+    }
+    if (isTap && tileKey) {
       const tile = tileAtPoint(event.clientX, event.clientY);
       if (tile && tile.dataset.k === tileKey) {
         const tapped = list.find((entry) => entry.keyword === tileKey);

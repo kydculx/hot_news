@@ -260,19 +260,7 @@ export default function GlassTileReflection({
       if (event.pointerType === "touch") return;
       updatePointer(event, true);
     };
-    const handlePointerUp = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
-      targetStrength = 0;
-      hoveredTile = null;
-      requestUpdate();
-    };
     const handlePointerLeave = () => {
-      targetStrength = 0;
-      hoveredTile = null;
-      requestUpdate();
-    };
-    const handlePointerCancel = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
       targetStrength = 0;
       hoveredTile = null;
       requestUpdate();
@@ -294,9 +282,7 @@ export default function GlassTileReflection({
     window.addEventListener("resize", refreshTiles);
     map.addEventListener("pointermove", handlePointerMove, { passive: true });
     map.addEventListener("pointerdown", handlePointerDown, { passive: true });
-    map.addEventListener("pointerup", handlePointerUp, { passive: true });
     map.addEventListener("pointerleave", handlePointerLeave, { passive: true });
-    map.addEventListener("pointercancel", handlePointerCancel, { passive: true });
 
     return () => {
       disposed = true;
@@ -307,9 +293,7 @@ export default function GlassTileReflection({
       window.removeEventListener("resize", refreshTiles);
       map.removeEventListener("pointermove", handlePointerMove);
       map.removeEventListener("pointerdown", handlePointerDown);
-      map.removeEventListener("pointerup", handlePointerUp);
       map.removeEventListener("pointerleave", handlePointerLeave);
-      map.removeEventListener("pointercancel", handlePointerCancel);
       clearAll();
     };
   }, [active, mapRef]);
