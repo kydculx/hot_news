@@ -211,9 +211,9 @@ export interface KeywordSegment {
 const KEYWORD_TOKEN_RE =
   /[\uAC00-\uD7A3A-Za-z0-9]+(?:[·&][\uAC00-\uD7A3A-Za-z0-9]+)*/g;
 const HIGHLIGHT_TOKEN_END_RE =
-  /(?:하면서|하면서도|하더니|더니|했더니|하니|해서|하여|하고|한다|했다|된다|됐다|이다|였다|하는|되는|있는|없는|않는|많은|적은|위한|통해|대해|라고|다고|라는|다는|면서|지만|는데|도록|으며|하며|이면|같은|같다|싶다|해명한|폭등한|터졌다|터진|어졌다|졌다|내려온다|올라간다|나타났다|들어온다|벌어지나|되었나요|했네|졌네|온다|간다|사라진|먹고|가고|쓰고|산다|만든|나선|열렸다|잡았다|터졌네|꿈꾸던|하던|되던|던|챙기고|챙겨라|벌어|만들|나서|열려|잡아|나왔다|왔다|갔다|있어|없어|맛있어|재밌어)$/;
+  /(?:하면서|하면서도|하더니|더니|했더니|하니|해서|하여|하고|한다|했다|된다|됐다|이다|였다|하는|되는|있는|없는|않는|많은|적은|위한|통해|대해|라고|다고|라는|다는|면서|지만|는데|도록|으며|하며|같은|같다|싶다|해명한|폭등한|터졌다|터진|어졌다|졌다|내려온다|올라간다|나타났다|들어온다|벌어지나|되었나요|했네|졌네|온다|간다|사라진|먹고|가고|쓰고|산다|만든|나선|열렸다|잡았다|터졌네|꿈꾸던|하던|되던|던|챙기고|챙겨라|벌어|만들|나서|열려|잡아|나왔다|왔다|갔다|있어|없어|맛있어|재밌어|는다|받는다|난다)$/;
 const HIGHLIGHT_SUFFIX_RE =
-  /(?:에서부터|으로부터|에게서|한테서|에서는|에서도|으로는|으로도|까지는|부터는|이라도|이라고는|이라고|에서|에게|한테|으로|까지|부터|보다|처럼|같이|에는|에도|이나|이란|와는|과는|라도|씨|께|와|과|의|은|는|이|가|을|를|에|서|도|만|로|나|란|랑|하다|한다|했다|된다|됐다|이다|였다|해요|했던|됐던|였던|이었던|였습니다|습니다|합니다|됩니다|하면)$/;
+  /(?:에서부터|으로부터|에게서|한테서|에서는|에서도|으로는|으로도|까지는|부터는|이라도|이라고는|이라고|에서|에게|한테|으로|까지|부터|보다|처럼|같이|에는|에도|이나|이란|와는|과는|라도|씨|께|와|과|의|은|는|이|가|을|를|에|서|도|만|로|나|란|랑|하다|한다|했다|된다|됐다|이다|였다|해요|했던|됐던|였던|이었던|였습니다|습니다|합니다|됩니다|하면|이면)$/;
 const HIGHLIGHT_STOP_WORDS = new Set([
   ...SEARCH_STOP_WORDS,
   "그",
@@ -263,10 +263,193 @@ const HIGHLIGHT_STOP_WORDS = new Set([
 const HIGHLIGHT_NUMERIC_RE =
   /^\d[\d,.]*(?:년|개월|일|시간|분|초|명|개|억|만|천|원|도|%|인|대|위|조|회|차|호|월)*$/;
 
+const HIGHLIGHT_ROLE_WORDS = new Set([
+  "가수",
+  "배우",
+  "감독",
+  "교수",
+  "의원",
+  "장관",
+  "대통령",
+  "검사",
+  "판사",
+  "작가",
+  "아나운서",
+  "코미디언",
+  "개그맨",
+  "모델",
+  "선수",
+  "코치",
+  "대표",
+  "회장",
+  "사장",
+  "목사",
+  "신부",
+  "박사",
+]);
+const HIGHLIGHT_KEEP_TWO_CHAR = new Set([
+  "마을",
+  "가을",
+  "여울",
+  "아이",
+  "나이",
+  "사이",
+  "종이",
+  "오이",
+  "국가",
+  "작가",
+  "화가",
+  "포도",
+  "지도",
+  "태도",
+  "제도",
+  "속도",
+  "온도",
+  "강도",
+  "농도",
+  "밀도",
+  "시도",
+  "유도",
+  "정도",
+  "노인",
+  "원인",
+  "주의",
+  "회의",
+  "정의",
+  "의의",
+]);
+const HIGHLIGHT_ENGLISH_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "to",
+  "in",
+  "on",
+  "for",
+  "and",
+  "or",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "being",
+  "with",
+  "without",
+  "from",
+  "at",
+  "by",
+  "as",
+  "that",
+  "this",
+  "it",
+  "its",
+  "can",
+  "could",
+  "will",
+  "would",
+  "should",
+  "may",
+  "might",
+  "must",
+  "not",
+  "no",
+  "yes",
+  "us",
+  "we",
+  "you",
+  "they",
+  "his",
+  "her",
+  "their",
+  "pull",
+  "push",
+  "say",
+  "says",
+  "get",
+  "gets",
+  "make",
+  "makes",
+  "take",
+  "takes",
+  "give",
+  "gives",
+  "go",
+  "goes",
+  "come",
+  "comes",
+  "see",
+  "sees",
+  "know",
+  "knows",
+  "think",
+  "thinks",
+  "want",
+  "wants",
+  "need",
+  "needs",
+  "use",
+  "uses",
+  "find",
+  "finds",
+  "tell",
+  "tells",
+  "ask",
+  "asks",
+  "work",
+  "works",
+  "seem",
+  "seems",
+  "feel",
+  "feels",
+  "try",
+  "tries",
+  "leave",
+  "leaves",
+  "call",
+  "calls",
+  "good",
+  "bad",
+  "new",
+  "old",
+  "top",
+  "best",
+  "more",
+  "most",
+  "very",
+  "just",
+  "now",
+  "then",
+  "than",
+  "into",
+  "over",
+  "after",
+  "before",
+  "about",
+  "up",
+  "down",
+  "out",
+  "off",
+  "but",
+  "if",
+  "so",
+]);
+
 function splitParticle(token: string): { stem: string; suffix: string } {
   const match = token.match(HIGHLIGHT_SUFFIX_RE);
-  if (match && match.index !== undefined && match.index >= 2) {
-    return { stem: token.slice(0, match.index), suffix: token.slice(match.index) };
+  if (match && match.index !== undefined) {
+    const index = match.index;
+    const allowSingle =
+      index >= 2 ||
+      (index === 1 &&
+        match[0].length === 1 &&
+        ["은", "는", "을", "를", "에"].includes(match[0]) &&
+        !HIGHLIGHT_KEEP_TWO_CHAR.has(token));
+    if (allowSingle) {
+      return { stem: token.slice(0, index), suffix: token.slice(index) };
+    }
   }
   return { stem: token, suffix: "" };
 }
@@ -280,17 +463,24 @@ function highlightTokenScore(token: string, index: number): {
   if (HIGHLIGHT_STOP_WORDS.has(token) || HIGHLIGHT_STOP_WORDS.has(lower)) {
     return { score: 0, stem: "" };
   }
+  if (HIGHLIGHT_ENGLISH_STOP_WORDS.has(lower)) {
+    return { score: 0, stem: "" };
+  }
+  if (index === 0 && HIGHLIGHT_ROLE_WORDS.has(token)) {
+    return { score: 0, stem: "" };
+  }
   if (/^\d/.test(token) || HIGHLIGHT_NUMERIC_RE.test(token)) {
     return { score: 0, stem: "" };
   }
   if (HIGHLIGHT_TOKEN_END_RE.test(token)) return { score: 0, stem: "" };
-  const { stem } = splitParticle(token);
+  const cleaned = token.replace(/·(?:전|현|前|現)$/, "");
+  const { stem } = splitParticle(cleaned);
   if (HIGHLIGHT_TOKEN_END_RE.test(stem)) return { score: 0, stem: "" };
   if (stem.length < 2) return { score: 0, stem: "" };
   if (HIGHLIGHT_STOP_WORDS.has(stem)) return { score: 0, stem: "" };
   let score = stem.length;
-  if (token.includes("·")) score += 1.5;
-  if (/[A-Z]/.test(token)) score += 0.8;
+  if (cleaned.includes("·")) score += 1.5;
+  if (/[A-Z]/.test(cleaned)) score += 0.8;
   if (stem.length >= 5) score += 0.5;
   score -= index * 0.02;
   return { score, stem };
@@ -338,16 +528,42 @@ export function highlightKeywordSegments(text: string): KeywordSegment[] {
         end: item.start + item.stemLength,
       }));
   } else {
-    const fallback = [...raw.matchAll(/[\uAC00-\uD7A3A-Za-z0-9]{2,}/g)]
-      .map((m) => ({
+    const rawTokens = [...raw.matchAll(/[\uAC00-\uD7A3A-Za-z0-9]{2,}/g)].map(
+      (m) => ({
         start: m.index ?? 0,
         text: m[0],
-      }))
-      .sort((a, b) => b.text.length - a.text.length)[0];
+      })
+    );
+    const pickFallback = (allowNumeric: boolean) => {
+      const candidates = rawTokens
+        .map((entry) => {
+          const lower = entry.text.toLowerCase();
+          if (
+            HIGHLIGHT_STOP_WORDS.has(entry.text) ||
+            HIGHLIGHT_ENGLISH_STOP_WORDS.has(lower) ||
+            HIGHLIGHT_TOKEN_END_RE.test(entry.text)
+          ) {
+            return null;
+          }
+          if (!allowNumeric && /^\d/.test(entry.text)) return null;
+          const cleaned = entry.text.replace(/·(?:전|현|前|現)$/, "");
+          const { stem } = splitParticle(cleaned);
+          if (!stem || HIGHLIGHT_STOP_WORDS.has(stem)) return null;
+          if (splitParticle(entry.text).stem !== entry.text && stem.length < 2) {
+            // allow one-syllable stem only if a clear particle was removed
+          }
+          if (stem.length < 1) return null;
+          return { ...entry, stemLength: stem.length };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      return candidates.sort(
+        (a, b) => b.stemLength - a.stemLength || a.start - b.start
+      )[0];
+    };
+    const fallback = pickFallback(false) ?? pickFallback(true);
     if (fallback) {
-      const { stem } = splitParticle(fallback.text);
       intervals = [
-        { start: fallback.start, end: fallback.start + Math.max(1, stem.length) },
+        { start: fallback.start, end: fallback.start + fallback.stemLength },
       ];
     }
   }

@@ -261,12 +261,12 @@ body {
 
 .tile .tk-em,
 .tile-face .tk-em {
-  font-size: 1.15em;
+  font-size: 1.28em;
   font-weight: 900;
-  line-height: 1.08;
-  letter-spacing: -0.04em;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
   color: #ffffff;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.62);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.68);
 }
 
 .tile .t-rank,
