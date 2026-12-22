@@ -69,19 +69,70 @@ function snapshotItem(item: Item): Item {
   return clean;
 }
 
+function hasArticleBody(item: Item): boolean {
+  return Boolean(
+    String(item.aiSummary || item.content || item.summary || "").trim()
+  );
+}
+
+function mergeWithInventory(base: Item, inventory: Item): Item {
+  const merged: Item = { ...inventory };
+  for (const [key, value] of Object.entries(base)) {
+    if (
+      value === undefined ||
+      value === null ||
+      value === "" ||
+      (Array.isArray(value) && value.length === 0)
+    ) {
+      continue;
+    }
+    (merged as unknown as Record<string, unknown>)[key] = value;
+  }
+  merged.keyword = String(base.keyword || inventory.keyword || "").trim();
+  return merged;
+}
+
+async function readInventoryRows(
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>
+): Promise<{ mode: Mode; keyword: string; data: Item }[]> {
+  try {
+    return await supabaseGet<{ mode: Mode; keyword: string; data: Item }[]>(
+      config,
+      "/rest/v1/inventory_items?select=mode,keyword,data",
+      { revalidate: 300 }
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function saveArticle(mode: Mode, item: Item): Promise<string> {
   const config = getSupabaseConfig();
   if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
   const keyword = String(item.keyword || "").trim();
   if (!keyword) throw new Error("키워드가 없습니다.");
   const id = articleId(mode, keyword);
+  let finalItem = item;
+  if (!hasArticleBody(item)) {
+    const inventory = await readInventoryRows(config);
+    const match = inventory.find(
+      (row) =>
+        row &&
+        row.keyword &&
+        row.mode === mode &&
+        articleId(row.mode, row.keyword) === id
+    );
+    if (match?.data) {
+      finalItem = mergeWithInventory(item, match.data);
+    }
+  }
   const now = new Date().toISOString();
   await supabaseUpsert(config, "/rest/v1/articles?on_conflict=id", [
     {
       id,
       mode,
       keyword,
-      data: snapshotItem(item),
+      data: snapshotItem(finalItem),
       updated_at: now,
     },
   ]);
@@ -97,30 +148,38 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
     `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`,
     { revalidate: 300 }
   );
-  if (rows[0]) return rows[0];
-  // 아직 공유되지 않은 현재 인벤토리 기사도 /news/[id]에서 열 수 있게 보완
-  try {
-    const inventory = await supabaseGet<
-      { mode: Mode; keyword: string; data: Item }[]
-    >(
-      config,
-      "/rest/v1/inventory_items?select=mode,keyword,data",
-      { revalidate: 300 }
+  if (rows[0]) {
+    const archived = rows[0];
+    if (hasArticleBody(archived.data)) return archived;
+    const inventory = await readInventoryRows(config);
+    const match = inventory.find(
+      (row) =>
+        row &&
+        row.keyword &&
+        row.mode === archived.mode &&
+        articleId(row.mode, row.keyword) === id
     );
-    for (const row of inventory) {
-      if (!row || !row.keyword) continue;
-      if (articleId(row.mode, row.keyword) !== id) continue;
-      const item = { ...(row.data || {}) } as Item;
-      item.keyword = item.keyword || row.keyword;
+    if (match?.data) {
       return {
-        id,
-        mode: row.mode,
-        keyword: row.keyword,
-        data: item,
+        ...archived,
+        data: mergeWithInventory(archived.data, match.data),
       };
     }
-  } catch {
-    // ignore fallback error
+    return archived;
+  }
+  // 아직 공유되지 않은 현재 인벤토리 기사도 /news/[id]에서 열 수 있게 보완
+  const inventory = await readInventoryRows(config);
+  for (const row of inventory) {
+    if (!row || !row.keyword) continue;
+    if (articleId(row.mode, row.keyword) !== id) continue;
+    const item = { ...(row.data || {}) } as Item;
+    item.keyword = item.keyword || row.keyword;
+    return {
+      id,
+      mode: row.mode,
+      keyword: row.keyword,
+      data: item,
+    };
   }
   return null;
 }
