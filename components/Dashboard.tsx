@@ -159,6 +159,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
+  const [detailError, setDetailError] = useState(false);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -869,19 +870,27 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   useEffect(() => {
     const id = selectedItem?.articleId;
+    setDetailError(false);
     if (!id) {
       setSelectedDetail(null);
       return;
     }
     let cancelled = false;
     fetch(`/api/articles/${id}`, { cache: "force-cache" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { article?: { data?: Item } } | null) => {
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((payload: { article?: { data?: Item } }) => {
         if (cancelled) return;
         const detail = payload?.article?.data;
-        if (detail) setSelectedDetail({ ...detail, articleId: id });
+        if (detail) {
+          setSelectedDetail({ ...detail, articleId: id });
+          setDetailError(false);
+        } else {
+          setDetailError(true);
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setDetailError(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -1482,7 +1491,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           nextItem={nextDetailItem}
           origin={focusOrigin}
           isSearch={mode === "search"}
-          loading={!detailLoaded}
+          loading={!detailLoaded && !detailError}
+          loadError={detailError && !detailLoaded}
           onClose={closeFocused}
           onNavigate={navigateDetail}
         />
