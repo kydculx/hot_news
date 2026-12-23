@@ -8,11 +8,13 @@ import type {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { sourceLabel, tileBackground } from "@/lib/display";
+import { annotateGlossary } from "@/lib/glossary";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
 import ArticleGlance, { stripIntroParagraph } from "./ArticleGlance";
+import GlossarySheet from "./GlossarySheet";
 import { SourceIconRow } from "./SourceIcon";
 
 export interface FocusOrigin {
@@ -100,6 +102,7 @@ function ArticleSlide({
 }: ArticleSlideProps) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState("");
+  const [glossaryTerm, setGlossaryTerm] = useState<string | null>(null);
   const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +117,7 @@ function ArticleSlide({
 
   useEffect(() => {
     setShareNotice("");
+    setGlossaryTerm(null);
     if (shareNoticeTimerRef.current !== null) {
       window.clearTimeout(shareNoticeTimerRef.current);
       shareNoticeTimerRef.current = null;
@@ -253,7 +257,7 @@ function ArticleSlide({
   const htmlBody = useMemo(() => {
     if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
     const sanitized = sanitizeArticleHtml(stripIntroParagraph(body));
-    return sanitized.trim() ? sanitized : null;
+    return sanitized.trim() ? annotateGlossary(sanitized) : null;
   }, [body]);
   const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
 
@@ -497,6 +501,14 @@ function ArticleSlide({
             <div
               ref={articleRef}
               className="article-content"
+              onClick={(event) => {
+                const target = (event.target as Element | null)?.closest<HTMLElement>(
+                  ".glossary-term"
+                );
+                if (!target) return;
+                const term = target.dataset.glossary;
+                if (term) setGlossaryTerm(term);
+              }}
               dangerouslySetInnerHTML={{ __html: htmlBody }}
             />
           ) : (
@@ -595,6 +607,11 @@ function ArticleSlide({
       <div className="detail-footer" data-capture-hide="true">
         <SourceIconRow item={item} className="detail-source-bar" />
       </div>
+
+      <GlossarySheet
+        term={glossaryTerm}
+        onClose={() => setGlossaryTerm(null)}
+      />
     </div>
   );
 }

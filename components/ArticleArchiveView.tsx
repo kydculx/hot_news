@@ -3,12 +3,14 @@
 import { useMemo, useState } from "react";
 
 import { sourceLabel, tileBackground } from "@/lib/display";
+import { annotateGlossary } from "@/lib/glossary";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import { SITE_NAME } from "@/lib/site";
 import type { Item, Mode } from "@/lib/types";
 
 import ArticleGlance, { stripIntroParagraph } from "./ArticleGlance";
+import GlossarySheet from "./GlossarySheet";
 import { SourceIconRow } from "./SourceIcon";
 
 interface ArticleArchiveViewProps {
@@ -21,13 +23,14 @@ export default function ArticleArchiveView({
   mode,
 }: ArticleArchiveViewProps) {
   const [copied, setCopied] = useState(false);
+  const [glossaryTerm, setGlossaryTerm] = useState<string | null>(null);
   const isSearch = mode === "search";
   const title = item.aiTitle?.trim() || item.title || item.keyword;
   const body = item.aiSummary || item.content || item.summary || "";
   const htmlBody = useMemo(() => {
     if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
     const sanitized = sanitizeArticleHtml(stripIntroParagraph(body));
-    return sanitized.trim() ? sanitized : null;
+    return sanitized.trim() ? annotateGlossary(sanitized) : null;
   }, [body]);
   const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
   const related = (item.related ?? [])
@@ -120,6 +123,14 @@ export default function ArticleArchiveView({
               htmlBody ? (
                 <div
                   className="article-content article-live"
+                  onClick={(event) => {
+                    const target = (event.target as Element | null)?.closest<HTMLElement>(
+                      ".glossary-term"
+                    );
+                    if (!target) return;
+                    const term = target.dataset.glossary;
+                    if (term) setGlossaryTerm(term);
+                  }}
                   dangerouslySetInnerHTML={{ __html: htmlBody }}
                 />
               ) : (
@@ -216,6 +227,10 @@ export default function ArticleArchiveView({
           </div>
         </div>
       </main>
+      <GlossarySheet
+        term={glossaryTerm}
+        onClose={() => setGlossaryTerm(null)}
+      />
     </div>
   );
 }
