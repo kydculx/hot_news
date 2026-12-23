@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { sourceLabel, tileBackground } from "@/lib/display";
 import { annotateGlossary } from "@/lib/glossary";
+import { annotateKeySentences } from "@/lib/key-sentence";
 import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
@@ -258,7 +259,9 @@ function ArticleSlide({
   const htmlBody = useMemo(() => {
     if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
     const sanitized = sanitizeArticleHtml(stripIntroParagraph(body));
-    return sanitized.trim() ? annotateGlossary(sanitized) : null;
+    return sanitized.trim()
+      ? annotateGlossary(annotateKeySentences(sanitized))
+      : null;
   }, [body]);
   const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
 

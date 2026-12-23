@@ -2466,3 +2466,20 @@ body.folding .tile:hover .tile-photo img {
   line-height: 1.35;
   vertical-align: 1px;
 }
+
+/* ---------- key sentence emphasis ---------- */
+.article-content .key-sentence {
+  padding: 1px 2px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  color: #f8fafc;
+  font-weight: 750;
+  background: linear-gradient(
+    180deg,
+    transparent 52%,
+    rgba(125, 211, 252, 0.2) 52%,
+    rgba(125, 211, 252, 0.13) 100%
+  );
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
