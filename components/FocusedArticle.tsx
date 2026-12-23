@@ -102,6 +102,7 @@ function ArticleSlide({
   const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const collapsedRef = useRef(false);
+  const heroRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
@@ -134,6 +135,11 @@ function ArticleSlide({
     if (progressRef.current) {
       progressRef.current.style.transform = "scaleX(0)";
     }
+    if (heroRef.current) {
+      heroRef.current.style.height = "";
+      heroRef.current.style.minHeight = "";
+      heroRef.current.style.opacity = "";
+    }
   }, [item.keyword]);
 
   /* 본문 스크롤에 따라 히어로 접기 + 읽기 진행률 갱신 */
@@ -151,7 +157,24 @@ function ArticleSlide({
       if (progressRef.current) {
         progressRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
       }
-      const nextCollapsed = scrollTop > 36;
+      const slideHeight = slideRef.current?.clientHeight || 0;
+      const baseHeroHeight = Math.max(160, slideHeight * 0.4);
+      const start = 8;
+      const end = Math.max(start + 120, baseHeroHeight * 0.78);
+      const linear = Math.max(
+        0,
+        Math.min(1, (scrollTop - start) / Math.max(1, end - start))
+      );
+      const eased = linear * linear * (3 - 2 * linear);
+      if (heroRef.current) {
+        heroRef.current.style.minHeight = "0px";
+        heroRef.current.style.height = `${(
+          baseHeroHeight *
+          (1 - eased)
+        ).toFixed(1)}px`;
+        heroRef.current.style.opacity = `${(1 - eased).toFixed(3)}`;
+      }
+      const nextCollapsed = eased >= 0.985;
       if (nextCollapsed !== collapsedRef.current) {
         collapsedRef.current = nextCollapsed;
         setCollapsed(nextCollapsed);
@@ -351,15 +374,12 @@ function ArticleSlide({
 
       {/* 상단 이미지/키워드 영역 */}
       <div
+        ref={heroRef}
         className={`focus-hero relative shrink-0 overflow-hidden${
           collapsed ? " is-collapsed" : ""
         }`}
         data-focus-hero={active ? "true" : undefined}
-        style={{
-          touchAction: "none",
-          height: collapsed ? 0 : "40%",
-          minHeight: collapsed ? 0 : 160,
-        }}
+        style={{ touchAction: "none" }}
       >
         {item.image && failedImage !== item.image ? (
           <img

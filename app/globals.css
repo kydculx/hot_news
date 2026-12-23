@@ -1826,10 +1826,9 @@ body.folding .tile:hover .tile-photo img {
 
 /* 상세 읽기 진행률 + 스크롤 시 히어로 접기 */
 .focus-hero {
-  transition:
-    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-height 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease;
+  height: 40%;
+  min-height: 160px;
+  will-change: height, opacity;
 }
 
 .focus-hero.is-collapsed {
