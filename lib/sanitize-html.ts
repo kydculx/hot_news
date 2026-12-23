@@ -352,5 +352,29 @@ export function sanitizeArticleHtml(raw: string): string {
   };
 
   walk(root);
+  // 표도 다른 도식화처럼 카드 안에 제목·라벨과 함께 표시한다.
+  Array.from(root.querySelectorAll("table")).forEach((table) => {
+    if (table.closest(".news-table")) return;
+    const parent = table.parentNode;
+    if (!parent) return;
+    const figure = doc.createElement("figure");
+    figure.className = "news-table";
+    const caption = table.caption;
+    if (caption) {
+      const title = doc.createElement("figcaption");
+      title.className = "diagram-title";
+      while (caption.firstChild) {
+        title.appendChild(caption.firstChild);
+      }
+      caption.remove();
+      if (title.textContent?.trim()) {
+        figure.appendChild(title);
+      } else {
+        title.remove();
+      }
+    }
+    parent.insertBefore(figure, table);
+    figure.appendChild(table);
+  });
   return root.innerHTML;
 }

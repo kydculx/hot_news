@@ -2120,7 +2120,8 @@ body.folding .tile:hover .tile-photo img {
 
 .article-content .news-stats .diagram-title,
 .article-content .news-diagram .diagram-title,
-.article-content .news-bars .diagram-title {
+.article-content .news-bars .diagram-title,
+.article-content .news-table .diagram-title {
   padding-right: 68px;
   margin-bottom: 11px;
   color: #f1f5f9;
@@ -2291,6 +2292,75 @@ body.folding .tile:hover .tile-photo img {
 
 .article-content table th:last-child,
 .article-content table td:last-child {
+  border-right: 0;
+}
+
+.article-content .news-table {
+  --block-accent: #a5b4fc;
+  --block-border: #3d467a;
+  --block-pill-bg: rgba(129, 140, 248, 0.14);
+  position: relative;
+  padding: 14px;
+  border: 1px solid var(--block-border);
+  border-radius: 12px;
+  background: linear-gradient(
+    155deg,
+    rgba(129, 140, 248, 0.1),
+    #0c1520 60%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.article-content .news-table::before {
+  content: "표 정리";
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  padding: 3px 7px;
+  border: 1px solid var(--block-border);
+  border-radius: 999px;
+  background: var(--block-pill-bg);
+  color: var(--block-accent);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.35px;
+  white-space: nowrap;
+}
+
+.article-content .news-table table {
+  margin: 0;
+  border-color: #2a3552;
+  background: rgba(8, 13, 23, 0.72);
+  box-shadow: none;
+}
+
+.article-content .news-table > table:first-child {
+  margin-top: 20px;
+}
+
+.article-content .news-table table th {
+  background: #1b2640;
+  color: #c7d2fe;
+  border-color: #33466d;
+}
+
+.article-content .news-table table td {
+  border-color: #22304a;
+}
+
+.article-content .news-table table tr:last-child td {
+  border-bottom: 0;
+}
+
+.article-content .news-table table th:first-child,
+.article-content .news-table table td:first-child {
+  border-left: 0;
+}
+
+.article-content .news-table table th:last-child,
+.article-content .news-table table td:last-child {
   border-right: 0;
 }
 
@@ -2530,7 +2600,8 @@ body.folding .tile:hover .tile-photo img {
 
 .article-content .news-stats,
 .article-content .news-diagram,
-.article-content .news-bars {
+.article-content .news-bars,
+.article-content .news-table {
   margin: 1.4em 0;
 }
 
@@ -2598,7 +2669,8 @@ body.folding .tile:hover .tile-photo img {
 
   .article-content .news-stats,
   .article-content .news-diagram,
-  .article-content .news-bars {
+  .article-content .news-bars,
+  .article-content .news-table {
     margin: 1.5em 0;
   }
 
