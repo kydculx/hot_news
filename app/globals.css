@@ -534,6 +534,7 @@ body.folding .tile:hover .tile-photo img {
 }
 
 .detail-slide {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 0 0 100%;
@@ -1821,4 +1822,58 @@ body.folding .tile:hover .tile-photo img {
 .source-icon-link:focus-visible {
   outline: 2px solid #38bdf8;
   outline-offset: 2px;
+}
+
+/* 상세 읽기 진행률 + 스크롤 시 히어로 접기 */
+.focus-hero {
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.focus-hero.is-collapsed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.detail-progress {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 30;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.detail-progress-bar {
+  width: 100%;
+  height: 100%;
+  background: #7dd3fc;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 80ms linear;
+  box-shadow: 0 0 8px rgba(125, 211, 252, 0.7);
+}
+
+.detail-compact-head {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 0;
+  padding: 0 92px 0 16px;
+  overflow: hidden;
+  opacity: 0;
+  background: #0d131d;
+  border-bottom: 1px solid transparent;
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    border-color 160ms ease;
+}
+
+.detail-compact-head.is-visible {
+  height: 48px;
+  opacity: 1;
+  border-bottom-color: #1a2433;
 }

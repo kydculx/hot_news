@@ -100,6 +100,9 @@ function ArticleSlide({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState("");
   const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const collapsedRef = useRef(false);
+  const progressRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
@@ -123,6 +126,48 @@ function ArticleSlide({
       }
     };
   }, []);
+
+  /* 기사가 바뀌면 히어로 접힘/진행률 초기화 */
+  useLayoutEffect(() => {
+    collapsedRef.current = false;
+    setCollapsed(false);
+    if (progressRef.current) {
+      progressRef.current.style.transform = "scaleX(0)";
+    }
+  }, [item.keyword]);
+
+  /* 본문 스크롤에 따라 히어로 접기 + 읽기 진행률 갱신 */
+  useEffect(() => {
+    if (!active) return;
+    const el = contentRef?.current;
+    if (!el) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const maxScroll = el.scrollHeight - el.clientHeight;
+      const scrollTop = el.scrollTop;
+      const progress =
+        maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+      if (progressRef.current) {
+        progressRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
+      const nextCollapsed = scrollTop > 36;
+      if (nextCollapsed !== collapsedRef.current) {
+        collapsedRef.current = nextCollapsed;
+        setCollapsed(nextCollapsed);
+      }
+    };
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(update);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    update();
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [active, contentRef, item.keyword]);
 
   const showShareNotice = (message: string) => {
     setShareNotice(message);
@@ -300,11 +345,21 @@ function ArticleSlide({
       aria-hidden={active ? undefined : "true"}
       inert={active ? undefined : true}
     >
+      <div className="detail-progress" aria-hidden="true">
+        <div ref={progressRef} className="detail-progress-bar" />
+      </div>
+
       {/* 상단 이미지/키워드 영역 */}
       <div
-        className="relative h-[40%] min-h-[160px] shrink-0 overflow-hidden"
+        className={`focus-hero relative shrink-0 overflow-hidden${
+          collapsed ? " is-collapsed" : ""
+        }`}
         data-focus-hero={active ? "true" : undefined}
-        style={{ touchAction: "none" }}
+        style={{
+          touchAction: "none",
+          height: collapsed ? 0 : "40%",
+          minHeight: collapsed ? 0 : 160,
+        }}
       >
         {item.image && failedImage !== item.image ? (
           <img
@@ -329,57 +384,6 @@ function ArticleSlide({
           </span>
         </div>
 
-        <button
-          ref={active ? shareRef : undefined}
-          type="button"
-          onClick={handleShare}
-          tabIndex={active ? undefined : -1}
-          aria-label="링크 공유"
-          title="링크 공유"
-          data-capture-hide="true"
-          className="absolute right-14 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="h-[17px] w-[17px]"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="18" cy="5" r="3" />
-            <circle cx="6" cy="12" r="3" />
-            <circle cx="18" cy="19" r="3" />
-            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-          </svg>
-        </button>
-        <button
-          ref={active ? closeRef : undefined}
-          type="button"
-          onClick={onClose}
-          tabIndex={active ? undefined : -1}
-          aria-label="닫기"
-          title="닫기 (Esc)"
-          data-capture-hide="true"
-          className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
-        >
-          ×
-        </button>
-
-        {shareNotice ? (
-          <div
-            role="status"
-            aria-live="polite"
-            data-capture-hide="true"
-            className="pointer-events-none absolute right-3 top-14 z-30 whitespace-nowrap rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-[11px] font-bold text-[#e2e8f0] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-sm"
-          >
-            {shareNotice}
-          </div>
-        ) : null}
-
         <div
           ref={active ? heroTextRef : undefined}
           className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
@@ -394,6 +398,73 @@ function ArticleSlide({
           >
             {isSearch ? item.keyword : title}
           </h2>
+        </div>
+      </div>
+
+      {/* 히어로가 접혀도 유지되는 상단 컨트롤 */}
+      <button
+        ref={active ? shareRef : undefined}
+        type="button"
+        onClick={handleShare}
+        tabIndex={active ? undefined : -1}
+        aria-label="링크 공유"
+        title="링크 공유"
+        data-capture-hide="true"
+        className="absolute right-14 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="h-[17px] w-[17px]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+        </svg>
+      </button>
+      <button
+        ref={active ? closeRef : undefined}
+        type="button"
+        onClick={onClose}
+        tabIndex={active ? undefined : -1}
+        aria-label="닫기"
+        title="닫기 (Esc)"
+        data-capture-hide="true"
+        className="absolute right-3 top-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-[20px] leading-none text-[#e2e8f0] backdrop-blur-sm transition-colors duration-150 hover:border-white/30 hover:bg-black/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
+      >
+        ×
+      </button>
+
+      {shareNotice ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-capture-hide="true"
+          className="pointer-events-none absolute right-3 top-14 z-30 whitespace-nowrap rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-[11px] font-bold text-[#e2e8f0] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-sm"
+        >
+          {shareNotice}
+        </div>
+      ) : null}
+
+      {/* 스크롤 시 상단 고정 제목 */}
+      <div
+        className={`detail-compact-head${collapsed ? " is-visible" : ""}`}
+        aria-hidden={collapsed ? undefined : "true"}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="text-[9.5px] font-extrabold leading-none tracking-[0.2px] text-[#7dd3fc]">
+            {pillLabel}
+          </div>
+          <div className="mt-1 truncate text-[13.5px] font-extrabold leading-[1.2] tracking-[-0.2px] text-[#f8fafc]">
+            {isSearch ? item.keyword : title}
+          </div>
         </div>
       </div>
 
