@@ -1826,14 +1826,7 @@ body.folding .tile:hover .tile-photo img {
 
 /* 상세 읽기 진행률 + 스크롤 시 히어로 접기 */
 .focus-hero {
-  height: 40%;
-  min-height: 160px;
-  will-change: height, opacity;
-}
-
-.focus-hero.is-collapsed {
-  opacity: 0;
-  pointer-events: none;
+  height: clamp(200px, 36dvh, 320px);
 }
 
 .detail-progress {
@@ -1856,23 +1849,18 @@ body.folding .tile:hover .tile-photo img {
 }
 
 .detail-compact-head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 15;
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
-  height: 0;
+  height: 48px;
   padding: 0 92px 0 16px;
   overflow: hidden;
   opacity: 0;
-  background: #0d131d;
-  border-bottom: 1px solid transparent;
-  transition:
-    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease,
-    border-color 160ms ease;
-}
-
-.detail-compact-head.is-visible {
-  height: 48px;
-  opacity: 1;
-  border-bottom-color: #1a2433;
+  background: rgba(13, 19, 29, 0.96);
+  border-bottom: 1px solid #1a2433;
+  transform: translate3d(0, -100%, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
 }

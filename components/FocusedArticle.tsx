@@ -100,10 +100,9 @@ function ArticleSlide({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState("");
   const [archiveUrl, setArchiveUrl] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const collapsedRef = useRef(false);
   const heroRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
+  const compactRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const shareNoticeTimerRef = useRef<number | null>(null);
@@ -130,15 +129,13 @@ function ArticleSlide({
 
   /* 기사가 바뀌면 히어로 접힘/진행률 초기화 */
   useLayoutEffect(() => {
-    collapsedRef.current = false;
-    setCollapsed(false);
     if (progressRef.current) {
       progressRef.current.style.transform = "scaleX(0)";
     }
-    if (heroRef.current) {
-      heroRef.current.style.height = "";
-      heroRef.current.style.minHeight = "";
-      heroRef.current.style.opacity = "";
+    if (compactRef.current) {
+      compactRef.current.style.opacity = "0";
+      compactRef.current.style.transform = "translate3d(0, -100%, 0)";
+      compactRef.current.setAttribute("aria-hidden", "true");
     }
   }, [item.keyword]);
 
@@ -157,27 +154,24 @@ function ArticleSlide({
       if (progressRef.current) {
         progressRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
       }
-      const slideHeight = slideRef.current?.clientHeight || 0;
-      const baseHeroHeight = Math.max(160, slideHeight * 0.4);
-      const start = 8;
-      const end = Math.max(start + 120, baseHeroHeight * 0.78);
+      const heroHeight = heroRef.current?.offsetHeight || 0;
+      const fadeStart = Math.max(0, heroHeight - 92);
+      const fadeSpan = Math.max(56, heroHeight * 0.28);
       const linear = Math.max(
         0,
-        Math.min(1, (scrollTop - start) / Math.max(1, end - start))
+        Math.min(1, (scrollTop - fadeStart) / fadeSpan)
       );
       const eased = linear * linear * (3 - 2 * linear);
-      if (heroRef.current) {
-        heroRef.current.style.minHeight = "0px";
-        heroRef.current.style.height = `${(
-          baseHeroHeight *
-          (1 - eased)
-        ).toFixed(1)}px`;
-        heroRef.current.style.opacity = `${(1 - eased).toFixed(3)}`;
-      }
-      const nextCollapsed = eased >= 0.985;
-      if (nextCollapsed !== collapsedRef.current) {
-        collapsedRef.current = nextCollapsed;
-        setCollapsed(nextCollapsed);
+      if (compactRef.current) {
+        compactRef.current.style.opacity = eased.toFixed(3);
+        compactRef.current.style.transform = `translate3d(0, ${(
+          (eased - 1) *
+          100
+        ).toFixed(1)}%, 0)`;
+        compactRef.current.setAttribute(
+          "aria-hidden",
+          eased > 0.05 ? "false" : "true"
+        );
       }
     };
     const onScroll = () => {
@@ -372,55 +366,6 @@ function ArticleSlide({
         <div ref={progressRef} className="detail-progress-bar" />
       </div>
 
-      {/* 상단 이미지/키워드 영역 */}
-      <div
-        ref={heroRef}
-        className={`focus-hero relative shrink-0 overflow-hidden${
-          collapsed ? " is-collapsed" : ""
-        }`}
-        data-focus-hero={active ? "true" : undefined}
-        style={{ touchAction: "none" }}
-      >
-        {item.image && failedImage !== item.image ? (
-          <img
-            src={item.image}
-            alt=""
-            draggable={false}
-            referrerPolicy="no-referrer"
-            onError={() => setFailedImage(item.image ?? null)}
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-        ) : (
-          <div className="absolute inset-0" style={fallbackBg} />
-        )}
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
-
-        <div
-          ref={active ? badgeRef : undefined}
-          className="absolute left-4 top-4 z-10 flex items-center gap-2"
-        >
-          <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
-            {pillLabel}
-          </span>
-        </div>
-
-        <div
-          ref={active ? heroTextRef : undefined}
-          className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
-        >
-          {!isSearch ? (
-            <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
-              {item.keyword}
-            </div>
-          ) : null}
-          <h2
-            className={`${isSearch ? "" : "mt-1 "}line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]`}
-          >
-            {isSearch ? item.keyword : title}
-          </h2>
-        </div>
-      </div>
-
       {/* 히어로가 접혀도 유지되는 상단 컨트롤 */}
       <button
         ref={active ? shareRef : undefined}
@@ -474,10 +419,7 @@ function ArticleSlide({
       ) : null}
 
       {/* 스크롤 시 상단 고정 제목 */}
-      <div
-        className={`detail-compact-head${collapsed ? " is-visible" : ""}`}
-        aria-hidden={collapsed ? undefined : "true"}
-      >
+      <div ref={compactRef} className="detail-compact-head" aria-hidden="true">
         <div className="min-w-0 flex-1">
           <div className="text-[9.5px] font-extrabold leading-none tracking-[0.2px] text-[#7dd3fc]">
             {pillLabel}
@@ -493,8 +435,54 @@ function ArticleSlide({
         ref={active ? contentRef : undefined}
         data-article-scroll="true"
         style={{ touchAction: "pan-y" }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] px-5 py-4 [scrollbar-color:#334155_transparent] [scrollbar-width:thin] sm:px-7 sm:py-5"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b111b] [scrollbar-color:#334155_transparent] [scrollbar-width:thin]"
       >
+      <div
+        ref={heroRef}
+        className="focus-hero relative w-full shrink-0 overflow-hidden"
+        data-focus-hero={active ? "true" : undefined}
+      >
+        {item.image && failedImage !== item.image ? (
+          <img
+            src={item.image}
+            alt=""
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedImage(item.image ?? null)}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0" style={fallbackBg} />
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,9,15,0.18)_0%,rgba(5,9,15,0.38)_45%,rgba(13,19,29,0.96)_100%)]" />
+
+        <div
+          ref={active ? badgeRef : undefined}
+          className="absolute left-4 top-4 z-10 flex items-center gap-2"
+        >
+          <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[10.5px] font-extrabold tracking-[0.2px] text-[#dbe7f5] backdrop-blur-sm">
+            {pillLabel}
+          </span>
+        </div>
+
+        <div
+          ref={active ? heroTextRef : undefined}
+          className="absolute inset-x-0 bottom-0 z-10 px-5 pb-4 sm:px-7 sm:pb-5"
+        >
+          {!isSearch ? (
+            <div className="text-[11px] font-bold tracking-[0.2px] text-[#9fb1c8]">
+              {item.keyword}
+            </div>
+          ) : null}
+          <h2
+            className={`${isSearch ? "" : "mt-1 "}line-clamp-2 text-[22px] font-extrabold leading-[1.25] tracking-[-0.4px] text-[#f8fafc] [word-break:keep-all] sm:text-[27px]`}
+          >
+            {isSearch ? item.keyword : title}
+          </h2>
+        </div>
+      </div>
+
+        <div className="px-5 py-4 sm:px-7 sm:py-5">
         {isSearch ? (
           <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
             {aiTitle || item.title || item.keyword}
@@ -604,6 +592,7 @@ function ArticleSlide({
             </div>
           </div>
         ) : null}
+        </div>
       </div>
 
       <div className="detail-footer" data-capture-hide="true">
@@ -1173,6 +1162,119 @@ export default function FocusedArticle({
       track.style.transform = "translateX(-100%)";
     }
   };
+
+  /* 히어로에서 아래로 당겨 닫기: 네이티브 터치 이벤트로 스크롤 컨테이너와 충돌 방지 */
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    type TouchCloseGesture = {
+      id: number;
+      fromHero: boolean;
+      scrollEl: HTMLElement | null;
+      startX: number;
+      startY: number;
+      startTime: number;
+      lastY: number;
+      lastTime: number;
+      active: boolean;
+    };
+    let gesture: TouchCloseGesture | null = null;
+    const findTouch = (list: TouchList, id: number): Touch | null => {
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+    const onStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        gesture = null;
+        return;
+      }
+      const touch = event.touches[0];
+      const target = event.target as Element | null;
+      gesture = {
+        id: touch.identifier,
+        fromHero: Boolean(target?.closest("[data-focus-hero]")),
+        scrollEl: target?.closest("[data-article-scroll]") as HTMLElement | null,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: performance.now(),
+        lastY: touch.clientY,
+        lastTime: performance.now(),
+        active: false,
+      };
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!gesture) return;
+      const touch = findTouch(event.touches, gesture.id);
+      if (!touch) return;
+      gesture.lastY = touch.clientY;
+      gesture.lastTime = performance.now();
+      const dy = touch.clientY - gesture.startY;
+      const dx = touch.clientX - gesture.startX;
+      if (!gesture.active) {
+        if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+        if (dy < 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+          gesture = null;
+          return;
+        }
+        if (
+          gesture.fromHero &&
+          (gesture.scrollEl?.scrollTop ?? 0) <= 0 &&
+          dy > Math.abs(dx) * 1.15
+        ) {
+          gesture.active = true;
+          gestureRef.current = null;
+          card.style.transition = "none";
+        } else {
+          return;
+        }
+      }
+      if (!gesture.active) return;
+      if (event.cancelable) event.preventDefault();
+      const offsetY = Math.max(0, dy);
+      dragOffsetRef.current = offsetY;
+      card.style.translate = `0px ${offsetY}px`;
+    };
+    const onEnd = (event: TouchEvent, cancelled: boolean) => {
+      if (!gesture) return;
+      const current = gesture;
+      gesture = null;
+      if (!current.active) return;
+      const touch = findTouch(event.changedTouches, current.id);
+      const endY = touch ? touch.clientY : current.lastY;
+      const endTime = performance.now();
+      const dy = Math.max(0, endY - current.startY);
+      dragOffsetRef.current = dy;
+      if (cancelled) {
+        dragOffsetRef.current = 0;
+        resetCardToOrigin(card);
+        return;
+      }
+      const elapsed = Math.max(1, endTime - current.startTime);
+      const velocity = dy / elapsed;
+      const threshold = Math.max(56, (card.offsetHeight ?? 480) * 0.12);
+      if (dy >= threshold || (dy > 28 && velocity > 0.55)) {
+        requestClose();
+      } else {
+        dragOffsetRef.current = 0;
+        resetCardToOrigin(card);
+      }
+    };
+    const onTouchEnd = (event: TouchEvent) => onEnd(event, false);
+    const onTouchCancel = (event: TouchEvent) => onEnd(event, true);
+    card.addEventListener("touchstart", onStart, { passive: true });
+    card.addEventListener("touchmove", onMove, { passive: false });
+    card.addEventListener("touchend", onTouchEnd, { passive: false });
+    card.addEventListener("touchcancel", onTouchCancel, { passive: false });
+    return () => {
+      card.removeEventListener("touchstart", onStart);
+      card.removeEventListener("touchmove", onMove);
+      card.removeEventListener("touchend", onTouchEnd);
+      card.removeEventListener("touchcancel", onTouchCancel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
