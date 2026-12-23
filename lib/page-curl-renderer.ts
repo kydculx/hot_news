@@ -364,7 +364,7 @@ export class PageCurlRenderer {
       depth: false,
       stencil: false,
       premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: true,
     });
     if (!gl) throw new Error("WebGL is not available");
     this.gl = gl;

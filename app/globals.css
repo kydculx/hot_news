@@ -1401,16 +1401,19 @@ body.folding .tile:hover .tile-photo img {
   height: 100%;
 }
 
-.page-snapshot .tile-photo img {
+.page-snapshot .tile-photo img,
+.turn-placeholder .tile-photo img {
   opacity: 1 !important;
   transition: none !important;
 }
 
-.page-snapshot .tile-photo::before {
+.page-snapshot .tile-photo::before,
+.turn-placeholder .tile-photo::before {
   display: none !important;
 }
 
-.page-snapshot .tile-glass-reflection {
+.page-snapshot .tile-glass-reflection,
+.turn-placeholder .tile-glass-reflection {
   display: none !important;
 }
 
