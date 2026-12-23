@@ -1211,6 +1211,11 @@ body.folding .tile:hover .tile-photo img {
   animation: foldV var(--turn-duration) cubic-bezier(0.42, 0, 0.58, 1) both;
 }
 
+/* 스냅샷 준비가 끝날 때까지 애니메이션 시계를 멈춰 대시보드 완료 대기와 맞춘다 */
+.page-turn.preparing .sheet-free {
+  animation-play-state: paused !important;
+}
+
 /* 90°에서 앞장/뒷장을 확실히 교체해 모바일에서도 두 면이 겹쳐 보이지 않게 함 */
 .page-turn .free-front {
   animation: faceFront var(--turn-duration) linear both;
@@ -1346,78 +1351,66 @@ body.folding .tile:hover .tile-photo img {
   animation: none !important;
 }
 
-/* ---------- curved page turn leaves ---------- */
-.leaf-strip {
-  position: absolute;
-  -webkit-transform-style: preserve-3d;
-  transform-style: preserve-3d;
-  will-change: transform;
-}
-
-.page-turn.hfold .leaf-strip {
-  transform-origin: 100% 50%;
-}
-
-.page-turn.vfold .leaf-strip {
-  transform-origin: 50% 100%;
-}
-
-.leaf-face {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: var(--back-bg, #1b2433);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  pointer-events: none;
-  transition: none;
-}
-
-.leaf-face.leaf-front {
-  transform: translateZ(0.2px);
-}
-
-.page-turn.hfold .leaf-face.leaf-back {
-  transform: rotateY(180deg) translateZ(0.2px);
-}
-
-.page-turn.vfold .leaf-face.leaf-back {
-  transform: rotateX(180deg) translateZ(0.2px);
-}
-
-.leaf-face::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  background: #02060c;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.page-turn.hfold .leaf-face::after {
-  opacity: 1;
-  background: linear-gradient(
-    90deg,
-    rgba(2, 6, 12, var(--leaf-shade-a, 0)) 0%,
-    rgba(2, 6, 12, var(--leaf-shade-b, 0)) 100%
-  );
-}
-
-.page-turn.vfold .leaf-face::after {
-  opacity: 1;
-  background: linear-gradient(
-    180deg,
-    rgba(2, 6, 12, var(--leaf-shade-a, 0)) 0%,
-    rgba(2, 6, 12, var(--leaf-shade-b, 0)) 100%
-  );
-}
-
-.leaf-back-content {
+/* ---------- WebGL curved page turn ---------- */
+.page-turn-canvas {
   position: absolute;
   inset: 0;
   z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.page-turn.ready .page-turn-canvas {
+  opacity: 1;
+}
+
+.page-turn.fallback .page-turn-canvas {
+  display: none;
+}
+
+.turn-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
   overflow: hidden;
+  background: #0d131c;
+}
+
+.page-snapshot-layer {
+  position: fixed;
+  left: -20000px;
+  top: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.page-snapshot {
+  position: relative;
+  overflow: hidden;
+  background: #0d131c;
+}
+
+.page-snapshot .tile-face {
+  width: 100%;
+  height: 100%;
+}
+
+.page-snapshot .tile-photo img {
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+.page-snapshot .tile-photo::before {
+  display: none !important;
+}
+
+.page-snapshot .tile-glass-reflection {
+  display: none !important;
 }
 
 .sheet-face .tile-photo img {

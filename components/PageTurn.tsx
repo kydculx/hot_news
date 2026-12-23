@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
+import { PageCurlRenderer } from "@/lib/page-curl-renderer";
 import { tileBackground } from "@/lib/display";
 import type { Rect } from "@/lib/layout";
+import {
+  captureTileFaceSnapshot,
+  solidColorCanvas,
+} from "@/lib/tile-snapshot";
 import type { Item } from "@/lib/types";
 
 import TileFace from "./TileFace";
@@ -18,17 +23,7 @@ interface PageTurnProps {
   variant?: "news" | "search";
 }
 
-interface LeafStrip {
-  key: number;
-  position: number;
-  style: CSSProperties;
-  frontStyle: CSSProperties;
-  backStyle: CSSProperties;
-}
-
-const TURN_CURL_MAX = 1.65; // rad — 페이지가 공중에서 휘어지는 정도
-const TURN_CURL_BIAS = 0.06; // 0.5=대칭, 작을수록 책장 끝이 먼저 앞으로 휘어짐
-const LEAF_OVERLAP = 1; // 인접 조각 사이의 미세한 렌더링 틈 방지
+type PageTurnPhase = "preparing" | "ready" | "fallback";
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -64,96 +59,110 @@ export default function PageTurn({
 }: PageTurnProps) {
   const hfold = rect.w >= rect.h;
   const backBg = newItem ? tileBackground(newItem) : tileBackground(oldItem);
-  const sheetFreeRef = useRef<HTMLDivElement | null>(null);
-  const stripRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [phase, setPhase] = useState<PageTurnPhase>("preparing");
 
-  const strips = useMemo<LeafStrip[]>(() => {
-    const span = hfold ? rect.w / 2 : rect.h / 2;
-    const count = Math.max(5, Math.min(12, Math.ceil(span / 14)));
-    const length = span / count;
-    return Array.from({ length: count }, (_, k) => {
-      const position = (k + 0.5) / count;
-      if (hfold) {
-        const left = span - (k + 1) * length;
-        return {
-          key: k,
-          position,
-          style: {
-            left: left - LEAF_OVERLAP,
-            top: 0,
-            width: length + LEAF_OVERLAP,
-            height: rect.h,
-          },
-          frontStyle: {
-            width: rect.w,
-            height: rect.h,
-            left: -left + LEAF_OVERLAP,
-            top: 0,
-          },
-          backStyle: {
-            width: rect.w,
-            height: rect.h,
-            left: -(span + k * length),
-            top: 0,
-          },
-        };
-      }
-      const top = span - (k + 1) * length;
-      return {
-        key: k,
-        position,
-        style: {
-          left: 0,
-          top: top - LEAF_OVERLAP,
-          width: rect.w,
-          height: length + LEAF_OVERLAP,
-        },
-        frontStyle: {
-          width: rect.w,
-          height: rect.h,
-          left: 0,
-          top: -top + LEAF_OVERLAP,
-        },
-        backStyle: {
-          width: rect.w,
-          height: rect.h,
-          left: 0,
-          top: -(span + k * length),
-        },
-      };
-    });
-  }, [hfold, rect.h, rect.w]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const clockRef = useRef<HTMLDivElement | null>(null);
+  const oldSnapshotRef = useRef<HTMLDivElement | null>(null);
+  const newSnapshotRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<PageCurlRenderer | null>(null);
+  const rendererKeyRef = useRef("");
 
   useEffect(() => {
-    const sheetFree = sheetFreeRef.current;
-    if (!sheetFree) return;
-    const stripEls = strips.map((_, index) => stripRefs.current[index]);
-
-    const reset = () => {
-      for (const strip of stripEls) {
-        if (!strip) continue;
-        strip.style.transform = "";
-        strip.style.setProperty("--leaf-shade-a", "0");
-        strip.style.setProperty("--leaf-shade-b", "0");
-      }
+    return () => {
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+      rendererKeyRef.current = "";
     };
+  }, []);
 
-    if (waiting) {
-      reset();
-      return;
-    }
+  useEffect(() => {
+    if (waiting) return;
+    const oldElement = oldSnapshotRef.current;
+    if (!oldElement) return;
+    const newElement = newSnapshotRef.current;
+    if (newItem && !newElement) return;
+
+    let cancelled = false;
+    const dpr = Math.min(
+      2,
+      Math.max(1, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1)
+    );
+    const fromPromise = captureTileFaceSnapshot(
+      oldElement,
+      oldItem,
+      rect.w,
+      rect.h,
+      variant,
+      dpr
+    );
+    const toPromise =
+      newItem && newElement
+        ? captureTileFaceSnapshot(
+            newElement,
+            newItem,
+            rect.w,
+            rect.h,
+            variant,
+            dpr
+          )
+        : Promise.resolve(solidColorCanvas(backBg));
+
+    Promise.all([fromPromise, toPromise])
+      .then(([from, to]) => {
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const key = `${rect.w.toFixed(2)}x${rect.h.toFixed(2)}:${dpr}`;
+        let renderer = rendererRef.current;
+        if (!renderer || rendererKeyRef.current !== key) {
+          renderer?.dispose();
+          renderer = new PageCurlRenderer(canvas, {
+            width: rect.w,
+            height: rect.h,
+            dpr,
+          });
+          rendererRef.current = renderer;
+          rendererKeyRef.current = key;
+        }
+        renderer.setTextures(from, to);
+        renderer.render(0);
+        if (cancelled) return;
+        setPhase("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setPhase("fallback");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    backBg,
+    newItem,
+    oldItem,
+    rect.h,
+    rect.w,
+    variant,
+    waiting,
+  ]);
+
+  useEffect(() => {
+    if (phase !== "ready" || waiting) return;
+    const renderer = rendererRef.current;
+    const clock = clockRef.current;
+    if (!renderer || !clock) return;
+
     if (
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      reset();
+      renderer.render(1);
       return;
     }
 
-    const span = hfold ? rect.w / 2 : rect.h / 2;
-    const length = span / strips.length;
-    const computed = getComputedStyle(sheetFree);
+    const computed = getComputedStyle(clock);
     const durationRaw = computed.animationDuration || "1.44s";
     const durationParsed = Number.parseFloat(durationRaw);
     const duration = Number.isFinite(durationParsed)
@@ -163,12 +172,13 @@ export default function PageTurn({
     let animation: Animation | null = null;
     const startedAt = performance.now();
     let frame = 0;
+    let lastEased = -1;
 
     const tick = () => {
       if (!animation) {
         const running =
-          typeof sheetFree.getAnimations === "function"
-            ? sheetFree.getAnimations()
+          typeof clock.getAnimations === "function"
+            ? clock.getAnimations()
             : [];
         animation = running[0] ?? null;
       }
@@ -196,47 +206,9 @@ export default function PageTurn({
       }
 
       const eased = easeInOutTurn(rawProgress);
-      const bend = Math.sin(Math.PI * eased);
-      const curl = TURN_CURL_MAX * bend;
-      const theta = Math.PI * eased;
-      const overlapRatio = LEAF_OVERLAP / span;
-      const shadeAt = (s: number) =>
-        bend * (0.04 + 0.24 * clamp01(s));
-
-      if (hfold) {
-        let dx = 0;
-        let dz = 0;
-        strips.forEach((strip, index) => {
-          const rawBeta = curl * (strip.position - TURN_CURL_BIAS);
-          const beta = Math.min(theta + rawBeta, Math.PI) - theta;
-          const el = stripEls[index];
-          if (el) {
-            el.style.transform = `translate3d(${dx.toFixed(2)}px, 0px, ${dz.toFixed(2)}px) rotateY(${((beta * 180) / Math.PI).toFixed(2)}deg)`;
-            const sFree = (index + 1) / strips.length + overlapRatio;
-            const sSpine = index / strips.length;
-            el.style.setProperty("--leaf-shade-a", shadeAt(sFree).toFixed(3));
-            el.style.setProperty("--leaf-shade-b", shadeAt(sSpine).toFixed(3));
-          }
-          dx += length * (1 - Math.cos(beta));
-          dz += length * Math.sin(beta);
-        });
-      } else {
-        let dy = 0;
-        let dz = 0;
-        strips.forEach((strip, index) => {
-          const rawBeta = -curl * (strip.position - TURN_CURL_BIAS);
-          const beta = Math.max(theta + rawBeta, -Math.PI) - theta;
-          const el = stripEls[index];
-          if (el) {
-            el.style.transform = `translate3d(0px, ${dy.toFixed(2)}px, ${dz.toFixed(2)}px) rotateX(${((beta * 180) / Math.PI).toFixed(2)}deg)`;
-            const sFree = (index + 1) / strips.length + overlapRatio;
-            const sSpine = index / strips.length;
-            el.style.setProperty("--leaf-shade-a", shadeAt(sFree).toFixed(3));
-            el.style.setProperty("--leaf-shade-b", shadeAt(sSpine).toFixed(3));
-          }
-          dy += length * (1 - Math.cos(beta));
-          dz += -length * Math.sin(beta);
-        });
+      if (Math.abs(eased - lastEased) > 0.0001 || rawProgress >= 1) {
+        lastEased = eased;
+        renderer.render(eased);
       }
 
       if (rawProgress < 1) {
@@ -246,68 +218,56 @@ export default function PageTurn({
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [hfold, rect.h, rect.w, strips, waiting]);
+  }, [phase, waiting]);
+
+  const rootStyle = {
+    left: rect.x,
+    top: rect.y,
+    width: rect.w,
+    height: rect.h,
+    "--back-bg": backBg,
+  } as CSSProperties;
+
+  const fixedHalfStyle: CSSProperties = hfold
+    ? { width: rect.w, height: rect.h, left: -rect.w / 2, top: 0 }
+    : { width: rect.w, height: rect.h, left: 0, top: -rect.h / 2 };
+  const fullFaceStyle: CSSProperties = {
+    width: rect.w,
+    height: rect.h,
+    left: 0,
+    top: 0,
+  };
 
   return (
     <div
-      className={`page-turn ${hfold ? "hfold" : "vfold"}${settling ? " settling" : ""}${waiting ? " waiting" : ""}`}
-      style={
-        {
-          left: rect.x,
-          top: rect.y,
-          width: rect.w,
-          height: rect.h,
-          "--back-bg": backBg,
-        } as CSSProperties
-      }
+      className={`page-turn ${hfold ? "hfold" : "vfold"} ${phase}${settling ? " settling" : ""}${waiting ? " waiting" : ""}`}
+      style={rootStyle}
       aria-hidden="true"
     >
       <div className="turn-scene">
         <div className="turn-sheet">
-          <div className="sheet-fixed">
-            <div className="fixed-front">
-              <div
-                className="sheet-face"
-                style={
-                  hfold
-                    ? {
-                        width: rect.w,
-                        height: rect.h,
-                        left: -rect.w / 2,
-                        top: 0,
-                      }
-                    : {
-                        width: rect.w,
-                        height: rect.h,
-                        left: 0,
-                        top: -rect.h / 2,
-                      }
-                }
-              >
-                <TileFace
-                  item={oldItem}
-                  width={rect.w}
-                  height={rect.h}
-                  hidden
-                  variant={variant}
-                />
+          {phase === "fallback" ? (
+            <div className="sheet-fixed">
+              <div className="fixed-front">
+                <div className="sheet-face" style={fixedHalfStyle}>
+                  <TileFace
+                    item={oldItem}
+                    width={rect.w}
+                    height={rect.h}
+                    hidden
+                    variant={variant}
+                  />
+                </div>
               </div>
+              <div className="fixed-back" />
             </div>
-            <div className="fixed-back" />
-          </div>
+          ) : null}
 
-          <div className="sheet-free" ref={sheetFreeRef}>
-            {strips.map((strip, index) => (
-              <div
-                key={strip.key}
-                ref={(el) => {
-                  stripRefs.current[index] = el;
-                }}
-                className="leaf-strip"
-                style={strip.style}
-              >
-                <div className="leaf-face leaf-front">
-                  <div className="sheet-face" style={strip.frontStyle}>
+          <div ref={clockRef} className="sheet-free">
+            {phase === "fallback" ? (
+              <>
+                <div className="free-front">
+                  <div className="sheet-face" style={fullFaceStyle}>
                     <TileFace
                       item={oldItem}
                       width={rect.w}
@@ -317,10 +277,10 @@ export default function PageTurn({
                     />
                   </div>
                 </div>
-                <div className="leaf-face leaf-back">
+                <div className="free-back">
                   {newItem ? (
-                    <div className="leaf-back-content">
-                      <div className="sheet-face" style={strip.backStyle}>
+                    <div className="back-content">
+                      <div className="sheet-face" style={fixedHalfStyle}>
                         <TileFace
                           item={newItem}
                           width={rect.w}
@@ -332,11 +292,58 @@ export default function PageTurn({
                     </div>
                   ) : null}
                 </div>
-              </div>
-            ))}
+              </>
+            ) : null}
           </div>
         </div>
       </div>
+
+      <canvas ref={canvasRef} className="page-turn-canvas" />
+
+      {phase === "preparing" ? (
+        <div className="turn-placeholder">
+          <TileFace
+            item={oldItem}
+            width={rect.w}
+            height={rect.h}
+            hidden
+            variant={variant}
+          />
+        </div>
+      ) : null}
+
+      {!waiting && phase === "preparing" ? (
+        <div className="page-snapshot-layer" aria-hidden="true">
+          <div
+            ref={oldSnapshotRef}
+            className="page-snapshot"
+            style={{ width: rect.w, height: rect.h }}
+          >
+            <TileFace
+              item={oldItem}
+              width={rect.w}
+              height={rect.h}
+              hidden
+              variant={variant}
+            />
+          </div>
+          {newItem ? (
+            <div
+              ref={newSnapshotRef}
+              className="page-snapshot"
+              style={{ width: rect.w, height: rect.h }}
+            >
+              <TileFace
+                item={newItem}
+                width={rect.w}
+                height={rect.h}
+                hidden
+                variant={variant}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
