@@ -25,7 +25,7 @@ function decodeEntities(value: string): string {
     });
 }
 
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return decodeEntities(
     String(html || "")
       .replace(/<br\s*\/?>/gi, " ")
@@ -36,7 +36,7 @@ function plainText(html: string): string {
     .trim();
 }
 
-function shorten(text: string, maxLength: number): string {
+export function shorten(text: string, maxLength: number): string {
   const value = text.trim();
   if (value.length <= maxLength) return value;
   const sliced = value.slice(0, maxLength);
@@ -55,10 +55,9 @@ function shorten(text: string, maxLength: number): string {
 function extractGlance(rawBody: string): {
   lead: string;
   stats: GlanceStat[];
-  points: string[];
 } {
   const html = String(rawBody || "");
-  if (!html.trim()) return { lead: "", stats: [], points: [] };
+  if (!html.trim()) return { lead: "", stats: [] };
 
   const paragraphMatches = Array.from(
     html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)
@@ -94,17 +93,9 @@ function extractGlance(rawBody: string): {
     if (value && label) stats.push({ value, label });
   }
 
-  const points = extraParagraphs
-    .filter((text) => text !== lead)
-    .filter((text) => !/^이 기사는\b/.test(text))
-    .slice(0, stats.length >= 3 ? 1 : 2)
-    .map((text) => shorten(text, 78))
-    .filter(Boolean);
-
   return {
     lead: lead ? shorten(lead, 170) : "",
     stats,
-    points,
   };
 }
 
@@ -146,14 +137,6 @@ export default function ArticleGlance({ rawBody }: ArticleGlanceProps) {
             </div>
           ))}
         </div>
-      ) : null}
-
-      {glance.points.length ? (
-        <ul className="glance-points">
-          {glance.points.map((point, index) => (
-            <li key={index}>{point}</li>
-          ))}
-        </ul>
       ) : null}
     </section>
   );

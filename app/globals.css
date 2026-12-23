@@ -2369,3 +2369,100 @@ body.folding .tile:hover .tile-photo img {
     animation: none;
   }
 }
+
+/* ---------- why is this trending card ---------- */
+.article-why {
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid #2a3648;
+  border-radius: 14px;
+  background:
+    radial-gradient(110% 120% at 100% 0%, rgba(251, 191, 36, 0.08), transparent 55%),
+    #0d1521;
+}
+
+.why-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #fcd34d;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+}
+
+.why-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.13);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.why-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.why-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.why-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 3px 0;
+  border-radius: 7px;
+  border: 1px solid #28425a;
+  background: rgba(125, 211, 252, 0.1);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.why-current .why-label {
+  border-color: #5b4724;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+}
+
+.why-outlook .why-label {
+  border-color: #245445;
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+
+.why-text {
+  color: #dbe7f5;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.62;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.why-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
+  vertical-align: 1px;
+}

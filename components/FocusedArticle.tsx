@@ -14,6 +14,7 @@ import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
 import ArticleGlance, { stripIntroParagraph } from "./ArticleGlance";
+import ArticleWhyCard from "./ArticleWhyCard";
 import GlossarySheet from "./GlossarySheet";
 import { SourceIconRow } from "./SourceIcon";
 
@@ -495,6 +496,7 @@ function ArticleSlide({
         ) : null}
 
         <ArticleGlance rawBody={body || ""} />
+        <ArticleWhyCard rawBody={body || ""} />
 
         {body ? (
           htmlBody ? (

@@ -10,6 +10,7 @@ import { SITE_NAME } from "@/lib/site";
 import type { Item, Mode } from "@/lib/types";
 
 import ArticleGlance, { stripIntroParagraph } from "./ArticleGlance";
+import ArticleWhyCard from "./ArticleWhyCard";
 import GlossarySheet from "./GlossarySheet";
 import { SourceIconRow } from "./SourceIcon";
 
@@ -118,6 +119,7 @@ export default function ArticleArchiveView({
             ) : null}
 
             <ArticleGlance rawBody={body || ""} />
+        <ArticleWhyCard rawBody={body || ""} />
 
             {body ? (
               htmlBody ? (
