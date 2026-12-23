@@ -1412,28 +1412,28 @@ class OpsToolApp:
             ):
                 self._log(
                     "info",
-                    "로그인 창을 닫고 게시용 Chrome 창을 엽니다. (대기 "
+                    "로그인 창을 닫지 않고 그대로 이어서 게시합니다. (대기 "
                     f"{pending}개)",
                 )
             elif pending > 0 and today_count >= daily_limit:
                 self._log(
                     "info",
-                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. 오늘 게시 한도"
+                    "로그인 창은 열린 상태로 유지됩니다. 오늘 게시 한도"
                     f"({today_count}/{daily_limit}개)에 도달해 내일 게시합니다. "
                     f"(대기 {pending}개)",
                 )
             elif pending > 0:
                 self._log(
                     "info",
-                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. 현재 게시 가능 시간이 아니어서 "
+                    "로그인 창은 열린 상태로 유지됩니다. 현재 게시 가능 시간이 아니어서 "
                     f"다음 시간({naver_blog.posting_window_label(self.blog_config)})에 게시합니다. "
                     f"(대기 {pending}개)",
                 )
             else:
                 self._log(
                     "info",
-                    "로그인 창은 세션 저장 후 자동으로 닫힙니다. "
-                    "현재 대기 중인 새 이슈가 없어 게시 창은 열지 않습니다.",
+                    "로그인 창은 열린 상태로 유지됩니다. "
+                    "현재 대기 중인 새 이슈가 없어 게시하지 않습니다.",
                 )
             self._maybe_start_blog_post()
         elif kind == "blog_login_error":

@@ -16,6 +16,9 @@ import json
 import os
 import re
 import shutil
+import signal
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -33,6 +36,7 @@ THUMBNAILS_DIR = DRAFTS_DIR / "thumbnails"
 BLOG_LOG_FILE = DRAFTS_DIR / "blog.log"
 PROFILE_DIR = BASE_DIR / ".naver_blog_profile"
 SESSION_COOKIE_FILE = PROFILE_DIR / "session_cookies.json"
+BROWSER_SESSION_FILE = PROFILE_DIR / "browser_cdp.json"
 
 DEFAULT_CONFIG: dict = {
     "auto_post": True,
@@ -791,29 +795,182 @@ def _restore_session_cookies(context) -> int:
         return 0
 
 
-def _launch_browser(playwright, *, headless: bool, persistent: bool):
-    channel = os.environ.get("NAVER_BLOG_CHROME_CHANNEL", "chrome")
-    if persistent:
+def _find_chrome_binary() -> str:
+    override = (
+        os.environ.get("NAVER_BLOG_CHROME_PATH")
+        or os.environ.get("CHROME_PATH")
+        or ""
+    ).strip()
+    if override:
+        return override
+    channel = os.environ.get("NAVER_BLOG_CHROME_CHANNEL", "chrome").strip()
+    candidates: list[str] = []
+    if channel and channel not in ("chrome", "chromium"):
+        found = shutil.which(channel)
+        if found:
+            candidates.append(found)
+    candidates.extend(
+        [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            shutil.which("google-chrome") or "",
+            shutil.which("chromium") or "",
+            shutil.which("chromium-browser") or "",
+        ]
+    )
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return candidate
+    raise RuntimeError(
+        "Chrome 실행 파일을 찾지 못했습니다. NAVER_BLOG_CHROME_PATH로 경로를 지정해 주세요."
+    )
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _save_browser_session(port: int, pid: int) -> None:
+    try:
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-        context = playwright.chromium.launch_persistent_context(
-            user_data_dir=str(PROFILE_DIR),
-            channel=channel,
-            headless=headless,
-            viewport={"width": 1280, "height": 900},
-            locale="ko-KR",
-            timezone_id="Asia/Seoul",
-            args=["--no-first-run", "--no-default-browser-check"],
+        BROWSER_SESSION_FILE.write_text(
+            json.dumps({"port": port, "pid": pid, "startedAt": _now_iso()}),
+            encoding="utf-8",
         )
-        _restore_session_cookies(context)
-        for origin in ("https://blog.naver.com", "https://nid.naver.com"):
+    except Exception:
+        pass
+
+
+def _connect_managed_browser(playwright):
+    """이미 열려 있는 전용 Chrome 창에 CDP로 다시 연결한다."""
+    try:
+        if not BROWSER_SESSION_FILE.exists():
+            return None
+        data = json.loads(BROWSER_SESSION_FILE.read_text(encoding="utf-8"))
+        port = int(data.get("port") or 0)
+        if port <= 0:
+            return None
+        browser = playwright.chromium.connect_over_cdp(
+            f"http://127.0.0.1:{port}", timeout=1500
+        )
+        if not browser.contexts:
             try:
-                context.grant_permissions(
-                    ["clipboard-read", "clipboard-write"], origin=origin
-                )
+                browser.close()
             except Exception:
                 pass
-        return context
-    return playwright.chromium.launch(channel=channel, headless=headless)
+            return None
+        return browser
+    except Exception:
+        return None
+
+
+def _managed_browser_field(pid: int, field: str) -> str:
+    try:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", f"{field}="],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        return result.stdout.strip()
+    except Exception:
+        return ""
+
+
+def _shutdown_managed_browser() -> None:
+    """관리 중인 전용 Chrome 프로세스를 종료한다 (명시적 세션 종료 시에만 사용)."""
+    try:
+        data = json.loads(BROWSER_SESSION_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+    pid = data.get("pid")
+    if isinstance(pid, int) and pid > 1:
+        command = _managed_browser_field(pid, "command")
+        if str(PROFILE_DIR) in command:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                state = _managed_browser_field(pid, "stat")
+                if not state or state.startswith("Z"):
+                    break
+                time.sleep(0.15)
+    try:
+        BROWSER_SESSION_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _launch_browser(playwright, *, headless: bool, persistent: bool):
+    channel = os.environ.get("NAVER_BLOG_CHROME_CHANNEL", "chrome")
+    if not persistent:
+        return playwright.chromium.launch(channel=channel, headless=headless)
+
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    browser = _connect_managed_browser(playwright)
+    if browser is None:
+        port = _free_port()
+        args = [
+            _find_chrome_binary(),
+            f"--user-data-dir={PROFILE_DIR}",
+            f"--remote-debugging-port={port}",
+            "--remote-debugging-address=127.0.0.1",
+            "--window-size=1280,900",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-blink-features=AutomationControlled",
+            "--lang=ko-KR",
+        ]
+        if headless:
+            args.append("--headless=new")
+        args.append("about:blank")
+        process = subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+        endpoint = f"http://127.0.0.1:{port}"
+        deadline = time.time() + 15
+        last_error = ""
+        while time.time() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(
+                    "전용 Chrome이 즉시 종료되었습니다. "
+                    f"프로필이 다른 Chrome 창에서 사용 중일 수 있습니다. ({PROFILE_DIR})"
+                )
+            try:
+                browser = playwright.chromium.connect_over_cdp(
+                    endpoint, timeout=2000
+                )
+                break
+            except Exception as exc:
+                last_error = str(exc)
+                time.sleep(0.3)
+        if browser is None:
+            try:
+                process.terminate()
+            except Exception:
+                pass
+            raise RuntimeError(f"전용 Chrome CDP 연결에 실패했습니다: {last_error}")
+        _save_browser_session(port, process.pid)
+
+    context = browser.contexts[0]
+    _restore_session_cookies(context)
+    for origin in ("https://blog.naver.com", "https://nid.naver.com"):
+        try:
+            context.grant_permissions(
+                ["clipboard-read", "clipboard-write"], origin=origin
+            )
+        except Exception:
+            pass
+    return context
 
 
 def _has_login_cookies(context) -> bool:
@@ -1179,10 +1336,7 @@ def login_naver_blog(
                     _save_session_cookies(context)
                 except Exception:
                     pass
-                try:
-                    context.close()
-                except Exception:
-                    pass
+                # 브라우저 창은 닫지 않고 다음 게시에서 그대로 재사용한다.
     finally:
         _BROWSER_LOCK.release()
 
@@ -1196,13 +1350,8 @@ def logout_naver_blog(emit: Emit | None = None) -> dict:
         _emit(emit, "info", "네이버 로그인 세션을 종료합니다.")
         with sync_playwright() as p:
             context = _launch_browser(p, headless=True, persistent=True)
-            try:
-                context.clear_cookies()
-            finally:
-                try:
-                    context.close()
-                except Exception:
-                    pass
+            context.clear_cookies()
+        _shutdown_managed_browser()
         try:
             SESSION_COOKIE_FILE.unlink(missing_ok=True)
         except OSError:
@@ -1973,10 +2122,7 @@ def _post_to_naver_blog(
                 _save_session_cookies(context)
             except Exception:
                 pass
-            try:
-                context.close()
-            except Exception:
-                pass
+            # 게시 후에도 Chrome 창을 유지해 다음 글이 같은 창에서 이어서 작성되게 한다.
 
 
 # ---------------------------------------------------------------- queue worker
