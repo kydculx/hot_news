@@ -1153,8 +1153,8 @@ body.folding .tile:hover .tile-photo img {
 .turn-scene {
   position: absolute;
   inset: 0;
-  -webkit-perspective: 800px;
-  perspective: 800px;
+  -webkit-perspective: 720px;
+  perspective: 720px;
   -webkit-perspective-origin: 50% 50%;
   perspective-origin: 50% 50%;
 }
@@ -1344,6 +1344,89 @@ body.folding .tile:hover .tile-photo img {
 
 .back-content .sheet-face .tk {
   animation: none !important;
+}
+
+/* ---------- curved page turn leaves ---------- */
+.leaf-strip {
+  position: absolute;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.page-turn.hfold .leaf-strip {
+  transform-origin: 100% 50%;
+}
+
+.page-turn.vfold .leaf-strip {
+  transform-origin: 50% 100%;
+}
+
+.leaf-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--back-bg, #1b2433);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
+.leaf-face.leaf-front {
+  transform: translateZ(0.2px);
+}
+
+.page-turn.hfold .leaf-face.leaf-back {
+  transform: rotateY(180deg) translateZ(0.2px);
+}
+
+.page-turn.vfold .leaf-face.leaf-back {
+  transform: rotateX(180deg) translateZ(0.2px);
+}
+
+.leaf-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: #02060c;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.page-turn.hfold .leaf-face::after {
+  opacity: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(2, 6, 12, var(--leaf-shade-a, 0)) 0%,
+    rgba(2, 6, 12, var(--leaf-shade-b, 0)) 100%
+  );
+}
+
+.page-turn.vfold .leaf-face::after {
+  opacity: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(2, 6, 12, var(--leaf-shade-a, 0)) 0%,
+    rgba(2, 6, 12, var(--leaf-shade-b, 0)) 100%
+  );
+}
+
+.leaf-back-content {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.sheet-face .tile-photo img {
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+.sheet-face .tile-photo::before {
+  display: none;
 }
 
 @keyframes foldH {

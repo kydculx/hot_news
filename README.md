@@ -38,7 +38,8 @@
 
 ### 갱신·접힘 애니메이션
 - 변경·추가·삭제된 타일만 3D 페이지 턴 애니메이션으로 갱신
-  - 가로 타일은 좌우, 세로 타일은 위아래로 180° 접힘
+  - 가로 타일은 좌우, 세로 타일은 위아래로 180° 넘김
+  - 페이지를 여러 조각으로 나눠 공중에서 곡선으로 휘어지며 넘어가고, 굴곡에 따른 음영·앞/뒷면 전환 적용
   - 접힘 좌표를 타일 크기에 맞추고, 마지막 구간은 동일 화면끼리 합침
   - 여러 타일이 바뀌면 소그룹으로 묶어 순차 처리
 - `prefers-reduced-motion`에서는 접힘·반사·shimmer 애니메이션을 최소화
@@ -276,7 +277,7 @@ cd /Users/kyd/projects/hot_news
 | `components/GlossarySheet.tsx` | 용어 풀이 하단 시트 |
 | `components/SourceIcon.tsx` | 출처 아이콘 및 원문 링크 |
 | `components/BreakingTicker.tsx` | 속보 티커 (일시정지 지원) |
-| `components/PageTurn.tsx` | 3D 페이지 턴 접힘 |
+| `components/PageTurn.tsx` | 3D 페이지 턴 곡면 접힘 |
 | `components/GlassTileReflection.tsx` | 호버 유리 반사 효과 |
 | `components/TileLoadingGrid.tsx` | 타일 로딩 스켈레톤 |
 | `lib/data.ts` | Supabase/로컬 데이터 읽기, 홈 목록 최소화 |
