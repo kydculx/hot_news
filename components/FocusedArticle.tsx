@@ -12,6 +12,7 @@ import { sanitizeArticleHtml } from "@/lib/sanitize-html";
 import { getSafeArticleVideos } from "@/lib/video";
 import type { Item } from "@/lib/types";
 
+import ArticleGlance, { stripIntroParagraph } from "./ArticleGlance";
 import { SourceIconRow } from "./SourceIcon";
 
 export interface FocusOrigin {
@@ -251,7 +252,7 @@ function ArticleSlide({
   const body = aiSummary || item.content || item.summary;
   const htmlBody = useMemo(() => {
     if (!body || !/<\/?[a-z][^>]*>/i.test(body)) return null;
-    const sanitized = sanitizeArticleHtml(body);
+    const sanitized = sanitizeArticleHtml(stripIntroParagraph(body));
     return sanitized.trim() ? sanitized : null;
   }, [body]);
   const videos = useMemo(() => getSafeArticleVideos(item.videos), [item.videos]);
@@ -489,11 +490,7 @@ function ArticleSlide({
           </div>
         ) : null}
 
-        {aiSummary ? (
-          <div className="mb-2 inline-flex items-center rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.3px] text-[#7dd3fc]">
-            쉽게설명
-          </div>
-        ) : null}
+        <ArticleGlance rawBody={body || ""} />
 
         {body ? (
           htmlBody ? (
