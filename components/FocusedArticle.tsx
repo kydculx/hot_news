@@ -498,38 +498,64 @@ function ArticleSlide({
           </div>
         ) : null}
 
-        <ArticleGlance rawBody={body || ""} />
-        <ArticleWhyCard rawBody={body || ""} />
-
-        {body ? (
-          htmlBody ? (
-            <div
-              ref={articleRef}
-              className="article-content"
-              onClick={(event) => {
-                const target = (event.target as Element | null)?.closest<HTMLElement>(
-                  ".glossary-term"
-                );
-                if (!target) return;
-                const term = target.dataset.glossary;
-                if (term) setGlossaryTerm(term);
-              }}
-              dangerouslySetInnerHTML={{ __html: htmlBody }}
-            />
-          ) : (
-            <p className="m-0 whitespace-pre-line text-[16px] leading-[1.72] text-[#cbd5e1] [word-break:keep-all]">
-              {body}
-            </p>
-          )
+        {loading && !body ? (
+          <div
+            className="article-skeleton"
+            role="status"
+            aria-label="본문을 불러오는 중"
+          >
+            <div className="sk-card">
+              <div className="sk-line sk-pill" />
+              <div className="sk-line sk-title" />
+              <div className="sk-grid">
+                <div className="sk-stat" />
+                <div className="sk-stat" />
+                <div className="sk-stat" />
+                <div className="sk-stat" />
+              </div>
+            </div>
+            <div className="sk-body">
+              <div className="sk-line" style={{ width: "96%" }} />
+              <div className="sk-line" style={{ width: "88%" }} />
+              <div className="sk-line" style={{ width: "72%" }} />
+              <div className="sk-line" style={{ width: "94%" }} />
+              <div className="sk-line" style={{ width: "64%" }} />
+            </div>
+          </div>
         ) : (
-          <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
-            {loading
-              ? "본문을 불러오는 중…"
-              : "본문 요약이 없습니다."}
-          </p>
+          <>
+            <ArticleGlance rawBody={body || ""} />
+            <ArticleWhyCard rawBody={body || ""} />
+
+            {body ? (
+              htmlBody ? (
+                <div
+                  ref={articleRef}
+                  className="article-content"
+                  onClick={(event) => {
+                    const target = (
+                      event.target as Element | null
+                    )?.closest<HTMLElement>(".glossary-term");
+                    if (!target) return;
+                    const term = target.dataset.glossary;
+                    if (term) setGlossaryTerm(term);
+                  }}
+                  dangerouslySetInnerHTML={{ __html: htmlBody }}
+                />
+              ) : (
+                <p className="m-0 whitespace-pre-line text-[16px] leading-[1.72] text-[#cbd5e1] [word-break:keep-all]">
+                  {body}
+                </p>
+              )
+            ) : (
+              <p className="m-0 text-[15px] leading-[1.7] text-[#94a3b8]">
+                본문 요약이 없습니다.
+              </p>
+            )}
+          </>
         )}
 
-        {videos.length ? (
+        {active && videos.length ? (
           <section
             className="mt-5"
             aria-label="관련 영상"

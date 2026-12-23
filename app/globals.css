@@ -2616,3 +2616,96 @@ body.folding .tile:hover .tile-photo img {
     line-height: 1.82;
   }
 }
+
+/* ---------- detail loading skeleton ---------- */
+.article-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sk-card {
+  padding: 14px;
+  border: 1px solid #223449;
+  border-radius: 14px;
+  background: #0f1520;
+}
+
+.sk-line,
+.sk-stat {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #182536;
+}
+
+.sk-line::after,
+.sk-stat::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 15%,
+    rgba(186, 230, 253, 0.09) 45%,
+    transparent 75%
+  );
+  transform: translateX(-100%);
+  animation: articleSkeletonShimmer 1.7s ease-in-out infinite;
+}
+
+.sk-pill {
+  width: 72px;
+  height: 12px;
+  border-radius: 999px;
+  margin-bottom: 12px;
+}
+
+.sk-title {
+  width: 92%;
+  height: 17px;
+  margin-bottom: 8px;
+}
+
+.sk-title + .sk-title,
+.sk-card > .sk-title:last-of-type {
+  width: 68%;
+}
+
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.sk-stat {
+  height: 62px;
+  border-radius: 9px;
+}
+
+.sk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.sk-body .sk-line {
+  height: 13px;
+}
+
+@keyframes articleSkeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-line::after,
+  .sk-stat::after {
+    animation: none;
+  }
+}
