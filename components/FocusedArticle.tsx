@@ -491,7 +491,7 @@ function ArticleSlide({
         </div>
       </div>
 
-        <div className="px-5 py-4 sm:px-7 sm:py-5">
+        <div className="article-body-wrap px-5 py-4 sm:px-7 sm:py-5">
         {isSearch ? (
           <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
             {aiTitle || item.title || item.keyword}

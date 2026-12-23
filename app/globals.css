@@ -2483,3 +2483,136 @@ body.folding .tile:hover .tile-photo img {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+
+/* ---------- comfortable reading layout ---------- */
+.article-body-wrap {
+  width: 100%;
+  max-width: 700px;
+  margin-inline: auto;
+}
+
+.article-content {
+  color: #d5deea;
+  font-size: 16px;
+  line-height: 1.82;
+  letter-spacing: -0.12px;
+}
+
+.article-content p {
+  margin: 0 0 1.08em;
+}
+
+.article-content p:last-child {
+  margin-bottom: 0;
+}
+
+.article-content h1,
+.article-content h2,
+.article-content h3,
+.article-content h4 {
+  margin: 1.5em 0 0.7em;
+  color: #f8fafc;
+  line-height: 1.4;
+  letter-spacing: -0.2px;
+}
+
+.article-content h2,
+.article-content h3 {
+  padding-left: 10px;
+  border-left: 3px solid #38bdf8;
+}
+
+.article-content h1:first-child,
+.article-content h2:first-child,
+.article-content h3:first-child {
+  margin-top: 0;
+}
+
+.article-content .news-stats,
+.article-content .news-diagram,
+.article-content .news-bars {
+  margin: 1.4em 0;
+}
+
+.article-content img {
+  margin: 1.1em auto;
+  border-radius: 10px;
+}
+
+.article-content blockquote {
+  margin: 1.2em 0;
+  line-height: 1.8;
+}
+
+.article-content ul,
+.article-content ol {
+  margin: 0.8em 0 1.05em;
+  padding-left: 1.35em;
+}
+
+.article-content li {
+  margin: 0.38em 0;
+  line-height: 1.78;
+}
+
+.article-content table {
+  margin: 1.3em 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.article-content th,
+.article-content td {
+  padding: 10px 12px;
+}
+
+.article-glance,
+.article-why {
+  margin-bottom: 20px;
+}
+
+.glance-lead {
+  line-height: 1.7;
+  letter-spacing: -0.1px;
+}
+
+.why-text {
+  line-height: 1.7;
+}
+
+@media (max-width: 640px) {
+  .article-body-wrap {
+    padding-top: 18px;
+    padding-bottom: 18px;
+  }
+
+  .article-content {
+    font-size: 16px;
+    line-height: 1.86;
+    letter-spacing: -0.05px;
+  }
+
+  .article-content p {
+    margin-bottom: 1.12em;
+  }
+
+  .article-content .news-stats,
+  .article-content .news-diagram,
+  .article-content .news-bars {
+    margin: 1.5em 0;
+  }
+
+  .article-content table {
+    font-size: 13px;
+    line-height: 1.62;
+  }
+
+  .article-content th,
+  .article-content td {
+    padding: 9px 10px;
+  }
+
+  .article-content li {
+    line-height: 1.82;
+  }
+}

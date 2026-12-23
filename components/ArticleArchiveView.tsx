@@ -114,7 +114,7 @@ export default function ArticleArchiveView({
             </div>
           </div>
 
-          <div className="px-5 py-5 sm:px-7 sm:py-6">
+          <div className="article-body-wrap px-5 py-5 sm:px-7 sm:py-6">
             {isSearch ? (
               <div className="mb-3 text-[14px] font-bold leading-snug text-[#e4edf8] [word-break:keep-all]">
                 {title}
