@@ -6,10 +6,7 @@ import type { CSSProperties } from "react";
 import { PageCurlRenderer } from "@/lib/page-curl-renderer";
 import { tileBackground } from "@/lib/display";
 import type { Rect } from "@/lib/layout";
-import {
-  captureTileFaceSnapshot,
-  solidColorCanvas,
-} from "@/lib/tile-snapshot";
+import { captureTileFaceSnapshot } from "@/lib/tile-snapshot";
 import type { Item } from "@/lib/types";
 
 import TileFace from "./TileFace";
@@ -64,7 +61,6 @@ export default function PageTurn({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const clockRef = useRef<HTMLDivElement | null>(null);
   const oldSnapshotRef = useRef<HTMLDivElement | null>(null);
-  const newSnapshotRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<PageCurlRenderer | null>(null);
   const rendererKeyRef = useRef("");
 
@@ -80,8 +76,6 @@ export default function PageTurn({
     if (waiting) return;
     const oldElement = oldSnapshotRef.current;
     if (!oldElement) return;
-    const newElement = newSnapshotRef.current;
-    if (newItem && !newElement) return;
 
     let cancelled = false;
     const dpr = Math.min(
@@ -96,20 +90,9 @@ export default function PageTurn({
       variant,
       dpr
     );
-    const toPromise =
-      newItem && newElement
-        ? captureTileFaceSnapshot(
-            newElement,
-            newItem,
-            rect.w,
-            rect.h,
-            variant,
-            dpr
-          )
-        : Promise.resolve(solidColorCanvas(backBg));
 
-    Promise.all([fromPromise, toPromise])
-      .then(([from, to]) => {
+    fromPromise
+      .then((from) => {
         if (cancelled) return;
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -125,7 +108,7 @@ export default function PageTurn({
           rendererRef.current = renderer;
           rendererKeyRef.current = key;
         }
-        renderer.setTextures(from, to);
+        renderer.setTexture(from);
         renderer.render(0);
         if (cancelled) return;
         setPhase("ready");
@@ -137,15 +120,7 @@ export default function PageTurn({
     return () => {
       cancelled = true;
     };
-  }, [
-    backBg,
-    newItem,
-    oldItem,
-    rect.h,
-    rect.w,
-    variant,
-    waiting,
-  ]);
+  }, [oldItem, rect.h, rect.w, variant, waiting]);
 
   useEffect(() => {
     if (phase !== "ready" || waiting) return;
@@ -327,21 +302,6 @@ export default function PageTurn({
               variant={variant}
             />
           </div>
-          {newItem ? (
-            <div
-              ref={newSnapshotRef}
-              className="page-snapshot"
-              style={{ width: rect.w, height: rect.h }}
-            >
-              <TileFace
-                item={newItem}
-                width={rect.w}
-                height={rect.h}
-                hidden
-                variant={variant}
-              />
-            </div>
-          ) : null}
         </div>
       ) : null}
     </div>

@@ -3,7 +3,6 @@ import type { Item } from "@/lib/types";
 const MAX_IMAGE_BYTES = 8_000_000;
 const SNAPSHOT_CACHE_LIMIT = 16;
 const snapshotCache = new Map<string, Promise<HTMLCanvasElement>>();
-const solidColorCache = new Map<string, HTMLCanvasElement>();
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -111,33 +110,4 @@ export function captureTileFaceSnapshot(
     if (snapshotCache.get(key) === promise) snapshotCache.delete(key);
   });
   return promise;
-}
-
-/** CSS 색상 문자열(color-mix 포함)을 실제 RGB 색으로 풀어 단색 캔버스를 만든다. */
-export function solidColorCanvas(cssColor: string): HTMLCanvasElement {
-  const cached = solidColorCache.get(cssColor);
-  if (cached) return cached;
-
-  let resolved = "#0d1724";
-  try {
-    const probe = document.createElement("div");
-    probe.style.cssText = `position:fixed;left:-9999px;top:0;width:1px;height:1px;background:${cssColor}`;
-    document.body.appendChild(probe);
-    const computed = window.getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    if (computed && computed !== "rgba(0, 0, 0, 0)") resolved = computed;
-  } catch {
-    // 기본 색상으로 폴백한다.
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = 2;
-  canvas.height = 2;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = resolved;
-    ctx.fillRect(0, 0, 2, 2);
-  }
-  solidColorCache.set(cssColor, canvas);
-  return canvas;
 }

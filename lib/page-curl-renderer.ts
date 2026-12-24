@@ -58,7 +58,6 @@ precision mediump float;
 #endif
 
 uniform sampler2D uFromTex;
-uniform sampler2D uToTex;
 uniform float uProgress;
 
 varying vec2 vUv;
@@ -71,10 +70,6 @@ const float SHARPNESS = 3.0;
 
 vec4 getFromColor(vec2 p) {
   return texture2D(uFromTex, clamp(p, 0.0, 1.0));
-}
-
-vec4 getToColor(vec2 p) {
-  return texture2D(uToTex, clamp(p, 0.0, 1.0));
 }
 
 vec3 hitPoint(float hitAngle, vec3 point, mat3 rrotation) {
@@ -122,7 +117,8 @@ vec4 seeThrough(
     yc <= 0.0 &&
     (point.x < 0.0 || point.y < 0.0 || point.x > 1.0 || point.y > 1.0)
   ) {
-    return getToColor(p);
+    // 새 페이지는 투명하게 비워 실제 DOM 타일이 그대로 보이게 한다.
+    return vec4(0.0);
   }
   if (yc > 0.0) return getFromColor(p);
   vec4 color = getFromColor(point.xy);
@@ -143,7 +139,7 @@ vec4 seeThroughWithShadow(
   if (shadow < 0.0) shadow = 0.0;
   else shadow *= amount;
   vec4 sc = seeThrough(yc, p, rotation, rrotation, cylinderAngle, cylinderRadius);
-  sc.rgb -= shadow;
+  sc.rgb = max(sc.rgb - vec3(shadow) * sc.a, vec3(0.0));
   return sc;
 }
 
@@ -187,8 +183,8 @@ vec4 behindSurface(
   } else {
     shado = 0.0;
   }
-  vec3 base = getToColor(p).rgb;
-  return vec4(base - vec3(shado), 1.0);
+  // 그림자만 반투명 검정으로 그리고, 아래의 실제 새 타일 DOM 위에 합성한다.
+  return vec4(0.0, 0.0, 0.0, clamp(shado * 1.8, 0.0, 0.85));
 }
 
 void main() {
@@ -197,7 +193,7 @@ void main() {
     return;
   }
   if (uProgress >= 0.9999) {
-    gl_FragColor = vec4(getToColor(vUv).rgb, 1.0);
+    gl_FragColor = vec4(0.0);
     return;
   }
 
@@ -279,7 +275,7 @@ void main() {
     }
   }
 
-  gl_FragColor = vec4(color.rgb, 1.0);
+  gl_FragColor = vec4(color.rgb, clamp(color.a, 0.0, 1.0));
 }
 `;
 
@@ -348,22 +344,20 @@ export class PageCurlRenderer {
   private readonly program: WebGLProgram;
   private readonly quadBuffer: WebGLBuffer;
   private readonly fromTexture: WebGLTexture;
-  private readonly toTexture: WebGLTexture;
   private readonly posAttr: number;
   private readonly uvAttr: number;
   private readonly fromUniform: WebGLUniformLocation;
-  private readonly toUniform: WebGLUniformLocation;
   private readonly progressUniform: WebGLUniformLocation;
   private texturesReady = false;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, options: PageCurlRendererOptions) {
     const gl = canvas.getContext("webgl", {
-      alpha: false,
+      alpha: true,
       antialias: false,
       depth: false,
       stencil: false,
-      premultipliedAlpha: false,
+      premultipliedAlpha: true,
       preserveDrawingBuffer: true,
     });
     if (!gl) throw new Error("WebGL is not available");
@@ -381,7 +375,6 @@ export class PageCurlRenderer {
     this.posAttr = posAttr;
     this.uvAttr = uvAttr;
     this.fromUniform = requiredUniform(gl, this.program, "uFromTex");
-    this.toUniform = requiredUniform(gl, this.program, "uToTex");
     this.progressUniform = requiredUniform(gl, this.program, "uProgress");
 
     const buffer = gl.createBuffer();
@@ -398,10 +391,9 @@ export class PageCurlRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
 
     this.fromTexture = createTexture(gl);
-    this.toTexture = createTexture(gl);
   }
 
-  setTextures(from: TexImageSource, to: TexImageSource): void {
+  setTexture(from: TexImageSource): void {
     if (this.disposed) return;
     const gl = this.gl;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
@@ -418,10 +410,6 @@ export class PageCurlRenderer {
       from
     );
 
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.toTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, to);
-
     this.texturesReady = true;
   }
 
@@ -435,15 +423,12 @@ export class PageCurlRenderer {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.useProgram(this.program);
-    gl.clearColor(0, 0, 0, 1);
+    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.fromTexture);
     gl.uniform1i(this.fromUniform, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.toTexture);
-    gl.uniform1i(this.toUniform, 1);
     gl.uniform1f(this.progressUniform, Math.max(0, Math.min(1, progress)));
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
@@ -462,7 +447,6 @@ export class PageCurlRenderer {
     const gl = this.gl;
     try {
       gl.deleteTexture(this.fromTexture);
-      gl.deleteTexture(this.toTexture);
       gl.deleteBuffer(this.quadBuffer);
       gl.deleteProgram(this.program);
       const extension = gl.getExtension("WEBGL_lose_context");
