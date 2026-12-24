@@ -41,8 +41,8 @@ body {
   overflow: hidden;
   background: #0b0f16;
   color: var(--text);
-  font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
-    "Malgun Gothic", sans-serif;
+  font-family: var(--font-noto-sans-kr), "Noto Sans KR", -apple-system,
+    "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -266,7 +266,7 @@ body {
   border-radius: 0.22em;
   font-size: 1.28em;
   font-weight: 900;
-  line-height: 1.32;
+  line-height: 1.55;
   letter-spacing: -0.045em;
   color: #ffffff;
   background-color: rgba(0, 0, 0, 0.8);

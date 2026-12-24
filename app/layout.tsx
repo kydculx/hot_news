@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Noto_Sans_KR } from "next/font/google";
 
 import {
   SITE_DESCRIPTION,
@@ -8,6 +9,14 @@ import {
 } from "@/lib/site";
 
 import "./globals.css";
+
+const notoSansKr = Noto_Sans_KR({
+  subsets: ["latin"],
+  weight: "variable",
+  display: "swap",
+  preload: true,
+  variable: "--font-noto-sans-kr",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -88,7 +97,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ko">
+    <html lang="ko" className={notoSansKr.variable}>
       <body>{children}</body>
     </html>
   );
