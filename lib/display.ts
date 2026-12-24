@@ -496,7 +496,6 @@ export function highlightKeywordSegments(text: string): KeywordSegment[] {
   const matches: {
     start: number;
     end: number;
-    stemLength: number;
     score: number;
     order: number;
   }[] = [];
@@ -509,8 +508,8 @@ export function highlightKeywordSegments(text: string): KeywordSegment[] {
     if (score > 0 && stem) {
       matches.push({
         start: match.index,
+        // 어간만 자르지 않고 조사·어미가 붙은 원래 단어 전체를 강조한다.
         end: match.index + token.length,
-        stemLength: stem.length,
         score,
         order,
       });
@@ -525,7 +524,7 @@ export function highlightKeywordSegments(text: string): KeywordSegment[] {
       .slice(0, maxHighlights)
       .map((item) => ({
         start: item.start,
-        end: item.start + item.stemLength,
+        end: item.end,
       }));
   } else {
     const rawTokens = [...raw.matchAll(/[\uAC00-\uD7A3A-Za-z0-9]{2,}/g)].map(
@@ -563,7 +562,10 @@ export function highlightKeywordSegments(text: string): KeywordSegment[] {
     const fallback = pickFallback(false) ?? pickFallback(true);
     if (fallback) {
       intervals = [
-        { start: fallback.start, end: fallback.start + fallback.stemLength },
+        {
+          start: fallback.start,
+          end: fallback.start + fallback.text.length,
+        },
       ];
     }
   }
