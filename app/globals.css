@@ -261,6 +261,9 @@ body {
 
 .tile .tk-em,
 .tile-face .tk-em {
+  margin: 0 -0.12em;
+  padding: 0 0.12em;
+  border-radius: 0.22em;
   font-size: 1.28em;
   font-weight: 900;
   line-height: 1.32;
@@ -268,6 +271,8 @@ body {
   color: #ffffff;
   background-color: rgba(0, 0, 0, 0.8);
   text-shadow: 0 1px 14px rgba(0, 0, 0, 0.68);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .tile .t-rank,
