@@ -80,6 +80,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const MODE_SWITCH_MS = 280;
+const MODE_TRANSITION_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** 상단 모드 토글 알약을 페이지 트랙과 같은 진행률(0=핫뉴스, 1=실검)로 움직인다. */
+function setToggleThumbProgress(
+  thumb: HTMLSpanElement | null,
+  progress: number,
+  durationMs: number | null
+): void {
+  if (!thumb) return;
+  thumb.style.transition =
+    durationMs === null
+      ? "none"
+      : `transform ${durationMs}ms ${MODE_TRANSITION_EASE}`;
+  thumb.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
+}
+
 function formatUpdateTime(value: string): string {
   const raw = String(value || "");
   const match = /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw.trim());
@@ -168,6 +185,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const mapRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const toggleThumbRef = useRef<HTMLSpanElement | null>(null);
+  const toggleProgressRef = useRef(0);
+  const toggleReadyRef = useRef(false);
   const trackReadyRef = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
@@ -777,6 +797,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
 
   const modeIndex = mode === "search" ? 1 : 0;
+  /* 상단 토글 알약은 페이지 트랙과 같은 진행률로 직접 움직인다. */
+  useBrowserLayoutEffect(() => {
+    const target = modeIndex;
+    if (!toggleReadyRef.current) {
+      toggleReadyRef.current = true;
+      toggleProgressRef.current = target;
+      setToggleThumbProgress(toggleThumbRef.current, target, null);
+      return;
+    }
+    if (Math.abs(toggleProgressRef.current - target) < 0.001) return;
+    toggleProgressRef.current = target;
+    setToggleThumbProgress(toggleThumbRef.current, target, MODE_SWITCH_MS);
+  }, [modeIndex]);
   useBrowserLayoutEffect(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -787,12 +820,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       track.style.transform = `translate3d(${-modeIndex * 100}%, 0, 0)`;
       return;
     }
-    track.style.transition =
-      "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+    track.style.transition = `transform ${MODE_SWITCH_MS}ms ${MODE_TRANSITION_EASE}`;
     track.style.transform = `translate3d(${-modeIndex * 100}%, 0, 0)`;
     const timer = window.setTimeout(() => {
       if (trackRef.current) trackRef.current.style.transition = "none";
-    }, 300);
+    }, MODE_SWITCH_MS + 20);
     return () => window.clearTimeout(timer);
   }, [modeIndex]);
 
@@ -807,8 +839,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const width = stage.clientWidth || window.innerWidth;
     const nextIndex = next === "search" ? 1 : 0;
     swipeAnimatingRef.current = true;
-    track.style.transition =
-      "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+    toggleProgressRef.current = nextIndex;
+    setToggleThumbProgress(toggleThumbRef.current, nextIndex, MODE_SWITCH_MS);
+    track.style.transition = `transform ${MODE_SWITCH_MS}ms ${MODE_TRANSITION_EASE}`;
     track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
     window.setTimeout(() => {
       if (trackRef.current) {
@@ -821,7 +854,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           swipeAnimatingRef.current = false;
         });
       });
-    }, 280);
+    }, MODE_SWITCH_MS);
   };
 
   const newsAllList = data ? getModeItems(data, "news") : EMPTY_ITEMS;
@@ -1145,6 +1178,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       );
       track.style.transition = "none";
       track.style.transform = `translate3d(${(baseX + clamped).toFixed(1)}px, 0, 0)`;
+      const progress = Math.max(
+        0,
+        Math.min(1, currentIndex - clamped / width)
+      );
+      toggleProgressRef.current = progress;
+      setToggleThumbProgress(toggleThumbRef.current, progress, null);
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
@@ -1179,8 +1218,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         const nextIndex = currentIndex === 0 ? 1 : 0;
         const nextMode: Mode = nextIndex === 1 ? "search" : "news";
         swipeAnimatingRef.current = true;
-        track.style.transition =
-          "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+        toggleProgressRef.current = nextIndex;
+        setToggleThumbProgress(toggleThumbRef.current, nextIndex, MODE_SWITCH_MS);
+        track.style.transition = `transform ${MODE_SWITCH_MS}ms ${MODE_TRANSITION_EASE}`;
         track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
         window.setTimeout(() => {
           if (trackRef.current) {
@@ -1193,8 +1233,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               swipeAnimatingRef.current = false;
             });
           });
-        }, 280);
+        }, MODE_SWITCH_MS);
       } else if (wasHorizontal || cancelled) {
+        toggleProgressRef.current = currentIndex;
+        setToggleThumbProgress(toggleThumbRef.current, currentIndex, 200);
         track.style.transition =
           "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
         track.style.transform = `translate3d(${-currentIndex * width}px, 0, 0)`;
@@ -1441,10 +1483,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
             >
             <span
+              ref={toggleThumbRef}
               aria-hidden="true"
-              className={`absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                mode === "search" ? "translate-x-full" : "translate-x-0"
-              }`}
+              style={{ transform: "translate3d(0%, 0, 0)" }}
+              className="absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)]"
             />
             <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
               <span
