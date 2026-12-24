@@ -760,38 +760,38 @@ export default function FocusedArticle({
         { opacity: 1, transform: "translateY(0px)" },
         { opacity: 0, transform: "translateY(8px)" },
       ],
-      { duration: 240, easing: "ease-in-out", fill: "forwards" }
+      { duration: 180, easing: "ease-in-out", fill: "forwards" }
     );
     heroText?.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 200,
+      duration: 150,
       easing: "ease-in-out",
       fill: "forwards",
     });
     const fadeControlsOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
     closeBtn?.animate(fadeControlsOut, {
-      duration: 150,
+      duration: 120,
       easing: "ease-in-out",
       fill: "forwards",
     });
     shareBtn?.animate(fadeControlsOut, {
-      duration: 150,
+      duration: 120,
       easing: "ease-in-out",
       fill: "forwards",
     });
     nav?.animate(fadeControlsOut, {
-      duration: 150,
+      duration: 120,
       easing: "ease-in-out",
       fill: "forwards",
     });
     badge?.animate(fadeControlsOut, {
-      duration: 150,
+      duration: 120,
       easing: "ease-in-out",
       fill: "forwards",
     });
     if (backdrop) {
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 480,
-        delay: 110,
+        duration: 340,
+        delay: 70,
         easing: "ease-in-out",
         fill: "forwards",
       });
@@ -843,8 +843,8 @@ export default function FocusedArticle({
     }
     const dragged = dragOffsetY > 0.5;
     const animation = card.animate(keyframes, {
-      duration: dragged ? 460 : 520,
-      delay: dragged ? 0 : 110,
+      duration: dragged ? 340 : 380,
+      delay: dragged ? 0 : 70,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
       // 드래그로 닫을 때는 대기 없이 내려온 위치에서 바로 타일 자리로 이동한다.
       fill: "both",
@@ -869,7 +869,7 @@ export default function FocusedArticle({
     const badge = badgeRef.current;
     if (backdrop) {
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 380,
+        duration: 280,
         easing: "ease-in-out",
         fill: "both",
       });
@@ -906,7 +906,7 @@ export default function FocusedArticle({
         ];
       }
       card.animate(keyframes, {
-        duration: 620,
+        duration: 440,
         easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       });
@@ -914,26 +914,26 @@ export default function FocusedArticle({
     // 카드가 확대되는 동안 제목·버튼·본문이 순차적으로 부드럽게 나타남
     const fadeControlsIn = [{ opacity: 0 }, { opacity: 1 }];
     closeBtn?.animate(fadeControlsIn, {
-      duration: 320,
-      delay: 300,
+      duration: 230,
+      delay: 190,
       easing: "ease-in-out",
       fill: "both",
     });
     shareBtn?.animate(fadeControlsIn, {
-      duration: 320,
-      delay: 300,
+      duration: 230,
+      delay: 190,
       easing: "ease-in-out",
       fill: "both",
     });
     nav?.animate(fadeControlsIn, {
-      duration: 320,
-      delay: 300,
+      duration: 230,
+      delay: 190,
       easing: "ease-in-out",
       fill: "both",
     });
     badge?.animate(fadeControlsIn, {
-      duration: 320,
-      delay: 300,
+      duration: 230,
+      delay: 190,
       easing: "ease-in-out",
       fill: "both",
     });
@@ -943,8 +943,8 @@ export default function FocusedArticle({
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 380,
-        delay: 220,
+        duration: 270,
+        delay: 140,
         easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       }
@@ -955,8 +955,8 @@ export default function FocusedArticle({
         { opacity: 1, transform: "translateY(0px)" },
       ],
       {
-        duration: 420,
-        delay: 320,
+        duration: 300,
+        delay: 180,
         easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "both",
       }
