@@ -82,19 +82,64 @@ function sleep(ms: number): Promise<void> {
 
 const MODE_SWITCH_MS = 280;
 const MODE_TRANSITION_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const MODE_LABEL_ACTIVE_RGB = [11, 15, 22] as const;
+const MODE_LABEL_INACTIVE_RGB = [130, 145, 166] as const;
 
-/** 상단 모드 토글 알약을 페이지 트랙과 같은 진행률(0=핫뉴스, 1=실검)로 움직인다. */
-function setToggleThumbProgress(
+function mixChannel(from: number, to: number, progress: number): number {
+  return Math.round(from + (to - from) * progress);
+}
+
+/** 상단 모드 토글의 알약과 라벨 색을 페이지 트랙과 같은 진행률(0=핫뉴스, 1=실검)로 맞춘다. */
+function setToggleVisualProgress(
   thumb: HTMLSpanElement | null,
+  newsLabel: HTMLSpanElement | null,
+  searchLabel: HTMLSpanElement | null,
   progress: number,
   durationMs: number | null
 ): void {
-  if (!thumb) return;
-  thumb.style.transition =
-    durationMs === null
-      ? "none"
-      : `transform ${durationMs}ms ${MODE_TRANSITION_EASE}`;
-  thumb.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
+  const t = Math.max(0, Math.min(1, progress));
+  const transition =
+    durationMs === null ? "none" : `${durationMs}ms ${MODE_TRANSITION_EASE}`;
+  if (thumb) {
+    thumb.style.transition =
+      durationMs === null ? "none" : `transform ${transition}`;
+    thumb.style.transform = `translate3d(${(t * 100).toFixed(2)}%, 0, 0)`;
+  }
+  const colorTransition = transition;
+  if (newsLabel) {
+    newsLabel.style.transition =
+      durationMs === null ? "none" : `color ${colorTransition}`;
+    newsLabel.style.color = `rgb(${mixChannel(
+      MODE_LABEL_ACTIVE_RGB[0],
+      MODE_LABEL_INACTIVE_RGB[0],
+      t
+    )}, ${mixChannel(
+      MODE_LABEL_ACTIVE_RGB[1],
+      MODE_LABEL_INACTIVE_RGB[1],
+      t
+    )}, ${mixChannel(
+      MODE_LABEL_ACTIVE_RGB[2],
+      MODE_LABEL_INACTIVE_RGB[2],
+      t
+    )})`;
+  }
+  if (searchLabel) {
+    searchLabel.style.transition =
+      durationMs === null ? "none" : `color ${colorTransition}`;
+    searchLabel.style.color = `rgb(${mixChannel(
+      MODE_LABEL_INACTIVE_RGB[0],
+      MODE_LABEL_ACTIVE_RGB[0],
+      t
+    )}, ${mixChannel(
+      MODE_LABEL_INACTIVE_RGB[1],
+      MODE_LABEL_ACTIVE_RGB[1],
+      t
+    )}, ${mixChannel(
+      MODE_LABEL_INACTIVE_RGB[2],
+      MODE_LABEL_ACTIVE_RGB[2],
+      t
+    )})`;
+  }
 }
 
 function formatUpdateTime(value: string): string {
@@ -186,6 +231,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const stageRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const toggleThumbRef = useRef<HTMLSpanElement | null>(null);
+  const toggleNewsLabelRef = useRef<HTMLSpanElement | null>(null);
+  const toggleSearchLabelRef = useRef<HTMLSpanElement | null>(null);
   const toggleProgressRef = useRef(0);
   const toggleReadyRef = useRef(false);
   const trackReadyRef = useRef(false);
@@ -797,18 +844,30 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
 
   const modeIndex = mode === "search" ? 1 : 0;
-  /* 상단 토글 알약은 페이지 트랙과 같은 진행률로 직접 움직인다. */
+  /* 상단 토글 알약·라벨은 페이지 트랙과 같은 진행률로 직접 움직인다. */
   useBrowserLayoutEffect(() => {
     const target = modeIndex;
     if (!toggleReadyRef.current) {
       toggleReadyRef.current = true;
       toggleProgressRef.current = target;
-      setToggleThumbProgress(toggleThumbRef.current, target, null);
+      setToggleVisualProgress(
+        toggleThumbRef.current,
+        toggleNewsLabelRef.current,
+        toggleSearchLabelRef.current,
+        target,
+        null
+      );
       return;
     }
     if (Math.abs(toggleProgressRef.current - target) < 0.001) return;
     toggleProgressRef.current = target;
-    setToggleThumbProgress(toggleThumbRef.current, target, MODE_SWITCH_MS);
+    setToggleVisualProgress(
+      toggleThumbRef.current,
+      toggleNewsLabelRef.current,
+      toggleSearchLabelRef.current,
+      target,
+      MODE_SWITCH_MS
+    );
   }, [modeIndex]);
   useBrowserLayoutEffect(() => {
     const track = trackRef.current;
@@ -840,7 +899,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const nextIndex = next === "search" ? 1 : 0;
     swipeAnimatingRef.current = true;
     toggleProgressRef.current = nextIndex;
-    setToggleThumbProgress(toggleThumbRef.current, nextIndex, MODE_SWITCH_MS);
+    setToggleVisualProgress(
+      toggleThumbRef.current,
+      toggleNewsLabelRef.current,
+      toggleSearchLabelRef.current,
+      nextIndex,
+      MODE_SWITCH_MS
+    );
     track.style.transition = `transform ${MODE_SWITCH_MS}ms ${MODE_TRANSITION_EASE}`;
     track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
     window.setTimeout(() => {
@@ -1183,7 +1248,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         Math.min(1, currentIndex - clamped / width)
       );
       toggleProgressRef.current = progress;
-      setToggleThumbProgress(toggleThumbRef.current, progress, null);
+      setToggleVisualProgress(
+        toggleThumbRef.current,
+        toggleNewsLabelRef.current,
+        toggleSearchLabelRef.current,
+        progress,
+        null
+      );
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
@@ -1219,7 +1290,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         const nextMode: Mode = nextIndex === 1 ? "search" : "news";
         swipeAnimatingRef.current = true;
         toggleProgressRef.current = nextIndex;
-        setToggleThumbProgress(toggleThumbRef.current, nextIndex, MODE_SWITCH_MS);
+        setToggleVisualProgress(
+          toggleThumbRef.current,
+          toggleNewsLabelRef.current,
+          toggleSearchLabelRef.current,
+          nextIndex,
+          MODE_SWITCH_MS
+        );
         track.style.transition = `transform ${MODE_SWITCH_MS}ms ${MODE_TRANSITION_EASE}`;
         track.style.transform = `translate3d(${-nextIndex * width}px, 0, 0)`;
         window.setTimeout(() => {
@@ -1236,7 +1313,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         }, MODE_SWITCH_MS);
       } else if (wasHorizontal || cancelled) {
         toggleProgressRef.current = currentIndex;
-        setToggleThumbProgress(toggleThumbRef.current, currentIndex, 200);
+        setToggleVisualProgress(
+          toggleThumbRef.current,
+          toggleNewsLabelRef.current,
+          toggleSearchLabelRef.current,
+          currentIndex,
+          200
+        );
         track.style.transition =
           "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
         track.style.transform = `translate3d(${-currentIndex * width}px, 0, 0)`;
@@ -1490,16 +1573,16 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             />
             <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
               <span
-                className={`text-center transition-colors duration-200 ${
-                  mode === "news" ? "text-[#0b0f16]" : "text-[#8291a6]"
-                }`}
+                ref={toggleNewsLabelRef}
+                style={{ color: "#0b0f16" }}
+                className="text-center"
               >
                 핫뉴스
               </span>
               <span
-                className={`text-center transition-colors duration-200 ${
-                  mode === "search" ? "text-[#0b0f16]" : "text-[#8291a6]"
-                }`}
+                ref={toggleSearchLabelRef}
+                style={{ color: "#8291a6" }}
+                className="text-center"
               >
                 실검
               </span>
