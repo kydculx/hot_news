@@ -126,7 +126,7 @@ export default function TileFace({
     "--heat": heatValue(item),
   } as CSSProperties;
   const textStyle: CSSProperties = {
-    fontSize: `${fontSize.toFixed(1)}px`,
+    fontSize: `calc(${fontSize.toFixed(1)}px * var(--tile-font-scale, 1))`,
     WebkitLineClamp: String(lines),
   };
   let seed = 0;

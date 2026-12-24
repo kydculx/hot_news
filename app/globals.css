@@ -8,6 +8,14 @@
   --muted: #94a3b8;
   --accent: #7dd3fc;
   --turn-duration: 1.44s;
+  --tile-font-scale: 1;
+}
+
+@media (min-width: 1000px) {
+  :root {
+    /* 데스크톱에서는 타일이 커져 Noto Sans KR 제목이 과하게 보이지 않도록 20% 줄인다 */
+    --tile-font-scale: 0.8;
+  }
 }
 
 * {
