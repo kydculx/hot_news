@@ -92,18 +92,43 @@ function mergeWithInventory(base: Item, inventory: Item): Item {
   return merged;
 }
 
+interface InventoryReadOptions {
+  revalidate?: number;
+  fresh?: boolean;
+  ignoreErrors?: boolean;
+}
+
 async function readInventoryRows(
-  config: NonNullable<ReturnType<typeof getSupabaseConfig>>
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
+  options: InventoryReadOptions = {}
 ): Promise<{ mode: Mode; keyword: string; data: Item }[]> {
   try {
     return await supabaseGet<{ mode: Mode; keyword: string; data: Item }[]>(
       config,
       "/rest/v1/inventory_items?select=mode,keyword,data",
-      { revalidate: 300 }
+      {
+        revalidate: options.revalidate ?? 60,
+        fresh: options.fresh,
+      }
     );
-  } catch {
-    return [];
+  } catch (error) {
+    if (options.ignoreErrors) return [];
+    throw error;
   }
+}
+
+function findInventoryMatch(
+  inventory: { mode: Mode; keyword: string; data: Item }[],
+  id: string
+): { mode: Mode; keyword: string; data: Item } | null {
+  for (const row of inventory) {
+    if (!row || !row.keyword) continue;
+    if (articleId(row.mode, row.keyword) !== id) continue;
+    const item = { ...(row.data || {}) } as Item;
+    item.keyword = item.keyword || row.keyword;
+    return { mode: row.mode, keyword: row.keyword, data: item };
+  }
+  return null;
 }
 
 export async function saveArticle(mode: Mode, item: Item): Promise<string> {
@@ -114,7 +139,7 @@ export async function saveArticle(mode: Mode, item: Item): Promise<string> {
   const id = articleId(mode, keyword);
   let finalItem = item;
   if (!hasArticleBody(item)) {
-    const inventory = await readInventoryRows(config);
+    const inventory = await readInventoryRows(config, { ignoreErrors: true });
     const match = inventory.find(
       (row) =>
         row &&
@@ -143,45 +168,64 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
   if (!isValidArticleId(id)) return null;
   const config = getSupabaseConfig();
   if (!config) return null;
-  const rows = await supabaseGet<ArticleRecord[]>(
-    config,
-    `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`,
-    { revalidate: 300 }
-  );
-  if (rows[0]) {
-    const archived = rows[0];
-    if (hasArticleBody(archived.data)) return archived;
-    const inventory = await readInventoryRows(config);
-    const match = inventory.find(
-      (row) =>
-        row &&
-        row.keyword &&
-        row.mode === archived.mode &&
-        articleId(row.mode, row.keyword) === id
-    );
-    if (match?.data) {
+
+  const archiveQuery = `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`;
+  const fetchArchived = async (fresh: boolean) => {
+    const rows = await supabaseGet<ArticleRecord[]>(config, archiveQuery, {
+      revalidate: 60,
+      fresh,
+    });
+    return rows[0] ?? null;
+  };
+
+  let archived = await fetchArchived(false);
+  if (archived && hasArticleBody(archived.data)) return archived;
+
+  // 홈 목록은 60초 캐시인데 상세 조회용 인벤토리 캐시가 더 오래 남으면
+  // 새로 등록된 이슈가 잠시 404가 된다. 캐시에서 못 찾으면 최신 데이터로 보완한다.
+  const cachedInventory = await readInventoryRows(config, {
+    revalidate: 60,
+  });
+  const cachedMatch = findInventoryMatch(cachedInventory, id);
+  if (cachedMatch) {
+    if (archived) {
       return {
         ...archived,
-        data: mergeWithInventory(archived.data, match.data),
+        data: mergeWithInventory(archived.data, cachedMatch.data),
       };
     }
-    return archived;
-  }
-  // 아직 공유되지 않은 현재 인벤토리 기사도 /news/[id]에서 열 수 있게 보완
-  const inventory = await readInventoryRows(config);
-  for (const row of inventory) {
-    if (!row || !row.keyword) continue;
-    if (articleId(row.mode, row.keyword) !== id) continue;
-    const item = { ...(row.data || {}) } as Item;
-    item.keyword = item.keyword || row.keyword;
     return {
       id,
-      mode: row.mode,
-      keyword: row.keyword,
-      data: item,
+      mode: cachedMatch.mode,
+      keyword: cachedMatch.keyword,
+      data: cachedMatch.data,
     };
   }
-  return null;
+
+  if (!archived) {
+    archived = await fetchArchived(true);
+    if (archived && hasArticleBody(archived.data)) return archived;
+  }
+
+  const freshInventory = await readInventoryRows(config, {
+    fresh: true,
+  });
+  const freshMatch = findInventoryMatch(freshInventory, id);
+  if (freshMatch) {
+    if (archived) {
+      return {
+        ...archived,
+        data: mergeWithInventory(archived.data, freshMatch.data),
+      };
+    }
+    return {
+      id,
+      mode: freshMatch.mode,
+      keyword: freshMatch.keyword,
+      data: freshMatch.data,
+    };
+  }
+  return archived;
 }
 
 export interface ArticleSitemapEntry {

@@ -28,14 +28,22 @@ function authHeaders(config: SupabaseConfig): Record<string, string> {
   };
 }
 
+interface SupabaseGetOptions {
+  revalidate?: number;
+  /** true면 Next 데이터 캐시를 건너뛰고 Supabase에서 새로 읽는다. */
+  fresh?: boolean;
+}
+
 export async function supabaseGet<T>(
   config: SupabaseConfig,
   pathAndQuery: string,
-  options?: { revalidate?: number }
+  options?: SupabaseGetOptions
 ): Promise<T> {
   const res = await fetch(`${config.url}${pathAndQuery}`, {
     headers: authHeaders(config),
-    next: { revalidate: options?.revalidate ?? 60 },
+    ...(options?.fresh
+      ? { cache: "no-store" as const }
+      : { next: { revalidate: options?.revalidate ?? 60 } }),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");

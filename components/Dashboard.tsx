@@ -159,7 +159,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null);
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
-  const [detailError, setDetailError] = useState(false);
+  const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -870,27 +870,57 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   useEffect(() => {
     const id = selectedItem?.articleId;
-    setDetailError(false);
+    setDetailErrorId(null);
     if (!id) {
       setSelectedDetail(null);
       return;
     }
     let cancelled = false;
-    fetch(`/api/articles/${id}`, { cache: "force-cache" })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((payload: { article?: { data?: Item } }) => {
+
+    const loadDetail = async () => {
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
         if (cancelled) return;
-        const detail = payload?.article?.data;
-        if (detail) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
+        try {
+          const url =
+            attempt === 0
+              ? `/api/articles/${id}`
+              : `/api/articles/${id}?retry=${attempt}&t=${Date.now()}`;
+          const res = await fetch(url, {
+            ...(attempt > 0 ? { cache: "no-store" as const } : null),
+            signal: controller.signal,
+          });
+          window.clearTimeout(timeoutId);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const payload = (await res.json()) as {
+            article?: { data?: Item };
+          };
+          if (cancelled) return;
+          const detail = payload?.article?.data;
+          if (!detail) throw new Error("상세 본문이 비어 있습니다.");
           setSelectedDetail({ ...detail, articleId: id });
-          setDetailError(false);
-        } else {
-          setDetailError(true);
+          setDetailErrorId(null);
+          return;
+        } catch (error) {
+          window.clearTimeout(timeoutId);
+          lastError = error;
+          if (cancelled) return;
+          if (attempt < 2) {
+            await new Promise<void>((resolve) => {
+              window.setTimeout(resolve, 220 * (attempt + 1));
+            });
+          }
         }
-      })
-      .catch(() => {
-        if (!cancelled) setDetailError(true);
-      });
+      }
+      if (!cancelled) {
+        console.warn("article detail load failed:", id, lastError);
+        setDetailErrorId(id);
+      }
+    };
+
+    void loadDetail();
     return () => {
       cancelled = true;
     };
@@ -899,6 +929,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const detailLoaded =
     Boolean(selectedDetail) &&
     selectedDetail?.articleId === selectedItem?.articleId;
+  const detailError =
+    Boolean(selectedItem?.articleId) &&
+    detailErrorId === selectedItem?.articleId;
   const selectedFullItem = selectedItem
     ? detailLoaded && selectedDetail
       ? {

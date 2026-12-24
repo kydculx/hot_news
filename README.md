@@ -84,7 +84,7 @@
   - 각 블록 상단에 `핵심 수치`, `진행 흐름`, `타임라인`, `비교`, `비율`, `표 정리` 라벨 표시
 - **읽기 편한 레이아웃**: 본문 최대 폭 700px, 줄 간격 1.82(모바일 1.86), 문단·목록·표·이미지 여백 최적화
 - **상세 로딩**: 본문을 불러오는 동안 요약 카드·수치 카드·본문 라인 형태의 스켈레톤 표시
-- **실패 처리**: 상세 API 실패 시 안내 문구 표시 (무한 로딩 방지)
+- **실패 처리**: 상세 API 실패 시 자동 재시도(최대 3회) 후 안내 문구 표시 (무한 로딩 방지)
 - **이전/다음 슬라이드 최적화**: 비활성 슬라이드의 영상·iframe은 마운트하지 않음
 - **출처 아이콘**: 하단 출처 아이콘을 누르면 해당 기사 원문 URL을 새 탭으로 엶
 - **관련 기사**: 출처와 함께 텍스트 목록으로 표시 (외부 링크 없음)
@@ -136,7 +136,8 @@
 - `/sitemap.xml`, `/rss.xml`:
   `Cache-Control: public, s-maxage=1800, stale-while-revalidate=3600`
 - 홈 `revalidate = 120`, 기사 페이지 `revalidate = 300`
-- Supabase 조회는 `next: { revalidate }` 기반으로 캐시하며 `cache: "no-store"`를 사용하지 않음
+- Supabase 조회는 `next: { revalidate }` 기반으로 캐시
+  - 기사 상세(`readArticle`)가 캐시된 아카이브·인벤토리에서 기사를 못 찾으면 최신 Supabase 데이터를 `no-store`로 한 번 더 확인해 새 이슈·새 아카이브의 일시적 404 방지
 - `/api/data`는 카드에 필요한 최소 필드만 반환
   - `keyword`, `articleId`, `rank`, `title`, `aiTitle`, `url`, `image`, `state`, `delta`, `category`, `categoryLabel`, `sources`, `urlSource`
   - 긴 본문(`aiSummary`, `content`, `summary`), `related`, `videos`, `originalUrl` 등은 상세 API에서만 전달
@@ -289,7 +290,7 @@ cd /Users/kyd/projects/hot_news
 | `lib/key-sentence.ts` | 본문 핵심 문장 선별·강조 |
 | `lib/layout.ts` | 벤토/범용 그리드 레이아웃 계산 |
 | `lib/display.ts` | 표시·링크·실검 짧은 라벨·강조 단어 유틸 |
-| `lib/supabase.ts` | Supabase REST 요청 (revalidate 캐시, upsert) |
+| `lib/supabase.ts` | Supabase REST 요청 (revalidate 캐시, fresh 재조회, upsert) |
 | `lib/settings.ts` | 앱 설정 조회/저장 |
 | `lib/sanitize-html.ts` | 기사 본문 HTML 정제 |
 | `lib/share-image.ts` | 공유 이미지 캡처 유틸 (현재 공유 UI에서는 미사용) |
