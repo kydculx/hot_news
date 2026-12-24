@@ -2651,19 +2651,14 @@ body.folding .tile:hover .tile-photo img {
 
 /* ---------- key sentence emphasis ---------- */
 .article-content .key-sentence {
-  padding: 1px 2px;
-  margin: 0 -2px;
+  margin: 0 -4px;
+  padding: 1px 4px;
   border-radius: 4px;
+  background: rgba(56, 189, 248, 0.14);
   color: #f8fafc;
   font-weight: 750;
-  background: linear-gradient(
-    180deg,
-    transparent 52%,
-    rgba(125, 211, 252, 0.2) 52%,
-    rgba(125, 211, 252, 0.13) 100%
-  );
-  box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* ---------- comfortable reading layout ---------- */
