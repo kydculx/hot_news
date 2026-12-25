@@ -248,6 +248,7 @@ cd /Users/kyd/projects/hot_news
   - 게시 전 `/news/{id}` 아카이브 페이지를 모바일 뷰포트로 전체 캡처해 PNG로 저장
   - 상세 API가 아닌 아카이브 페이지 스크린샷을 사용하며, 필요 시 `/api/articles`로 스냅샷 생성
   - 네이버 스마트에디터에 제목·본문·스크린샷·썸네일·대표이미지·해시태그 입력 후 발행/임시저장
+  - 블로그 본문에는 외부 링크(`쉬운뉴스에서 보기`, `원문 기사 보기`)를 넣지 않음
   - 게시 가능 시간대, 하루 최대 게시 수, 회당 최대 게시 수, 임시저장 모드 지원
   - 게시 실패 시 최대 3회 재시도 후 실패 목록으로 이동
 - **로컬 파일**: `.naver_blog_profile/`, `naver_blog_config.json`, `naver_blog_state.json`, `blog_drafts/`는 `.gitignore` 대상

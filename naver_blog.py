@@ -1475,12 +1475,8 @@ def _save_error_screenshot(page, prefix: str = "error") -> str:
         return ""
 
 
-def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
+def _blog_body_html(item: dict, _config: dict | None = None) -> tuple[str, str]:
     keyword = str(item.get("keyword") or "").strip()
-    title = str(item.get("blogTitle") or _clean_blog_title(item)).strip()
-    site_url = str(config.get("site_url") or "https://easynews-kr.vercel.app").rstrip("/")
-    original_url = str(item.get("originalUrl") or item.get("url") or "").strip()
-    lines: list[str] = []
     summary_intro = str(
         item.get("summaryIntro") or _extract_summary_intro(item)
     ).strip()
@@ -1489,35 +1485,13 @@ def _blog_body_html(item: dict, config: dict) -> tuple[str, str]:
         summary_intro = re.sub(
             r"^(?:이|이번)\s*기사는\s*", "", summary_intro
         ).strip()
-    if summary_intro:
-        lines.append(summary_intro)
-    elif keyword:
-        lines.append(f"{keyword} 관련 새 이슈가 올라왔어요.")
-    lines.append(f"쉬운뉴스에서 보기: {site_url}/")
-    if original_url:
-        lines.append(f"원문 기사: {original_url}")
-    html_parts: list[str] = []
-    plain_parts: list[str] = []
-    for line in lines:
-        escaped = H.escape(line)
-        if line.startswith("쉬운뉴스에서 보기: "):
-            url = site_url + "/"
-            html_parts.append(
-                f'<p><a href="{H.escape(url)}">쉬운뉴스에서 보기</a></p>'
-            )
-            plain_parts.append(line)
-        elif line.startswith("원문 기사: ") and original_url:
-            html_parts.append(
-                f'<p><a href="{H.escape(original_url)}">원문 기사 보기</a></p>'
-            )
-            plain_parts.append(line)
-        else:
-            html_parts.append(f"<p>{escaped}</p>")
-            plain_parts.append(line)
-    if title:
-        # 본문 첫 줄에 제목을 다시 한 번 넣지 않고, 이미지 설명 역할의 문장만 둔다.
-        pass
-    return "".join(html_parts), "\n\n".join(plain_parts)
+    text = summary_intro
+    if not text and keyword:
+        text = f"{keyword} 관련 새 이슈가 올라왔어요."
+    if not text:
+        return "", ""
+    # 블로그 본문에는 외부 링크(쉬운뉴스 보기·원문 기사 보기)를 넣지 않는다.
+    return f"<p>{H.escape(text)}</p>", text
 
 
 def _upload_image_to_editor(
