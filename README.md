@@ -79,7 +79,7 @@
 - **좌우 스와이프**: 히어로·본문 어디서나 좌우 스와이프로 이전/다음 기사 이동
 - **위/아래로 당겨 닫기**: 상세페이지가 맨 위에 있을 때는 히어로·본문·카드 어디서든 아래로, 맨 아래에 있을 때는 위로 당기면 모달 닫힘
   - 스크롤이 중간에 있을 때는 일반 스크롤로 동작하고, 맨 위/맨 아래에서 해당 방향으로 새로 당길 때만 닫힘 (Property/capture 충돌 방지용 네이티브 터치 처리)
-- **한눈에 보기 카드**: 기사 소개 문장 + 주요 수치(최대 4개)
+- **어떤 기사인가? 카드**: 기사 소개 문장만 표시 (주요 수치는 본문 `핵심 수치` 블록으로 일원화해 중복 제거)
 - **왜 지금 뜨나? 카드**: 도식/타임라인 또는 문단에서 배경·현재·앞으로 추출
 - **핵심 문장 강조**: 본문에서 핵심 문장 1~2개를 선별해 하이라이트
   - 원문 강조·핵심 문장·`mark`의 배경(`rgba(56,189,248,0.14)`)과 글자색(`#7dd3fc`)을 모두 동일하게 통일
@@ -280,7 +280,7 @@ cd /Users/kyd/projects/hot_news
 | `components/TileFace.tsx` | 타일 얼굴, 제목 강조, shimmer |
 | `components/FocusedArticle.tsx` | 상세 모달, 스와이프·드래그 닫기, 히어로·진행률·시트 |
 | `components/ArticleArchiveView.tsx` | `/news/[id]` 기사 페이지 뷰 |
-| `components/ArticleGlance.tsx` | “한눈에 보기” 요약 카드 |
+| `components/ArticleGlance.tsx` | “어떤 기사인가?” 요약 카드 |
 | `components/ArticleWhyCard.tsx` | “왜 지금 뜨나?” 배경 카드 |
 | `components/GlossarySheet.tsx` | 용어 풀이 하단 시트 |
 | `components/SourceIcon.tsx` | 출처 아이콘 및 원문 링크 |

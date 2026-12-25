@@ -6,11 +6,6 @@ interface ArticleGlanceProps {
   rawBody: string;
 }
 
-interface GlanceStat {
-  value: string;
-  label: string;
-}
-
 function decodeEntities(value: string): string {
   return value
     .replace(/&nbsp;/gi, " ")
@@ -52,12 +47,9 @@ export function shorten(text: string, maxLength: number): string {
   return `${(space >= maxLength * 0.55 ? sliced.slice(0, space) : sliced).trim()}…`;
 }
 
-function extractGlance(rawBody: string): {
-  lead: string;
-  stats: GlanceStat[];
-} {
+function extractGlance(rawBody: string): string {
   const html = String(rawBody || "");
-  if (!html.trim()) return { lead: "", stats: [] };
+  if (!html.trim()) return "";
 
   const paragraphMatches = Array.from(
     html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)
@@ -65,7 +57,6 @@ function extractGlance(rawBody: string): {
     .map((match) => plainText(match[1]))
     .filter((text) => text.length >= 8);
   let lead = paragraphMatches[0] || "";
-  let extraParagraphs = paragraphMatches.slice(1);
 
   if (!lead && !/<[a-z][^>]*>/i.test(html)) {
     const textParagraphs = html
@@ -73,30 +64,9 @@ function extractGlance(rawBody: string): {
       .map((part) => plainText(part))
       .filter((text) => text.length >= 8);
     lead = textParagraphs[0] || plainText(html);
-    extraParagraphs = textParagraphs.slice(1);
   }
 
-  const values = Array.from(
-    html.matchAll(
-      /<div[^>]*class="[^"]*\bstat-value\b[^"]*"[^>]*>([\s\S]*?)<\/div>/gi
-    )
-  ).map((match) => plainText(match[1]));
-  const labels = Array.from(
-    html.matchAll(
-      /<div[^>]*class="[^"]*\bstat-label\b[^"]*"[^>]*>([\s\S]*?)<\/div>/gi
-    )
-  ).map((match) => plainText(match[1]));
-  const stats: GlanceStat[] = [];
-  for (let index = 0; index < Math.min(values.length, labels.length, 4); index += 1) {
-    const value = values[index];
-    const label = labels[index];
-    if (value && label) stats.push({ value, label });
-  }
-
-  return {
-    lead: lead ? shorten(lead, 170) : "",
-    stats,
-  };
+  return lead ? shorten(lead, 170) : "";
 }
 
 
@@ -111,33 +81,19 @@ export function stripIntroParagraph(raw: string): string {
 }
 
 export default function ArticleGlance({ rawBody }: ArticleGlanceProps) {
-  const glance = useMemo(() => extractGlance(rawBody), [rawBody]);
-  if (!glance.lead && !glance.stats.length) return null;
+  const lead = useMemo(() => extractGlance(rawBody), [rawBody]);
+  if (!lead) return null;
 
   return (
-    <section className="article-glance" aria-label="기사 한눈에 보기">
+    <section className="article-glance" aria-label="어떤 기사인가">
       <div className="glance-head">
         <span className="glance-icon" aria-hidden="true">
           ✦
         </span>
-        <span>한눈에 보기</span>
+        <span>어떤 기사인가?</span>
       </div>
 
-      {glance.lead ? <p className="glance-lead">{glance.lead}</p> : null}
-
-      {glance.stats.length ? (
-        <div className="glance-stats">
-          {glance.stats.map((stat, index) => (
-            <div
-              key={`${stat.label}-${index}`}
-              className="glance-stat"
-            >
-              <strong>{stat.value}</strong>
-              <span>{stat.label}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <p className="glance-lead">{lead}</p>
     </section>
   );
 }
