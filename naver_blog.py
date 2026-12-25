@@ -1678,12 +1678,8 @@ def _blog_figure_lines(figure_html: str, attrs: str) -> list[str]:
 
 
 def _blog_article_lines(item: dict) -> list[str]:
-    html = str(
-        item.get("aiSummary")
-        or item.get("content")
-        or item.get("summary")
-        or ""
-    ).strip()
+    # 원문 기사 발췌(content)가 아니라 상세페이지에 보여 주는 AI 쉬운 본문(aiSummary)만 사용한다.
+    html = str(item.get("aiSummary") or "").strip()
     if not html:
         return []
     intro = _blog_text(
@@ -2358,12 +2354,7 @@ def _post_to_naver_blog(
     if not str(publish_item.get("aiSummary") or "").strip():
         inventory_item = _lookup_inventory_data(item)
         if inventory_item:
-            body_source = str(
-                inventory_item.get("aiSummary")
-                or inventory_item.get("content")
-                or inventory_item.get("summary")
-                or ""
-            ).strip()
+            body_source = str(inventory_item.get("aiSummary") or "").strip()
             if body_source:
                 publish_item["aiSummary"] = body_source
             if not str(publish_item.get("summaryIntro") or "").strip():
