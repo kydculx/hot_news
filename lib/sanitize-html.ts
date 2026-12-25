@@ -124,6 +124,50 @@ const SAFE_DIAGRAM_CLASSES = new Set([
 
 const SAFE_BAR_WIDTH_RE = /^(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)%$/;
 
+// 본문 하이라이트는 원문 강조·핵심 문장·mark 모두 같은 배경/글자색을 쓴다.
+const HIGHLIGHT_BACKGROUND = "rgba(56, 189, 248, 0.14)";
+const HIGHLIGHT_TEXT_COLOR = "#7dd3fc";
+const INLINE_HIGHLIGHT_TAGS = new Set([
+  "span",
+  "mark",
+  "strong",
+  "b",
+  "em",
+  "i",
+  "u",
+  "s",
+  "strike",
+]);
+
+function isVisibleHighlightBackground(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized === "transparent" ||
+    normalized === "none" ||
+    normalized === "initial" ||
+    normalized === "inherit" ||
+    normalized === "unset"
+  ) {
+    return false;
+  }
+  if (
+    /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*0(?:\.0+)?\s*\)$/.test(
+      normalized
+    )
+  ) {
+    return false;
+  }
+  if (
+    /^(?:rgb|hsl|hsla|oklab|oklch|lab|lch|color)\([^)]*\/\s*0(?:\.0+)?%?\s*\)$/.test(
+      normalized
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const UNSAFE_CSS_VALUE_RE =
   /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding|var\s*\(|image-set\s*\(|element\s*\(|paint\s*\(|cross-fade\s*\()/i;
 
@@ -305,6 +349,26 @@ export function sanitizeArticleHtml(raw: string): string {
         element.getAttribute("style") ?? "",
         safeClasses.includes("bar-fill")
       );
+      const isInlineHighlight =
+        safeClasses.length === 0 &&
+        INLINE_HIGHLIGHT_TAGS.has(tag) &&
+        safeStyles.some(
+          ([property, value]) =>
+            (property === "background" || property === "background-color") &&
+            isVisibleHighlightBackground(value)
+        );
+      const normalizedStyles: Array<[string, string]> = isInlineHighlight
+        ? [
+            ...safeStyles.filter(
+              ([property]) =>
+                property !== "background" &&
+                property !== "background-color" &&
+                property !== "color"
+            ),
+            ["background-color", HIGHLIGHT_BACKGROUND],
+            ["color", HIGHLIGHT_TEXT_COLOR],
+          ]
+        : safeStyles;
 
       walk(element);
 
@@ -323,7 +387,7 @@ export function sanitizeArticleHtml(raw: string): string {
       ) {
         element.setAttribute("class", Array.from(new Set(safeClasses)).join(" "));
       }
-      for (const [property, value] of safeStyles) {
+      for (const [property, value] of normalizedStyles) {
         element.style.setProperty(property, value);
       }
 

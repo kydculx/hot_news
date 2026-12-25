@@ -2608,23 +2608,18 @@ body.folding .tile:hover .tile-photo img {
   padding: 3px 0;
   border-radius: 7px;
   border: 1px solid #28425a;
-  background: rgba(125, 211, 252, 0.1);
+  background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1.2;
 }
 
-.why-current .why-label {
-  border-color: #5b4724;
-  background: rgba(251, 191, 36, 0.12);
-  color: #fcd34d;
-}
-
+.why-current .why-label,
 .why-outlook .why-label {
-  border-color: #245445;
-  background: rgba(52, 211, 153, 0.12);
-  color: #6ee7b7;
+  border-color: #28425a;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
 }
 
 .why-text {
@@ -2649,13 +2644,23 @@ body.folding .tile:hover .tile-photo img {
   vertical-align: 1px;
 }
 
+/* 상세페이지의 강조 배경/글자색은 모두 같은 파란 계열로 통일한다. */
+.article-content .news-stats::before,
+.article-content .news-diagram::before,
+.article-content .news-bars::before,
+.article-content .news-table::before {
+  border-color: #2b5a7d;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
 /* ---------- key sentence emphasis ---------- */
 .article-content .key-sentence {
   margin: 0 -4px;
   padding: 1px 4px;
   border-radius: 4px;
   background: rgba(56, 189, 248, 0.14);
-  color: #f8fafc;
+  color: #7dd3fc;
   font-weight: 750;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
