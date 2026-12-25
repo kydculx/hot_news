@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from "@/lib/inventory-limits";
 import { SITE_NAME } from "@/lib/site";
 
 /*
- * 실제 타일과 동일한 layoutGeneric 계산을 로딩 HTML 파싱 직후 바로 실행한다.
+ * 실제 타일과 동일한 균등 그리드 계산을 로딩 HTML 파싱 직후 바로 실행한다.
  * 클라이언트 하이드레이션을 기다리지 않아도 첫 페인트부터 실제 타일과 같은 위치로 배치된다.
  */
 function loadingLayoutScript(n: number): string {
@@ -26,76 +26,42 @@ function loadingLayoutScript(n: number): string {
       var targetAspect = desktop ? 1.35 : 1.05;
       var minCols = desktop ? 3 : 2;
       var maxCols = desktop ? 8 : 5;
-      var useHero = n >= 10;
-      var extra = useHero ? 3 : 0;
       var bestCols = desktop ? 5 : 3;
       var bestScore = Infinity;
       for (var cols = minCols; cols <= maxCols; cols++) {
-        var rows = Math.ceil((n + extra) / cols);
+        var rows = Math.ceil(n / cols);
         if (rows < 1) continue;
+        if (Math.ceil(n / rows) !== cols) continue;
         var cellW = (iw - gap * (cols - 1)) / cols;
         var cellH = (ih - gap * (rows - 1)) / rows;
-        var aspect = cellW / Math.max(1, cellH);
-        var leftover = cols * rows - (n + extra);
-        var score = Math.abs(Math.log(aspect / targetAspect)) + (leftover / cols) * 0.75;
+        if (cellW <= 0 || cellH <= 0) continue;
+        var aspect = cellW / cellH;
+        var leftover = cols * rows - n;
+        var score = Math.abs(Math.log(aspect / targetAspect)) * 2 + (leftover / cols) * 0.3;
         if (score < bestScore) { bestScore = score; bestCols = cols; }
       }
       var cols = bestCols;
-      var rows = Math.ceil((n + extra) / cols);
-      var cellH = (ih - gap * (rows - 1)) / rows;
+      var rows = Math.ceil(n / cols);
       var cellW = (iw - gap * (cols - 1)) / cols;
+      var cellH = (ih - gap * (rows - 1)) / rows;
       var tiles = root.querySelectorAll(".loading-tile");
-      function setTile(index, x, y, w, h) {
-        var tile = tiles[index];
-        if (!tile) return;
-        tile.style.left = x + "px";
-        tile.style.top = y + "px";
-        tile.style.width = w + "px";
-        tile.style.height = h + "px";
-      }
-      if (!useHero || cols < 2 || rows < 2) {
-        var index = 0;
-        for (var r = 0; r < rows; r++) {
-          var remaining = n - index;
-          var rowCount = Math.min(cols, remaining);
-          if (rowCount <= 0) break;
-          var rowW = (iw - gap * (rowCount - 1)) / rowCount;
-          var y = pad + r * (cellH + gap);
-          for (var c = 0; c < rowCount; c++) {
-            setTile(index + c, pad + c * (rowW + gap), y, rowW, cellH);
+      var basePerRow = Math.floor(n / rows);
+      var extraRows = n % rows;
+      var index = 0;
+      for (var row = 0; row < rows; row++) {
+        var rowCount = basePerRow + (row < extraRows ? 1 : 0);
+        var rowWidth = rowCount * cellW + (rowCount - 1) * gap;
+        var startX = pad + (iw - rowWidth) / 2;
+        var y = pad + row * (cellH + gap);
+        for (var col = 0; col < rowCount; col++) {
+          var tile = tiles[index];
+          if (tile) {
+            tile.style.left = (startX + col * (cellW + gap)) + "px";
+            tile.style.top = y + "px";
+            tile.style.width = cellW + "px";
+            tile.style.height = cellH + "px";
           }
-          index += rowCount;
-        }
-      } else {
-        setTile(0, pad, pad, cellW * 2 + gap, cellH * 2 + gap);
-        var free = [];
-        for (var r2 = 0; r2 < rows; r2++) {
-          for (var c2 = 0; c2 < cols; c2++) {
-            if (r2 < 2 && c2 < 2) continue;
-            free.push([c2, r2]);
-          }
-        }
-        var idx = 1;
-        var lastRow = -1;
-        var placed = [];
-        for (var f = 0; f < free.length; f++) {
-          if (idx >= n) break;
-          var fc = free[f][0];
-          var fr = free[f][1];
-          setTile(idx, pad + fc * (cellW + gap), pad + fr * (cellH + gap), cellW, cellH);
-          placed.push({ index: idx, row: fr });
-          lastRow = fr;
-          idx += 1;
-        }
-        if (lastRow >= 2) {
-          var rowTiles = placed.filter(function (t) { return t.row === lastRow; });
-          var count = rowTiles.length;
-          if (count > 0) {
-            var rowW2 = (iw - gap * (count - 1)) / count;
-            rowTiles.forEach(function (t, i) {
-              setTile(t.index, pad + i * (rowW2 + gap), pad + lastRow * (cellH + gap), rowW2, cellH);
-            });
-          }
+          index += 1;
         }
       }
       root.classList.add("is-measured");
