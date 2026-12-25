@@ -35,6 +35,8 @@ function chooseTileGrid(
 
   let bestCols = desktop ? 5 : 3;
   let bestScore = Infinity;
+  let exactBestCols = 0;
+  let exactBestScore = Infinity;
   for (let cols = minCols; cols <= maxCols; cols += 1) {
     const rows = Math.ceil(count / cols);
     if (rows < 1) continue;
@@ -44,18 +46,24 @@ function chooseTileGrid(
     const cellH = (ih - GRID_GAP * (rows - 1)) / rows;
     if (cellW <= 0 || cellH <= 0) continue;
     const aspect = cellW / cellH;
+    const aspectScore = Math.abs(Math.log(aspect / targetAspect));
     const leftover = cols * rows - count;
-    // 타일 모양을 우선하되, 빈 칸이 적은 그리드를 선호한다.
-    const score =
-      Math.abs(Math.log(aspect / targetAspect)) * 2 +
-      (leftover / cols) * 0.3;
+    if (desktop && leftover === 0) {
+      if (aspectScore < exactBestScore) {
+        exactBestScore = aspectScore;
+        exactBestCols = cols;
+      }
+      continue;
+    }
+    // 빈 칸이 생기면 타일 모양을 우선하되, 빈 칸이 적은 그리드를 선호한다.
+    const score = aspectScore * 2 + (leftover / cols) * 0.3;
     if (score < bestScore) {
       bestScore = score;
       bestCols = cols;
     }
   }
 
-  const cols = bestCols;
+  const cols = exactBestCols || bestCols;
   const rows = Math.ceil(count / cols);
   const cellW = (iw - GRID_GAP * (cols - 1)) / cols;
   const cellH = (ih - GRID_GAP * (rows - 1)) / rows;

@@ -28,6 +28,8 @@ function loadingLayoutScript(n: number): string {
       var maxCols = desktop ? 8 : 5;
       var bestCols = desktop ? 5 : 3;
       var bestScore = Infinity;
+      var exactBestCols = 0;
+      var exactBestScore = Infinity;
       for (var cols = minCols; cols <= maxCols; cols++) {
         var rows = Math.ceil(n / cols);
         if (rows < 1) continue;
@@ -36,11 +38,16 @@ function loadingLayoutScript(n: number): string {
         var cellH = (ih - gap * (rows - 1)) / rows;
         if (cellW <= 0 || cellH <= 0) continue;
         var aspect = cellW / cellH;
+        var aspectScore = Math.abs(Math.log(aspect / targetAspect));
         var leftover = cols * rows - n;
-        var score = Math.abs(Math.log(aspect / targetAspect)) * 2 + (leftover / cols) * 0.3;
+        if (desktop && leftover === 0) {
+          if (aspectScore < exactBestScore) { exactBestScore = aspectScore; exactBestCols = cols; }
+          continue;
+        }
+        var score = aspectScore * 2 + (leftover / cols) * 0.3;
         if (score < bestScore) { bestScore = score; bestCols = cols; }
       }
-      var cols = bestCols;
+      var cols = exactBestCols || bestCols;
       var rows = Math.ceil(n / cols);
       var cellW = (iw - gap * (cols - 1)) / cols;
       var cellH = (ih - gap * (rows - 1)) / rows;
