@@ -40,7 +40,7 @@ function loadingLayoutScript(n: number): string {
         var aspect = cellW / cellH;
         var aspectScore = Math.abs(Math.log(aspect / targetAspect));
         var leftover = cols * rows - n;
-        if (desktop && leftover === 0) {
+        if (leftover === 0) {
           if (aspectScore < exactBestScore) { exactBestScore = aspectScore; exactBestCols = cols; }
           continue;
         }

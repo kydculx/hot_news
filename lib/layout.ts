@@ -48,7 +48,7 @@ function chooseTileGrid(
     const aspect = cellW / cellH;
     const aspectScore = Math.abs(Math.log(aspect / targetAspect));
     const leftover = cols * rows - count;
-    if (desktop && leftover === 0) {
+    if (leftover === 0) {
       if (aspectScore < exactBestScore) {
         exactBestScore = aspectScore;
         exactBestCols = cols;
