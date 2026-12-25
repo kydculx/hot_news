@@ -1465,6 +1465,25 @@ def _paste_into(
     page.wait_for_timeout(500)
 
 
+def _paste_text_at_cursor(page, frame, text: str) -> None:
+    mod = _mod_key()
+    clipboard_ok = False
+    try:
+        body = frame.locator("body").first
+        body.evaluate(
+            """async (_el, text) => { await navigator.clipboard.writeText(text); }""",
+            text,
+        )
+        clipboard_ok = True
+    except Exception:
+        clipboard_ok = False
+    if clipboard_ok:
+        page.keyboard.press(f"{mod}+V")
+    else:
+        page.keyboard.insert_text(text)
+    page.wait_for_timeout(300)
+
+
 def _save_error_screenshot(page, prefix: str = "error") -> str:
     try:
         ERROR_DIR.mkdir(parents=True, exist_ok=True)
@@ -1492,6 +1511,260 @@ def _blog_body_html(item: dict, _config: dict | None = None) -> tuple[str, str]:
         return "", ""
     # 블로그 본문에는 외부 링크(쉬운뉴스 보기·원문 기사 보기)를 넣지 않는다.
     return f"<p>{H.escape(text)}</p>", text
+
+
+_BLOG_BLOCK_RE = re.compile(
+    r"<(p|figure|table|blockquote|h[1-6]|ul|ol)\b([^>]*)>(.*?)</\1\s*>",
+    re.I | re.S,
+)
+
+
+def _blog_text(fragment: str) -> str:
+    value = re.sub(
+        r"<(script|style)\b[^>]*>.*?</\1\s*>",
+        " ",
+        str(fragment or ""),
+        flags=re.I | re.S,
+    )
+    value = re.sub(r"<br\s*/?>", " ", value, flags=re.I)
+    # 인라인 태그(굵게·하이라이트 span)는 글자를 붙여 이어 쓰고, 블록 태그만 공백으로 나눈다.
+    value = re.sub(
+        r"</?(?:span|strong|b|em|i|u|mark|small|sub|sup|font|a|code)\b[^>]*>",
+        "",
+        value,
+        flags=re.I,
+    )
+    value = re.sub(r"<[^>]+>", " ", value)
+    value = H.unescape(value)
+    value = re.sub(r"\s+", " ", value).strip()
+    return re.sub(r"\s+([,.!?;:])", r"\1", value)
+
+
+def _blog_table_lines(table_html: str) -> list[str]:
+    lines: list[str] = []
+    caption = re.search(
+        r"<caption\b[^>]*>(.*?)</caption>", table_html, re.I | re.S
+    )
+    if caption:
+        title = _blog_text(caption.group(1))
+        if title:
+            lines.append(title)
+    rows = re.findall(r"<tr\b[^>]*>(.*?)</tr\s*>", table_html, re.I | re.S)
+    for row_index, row in enumerate(rows):
+        cells = re.findall(
+            r"<(t[hd])\b[^>]*>(.*?)</\1\s*>", row, re.I | re.S
+        )
+        texts = [_blog_text(cell_html) for _, cell_html in cells]
+        texts = [text for text in texts if text]
+        if not texts:
+            continue
+        if row_index == 0 and cells and all(
+            tag.lower() == "th" for tag, _ in cells
+        ):
+            continue
+        if len(texts) == 1:
+            lines.append(f"• {texts[0]}")
+        elif len(texts) == 2:
+            lines.append(f"• {texts[0]}: {texts[1]}")
+        else:
+            lines.append(f"• {texts[0]}: " + " / ".join(texts[1:]))
+    return lines
+
+
+def _blog_figure_lines(figure_html: str, attrs: str) -> list[str]:
+    class_match = re.search(r'class="([^"]*)"', attrs or "", re.I)
+    classes = class_match.group(1).lower() if class_match else ""
+    title = ""
+    title_match = re.search(
+        r'<(?:figcaption|div|span)[^>]*class="[^"]*\bdiagram-title\b[^"]*"[^>]*>(.*?)</(?:figcaption|div|span)\s*>',
+        figure_html,
+        re.I | re.S,
+    )
+    if title_match:
+        title = _blog_text(title_match.group(1))
+
+    if "news-table" in classes or re.search(r"<table\b", figure_html, re.I):
+        table_match = re.search(
+            r"<table\b[^>]*>.*?</table\s*>", figure_html, re.I | re.S
+        )
+        lines = _blog_table_lines(table_match.group(0)) if table_match else []
+        if title and (not lines or lines[0] != title):
+            lines.insert(0, title)
+        return lines
+
+    lines: list[str] = []
+    if title:
+        lines.append(title)
+
+    if "news-stats" in classes or "stats-grid" in classes:
+        values = re.findall(
+            r'<[^>]+class="[^"]*\bstat-value\b[^"]*"[^>]*>(.*?)</(?:div|span|p)\s*>',
+            figure_html,
+            re.I | re.S,
+        )
+        labels = re.findall(
+            r'<[^>]+class="[^"]*\bstat-label\b[^"]*"[^>]*>(.*?)</(?:div|span|p)\s*>',
+            figure_html,
+            re.I | re.S,
+        )
+        for index, raw_value in enumerate(values):
+            value = _blog_text(raw_value)
+            if not value:
+                continue
+            label = _blog_text(labels[index]) if index < len(labels) else ""
+            if label:
+                lines.append(f"• {label}: {value}")
+            else:
+                lines.append(f"• {value}")
+        if len(lines) > (1 if title else 0):
+            return lines
+
+    if "news-diagram" in classes or "diagram-step" in figure_html:
+        steps = re.findall(
+            r'<div[^>]*class="[^"]*\bdiagram-step\b[^"]*"[^>]*>(.*?)</div\s*>',
+            figure_html,
+            re.I | re.S,
+        )
+        found_step = False
+        for step_html in steps:
+            label_match = re.search(
+                r'<span[^>]*class="[^"]*\bdiagram-step-label\b[^"]*"[^>]*>(.*?)</span\s*>',
+                step_html,
+                re.I | re.S,
+            )
+            text_match = re.search(
+                r'<span[^>]*class="[^"]*\bdiagram-step-text\b[^"]*"[^>]*>(.*?)</span\s*>',
+                step_html,
+                re.I | re.S,
+            )
+            label = _blog_text(label_match.group(1)) if label_match else ""
+            text = _blog_text(text_match.group(1)) if text_match else _blog_text(step_html)
+            if not text:
+                continue
+            found_step = True
+            lines.append(f"• {label}: {text}" if label else f"• {text}")
+        if found_step:
+            return lines
+
+    if "news-bars" in classes or "bars-list" in classes:
+        labels = re.findall(
+            r'<[^>]+class="[^"]*\bbar-label\b[^"]*"[^>]*>(.*?)</(?:span|div)\s*>',
+            figure_html,
+            re.I | re.S,
+        )
+        values = re.findall(
+            r'<[^>]+class="[^"]*\bbar-value\b[^"]*"[^>]*>(.*?)</(?:span|div)\s*>',
+            figure_html,
+            re.I | re.S,
+        )
+        found_bar = False
+        for index, raw_label in enumerate(labels):
+            label = _blog_text(raw_label)
+            value = _blog_text(values[index]) if index < len(values) else ""
+            if not label and not value:
+                continue
+            found_bar = True
+            if label and value:
+                lines.append(f"• {label}: {value}")
+            else:
+                lines.append(f"• {label or value}")
+        if found_bar:
+            return lines
+
+    fallback = _blog_text(figure_html)
+    if fallback and (not lines or lines[-1] != fallback):
+        lines.append(fallback)
+    return lines
+
+
+def _blog_article_lines(item: dict) -> list[str]:
+    html = str(
+        item.get("aiSummary")
+        or item.get("content")
+        or item.get("summary")
+        or ""
+    ).strip()
+    if not html:
+        return []
+    intro = _blog_text(
+        str(item.get("summaryIntro") or _extract_summary_intro(item) or "")
+    )
+    intro_stripped = re.sub(
+        r"^(?:이|이번)\s*기사는\s*", "", intro
+    ).strip()
+    skip_norms = {
+        norm
+        for norm in (_norm_text_key(intro), _norm_text_key(intro_stripped))
+        if norm
+    }
+    lines: list[str] = []
+    matched = False
+    for match in _BLOG_BLOCK_RE.finditer(html):
+        matched = True
+        tag = match.group(1).lower()
+        attrs = match.group(2) or ""
+        inner = match.group(3) or ""
+        block_lines: list[str] = []
+        if tag == "p":
+            text = _blog_text(inner)
+            if not text:
+                continue
+            norm = _norm_text_key(text)
+            if norm in skip_norms or norm.startswith("이 기사는 "):
+                continue
+            block_lines = [text]
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            text = _blog_text(inner)
+            if text:
+                block_lines = [text]
+        elif tag == "blockquote":
+            text = _blog_text(inner)
+            if text:
+                block_lines = [f"“{text}”"]
+        elif tag in ("ul", "ol"):
+            for li_html in re.findall(
+                r"<li\b[^>]*>(.*?)</li\s*>", inner, re.I | re.S
+            ):
+                text = _blog_text(li_html)
+                if text:
+                    block_lines.append(f"• {text}")
+        elif tag == "table":
+            block_lines = _blog_table_lines(inner)
+        elif tag == "figure":
+            block_lines = _blog_figure_lines(inner, attrs)
+        for line in block_lines:
+            if line and (not lines or lines[-1] != line):
+                lines.append(line)
+    if not matched:
+        raw_text = html
+        if re.search(r"<[a-z][^>]*>", raw_text, re.I):
+            raw_text = re.sub(
+                r"</(?:p|div|li|tr|h[1-6]|figcaption)\s*>",
+                "\n",
+                raw_text,
+                flags=re.I,
+            )
+            raw_text = re.sub(r"<br\s*/?>", "\n", raw_text, flags=re.I)
+            raw_text = re.sub(r"<[^>]+>", " ", raw_text)
+        raw_text = H.unescape(raw_text)
+        for part in re.split(r"\n+", raw_text):
+            text = re.sub(r"\s+", " ", part).strip()
+            if not text:
+                continue
+            norm = _norm_text_key(text)
+            if norm in skip_norms or norm.startswith("이 기사는 "):
+                continue
+            if not lines or lines[-1] != text:
+                lines.append(text)
+    return lines
+
+
+def _blog_article_content_html(item: dict) -> tuple[str, str, int]:
+    lines = _blog_article_lines(item)
+    if not lines:
+        return "", "", 0
+    html = "".join(f"<p>{H.escape(line)}</p>" for line in lines)
+    return html, "\n\n".join(lines), len(lines)
 
 
 def _upload_image_to_editor(
@@ -1776,8 +2049,9 @@ def _upload_screenshot_to_editor(
     else:
         _emit(emit, "warning", "일부 이미지의 옆트임 설정을 확인하지 못했습니다.")
 
+    article_html, article_plain, article_count = _blog_article_content_html(item)
     hashtags_line = _format_hashtags(item)
-    if hashtags_line:
+    if article_html or hashtags_line:
         tag_target = None
         try:
             candidate = frame.locator(
@@ -1788,22 +2062,54 @@ def _upload_screenshot_to_editor(
         except Exception:
             tag_target = None
         if tag_target is not None:
-            _paste_into(
-                page,
-                frame,
-                tag_target,
-                html=None,
-                text=hashtags_line,
-                clear=False,
-            )
-            page.wait_for_timeout(300)
-            _emit(emit, "info", f"해시태그 추가: {hashtags_line}")
+            if article_html:
+                _paste_into(
+                    page,
+                    frame,
+                    tag_target,
+                    html=article_html,
+                    text=article_plain,
+                    clear=False,
+                )
+                page.wait_for_timeout(300)
+                _emit(
+                    emit,
+                    "info",
+                    f"네이버 블로그 하단에 기사 본문 추가 ({article_count}개 문단)",
+                )
+                if hashtags_line:
+                    try:
+                        page.keyboard.press("Enter")
+                        page.wait_for_timeout(200)
+                    except Exception:
+                        pass
+                    _paste_text_at_cursor(page, frame, hashtags_line)
+                    page.wait_for_timeout(300)
+                    _emit(emit, "info", f"해시태그 추가: {hashtags_line}")
+            elif hashtags_line:
+                _paste_into(
+                    page,
+                    frame,
+                    tag_target,
+                    html=None,
+                    text=hashtags_line,
+                    clear=False,
+                )
+                page.wait_for_timeout(300)
+                _emit(emit, "info", f"해시태그 추가: {hashtags_line}")
         else:
-            _emit(
-                emit,
-                "warning",
-                "해시태그 입력 위치를 찾지 못해 해시태그를 넣지 못했습니다.",
-            )
+            if article_html:
+                _emit(
+                    emit,
+                    "warning",
+                    "기사 본문을 넣을 위치를 찾지 못해 본문을 추가하지 못했습니다.",
+                )
+            if hashtags_line:
+                _emit(
+                    emit,
+                    "warning",
+                    "해시태그 입력 위치를 찾지 못해 해시태그를 넣지 못했습니다.",
+                )
 
 def _select_public_visibility(frame) -> None:
     """가능하면 발행 설정에서 '전체 공개'를 선택한다."""
@@ -2048,6 +2354,29 @@ def _post_to_naver_blog(
     config: dict,
     emit: Emit | None = None,
 ) -> dict:
+    publish_item = dict(item)
+    if not str(publish_item.get("aiSummary") or "").strip():
+        inventory_item = _lookup_inventory_data(item)
+        if inventory_item:
+            body_source = str(
+                inventory_item.get("aiSummary")
+                or inventory_item.get("content")
+                or inventory_item.get("summary")
+                or ""
+            ).strip()
+            if body_source:
+                publish_item["aiSummary"] = body_source
+            if not str(publish_item.get("summaryIntro") or "").strip():
+                intro = _extract_summary_intro(inventory_item)
+                if intro:
+                    publish_item["summaryIntro"] = intro
+        if not str(publish_item.get("aiSummary") or "").strip():
+            _emit(
+                emit,
+                "warning",
+                "상세페이지 기사 본문을 찾지 못해 블로그 하단 본문을 추가하지 못했습니다.",
+            )
+    item = publish_item
     sync_playwright = _require_playwright()
     with sync_playwright() as p:
         context = _launch_browser(p, headless=False, persistent=True)
