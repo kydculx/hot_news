@@ -687,7 +687,7 @@ export default function FocusedArticle({
     lastY: number;
     startTime: number;
     lastTime: number;
-    fromHero: boolean;
+    atTop: boolean;
     mode: "horizontal" | "vertical" | "ignore" | null;
   } | null>(null);
   const dragOffsetRef = useRef(0);
@@ -1041,7 +1041,7 @@ export default function FocusedArticle({
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
     if (closingRef.current || pagingRef.current) return;
     const target = event.target as Element | null;
-    if (target?.closest("button, a, input, textarea, select")) return;
+    if (target?.closest("button, a, input, textarea, select, [contenteditable='true']")) return;
     dragOffsetRef.current = 0;
     const now = performance.now();
     gestureRef.current = {
@@ -1052,7 +1052,7 @@ export default function FocusedArticle({
       lastY: event.clientY,
       startTime: now,
       lastTime: now,
-      fromHero: Boolean(target?.closest("[data-focus-hero]")),
+      atTop: (contentRef.current?.scrollTop ?? 0) <= 0,
       mode: null,
     };
     try {
@@ -1076,7 +1076,7 @@ export default function FocusedArticle({
         gesture.mode = "horizontal";
         const track = trackRef.current;
         if (track) track.style.transition = "none";
-      } else if (gesture.fromHero && dy > 0 && dy > Math.abs(dx) * 1.15) {
+      } else if (gesture.atTop && dy > 0 && dy > Math.abs(dx) * 1.15) {
         gesture.mode = "vertical";
         const card = cardRef.current;
         if (card) card.style.transition = "none";
@@ -1214,14 +1214,13 @@ export default function FocusedArticle({
     }
   };
 
-  /* 히어로에서 아래로 당겨 닫기: 네이티브 터치 이벤트로 스크롤 컨테이너와 충돌 방지 */
+  /* 상세페이지가 맨 위일 때 카드 어디서든 아래로 당겨 닫기: 네이티브 터치 이벤트로 스크롤 컨테이너와 충돌 방지 */
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
     type TouchCloseGesture = {
       id: number;
-      fromHero: boolean;
-      scrollEl: HTMLElement | null;
+      atTop: boolean;
       startX: number;
       startY: number;
       startTime: number;
@@ -1243,10 +1242,13 @@ export default function FocusedArticle({
       }
       const touch = event.touches[0];
       const target = event.target as Element | null;
+      if (target?.closest("button, a, input, textarea, select, [contenteditable='true']")) {
+        gesture = null;
+        return;
+      }
       gesture = {
         id: touch.identifier,
-        fromHero: Boolean(target?.closest("[data-focus-hero]")),
-        scrollEl: target?.closest("[data-article-scroll]") as HTMLElement | null,
+        atTop: (contentRef.current?.scrollTop ?? 0) <= 0,
         startX: touch.clientX,
         startY: touch.clientY,
         startTime: performance.now(),
@@ -1270,8 +1272,8 @@ export default function FocusedArticle({
           return;
         }
         if (
-          gesture.fromHero &&
-          (gesture.scrollEl?.scrollTop ?? 0) <= 0 &&
+          gesture.atTop &&
+          (contentRef.current?.scrollTop ?? 0) <= 0 &&
           dy > Math.abs(dx) * 1.15
         ) {
           gesture.active = true;
