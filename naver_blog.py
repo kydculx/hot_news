@@ -1583,7 +1583,9 @@ def _blog_article_content_html(item: dict) -> tuple[str, str, int]:
     lines = _blog_article_lines(item)
     if not lines:
         return "", "", 0
-    html = "".join(f"<p>{H.escape(line)}</p>" for line in lines)
+    paragraphs = [f"<p>{H.escape(line)}</p>" for line in lines]
+    # 문단 사이에 빈 줄을 넣어 네이버 블로그에서도 문단이 분명히 구분되게 한다.
+    html = "<p><br></p>".join(paragraphs)
     return html, "\n\n".join(lines), len(lines)
 
 
@@ -1899,6 +1901,7 @@ def _upload_screenshot_to_editor(
                 )
                 if hashtags_line:
                     try:
+                        page.keyboard.press("Enter")
                         page.keyboard.press("Enter")
                         page.wait_for_timeout(200)
                     except Exception:
