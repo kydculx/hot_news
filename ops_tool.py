@@ -443,6 +443,9 @@ class OpsToolApp:
         self.var_blog_daily = tk.StringVar(
             value=str(naver_blog.get_daily_limit(self.blog_config))
         )
+        self.var_blog_interval = tk.StringVar(
+            value=str(naver_blog.get_post_interval_minutes(self.blog_config))
+        )
         self.var_blog_id = tk.StringVar(
             value=str(self.blog_config.get("blog_id") or "")
         )
@@ -1141,7 +1144,7 @@ class OpsToolApp:
             info,
             text=(
                 "핫뉴스와(옵션 시) 실시간 검색에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
-                "지정한 게시 가능 시간과 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
+                "지정한 게시 가능 시간, 게시 간격(분), 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
                 "눌러 열린 Chrome 창에서 직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
             style="Muted.TLabel",
@@ -1243,6 +1246,23 @@ class OpsToolApp:
         daily_spin.bind("<FocusOut>", self._on_blog_daily_change)
         daily_spin.bind("<Return>", self._on_blog_daily_change)
         ttk.Label(time_row, text="개", style="Muted.TLabel").pack(side="left")
+        ttk.Label(time_row, text="게시 간격(분)", style="Muted.TLabel").pack(
+            side="left", padx=(14, 0)
+        )
+        interval_spin = ttk.Spinbox(
+            time_row,
+            from_=naver_blog.POST_INTERVAL_MIN,
+            to=naver_blog.POST_INTERVAL_MAX,
+            increment=1,
+            textvariable=self.var_blog_interval,
+            width=5,
+            justify="center",
+        )
+        interval_spin.pack(side="left", padx=(6, 4))
+        interval_spin.configure(command=self._on_blog_interval_change)
+        interval_spin.bind("<FocusOut>", self._on_blog_interval_change)
+        interval_spin.bind("<Return>", self._on_blog_interval_change)
+        ttk.Label(time_row, text="분", style="Muted.TLabel").pack(side="left")
 
         id_row = ttk.Frame(info, style="Panel.TFrame")
         id_row.grid(row=4, column=0, sticky="ew", pady=(10, 0))
@@ -1475,8 +1495,8 @@ class OpsToolApp:
                         + (f" · {blog_url}" if blog_url else " · 임시저장")
                     )
                     if int(last.get("remaining") or 0) > 0:
-                        self.blog_next_attempt_at = time.time() + max(
-                            15, int(self.settings.refresh_interval)
+                        self.blog_next_attempt_at = time.time() + (
+                            naver_blog.get_post_interval_minutes(self.blog_config) * 60
                         )
                     else:
                         self.blog_next_attempt_at = 0.0
@@ -1937,7 +1957,8 @@ class OpsToolApp:
         self.var_blog_status.set("상태: " + status)
         self.var_blog_queue.set(
             f"대기 {pending}개 · 오늘 {today_count}/{daily_limit}개 · "
-            f"게시 완료 {posted}개 · 실패 {failed}개"
+            f"게시 완료 {posted}개 · 실패 {failed}개 · "
+            f"간격 {naver_blog.get_post_interval_minutes(config)}분"
         )
         try:
             self.notebook.tab(
@@ -2022,6 +2043,22 @@ class OpsToolApp:
                 parent=self.root,
             )
             return None
+        try:
+            interval_minutes = int(str(self.var_blog_interval.get()).strip())
+        except ValueError:
+            interval_minutes = 0
+        if not (
+            naver_blog.POST_INTERVAL_MIN
+            <= interval_minutes
+            <= naver_blog.POST_INTERVAL_MAX
+        ):
+            messagebox.showerror(
+                "입력 오류",
+                "게시 간격은 "
+                f"{naver_blog.POST_INTERVAL_MIN}~{naver_blog.POST_INTERVAL_MAX}분 사이여야 합니다.",
+                parent=self.root,
+            )
+            return None
         start_hour, end_hour = self._read_blog_posting_hours()
         if start_hour is None or end_hour is None:
             messagebox.showerror(
@@ -2039,6 +2076,7 @@ class OpsToolApp:
             else "draft",
             post_start_hour=start_hour,
             post_end_hour=end_hour,
+            post_interval_minutes=interval_minutes,
             daily_limit=daily_limit,
             blog_id=str(self.var_blog_id.get() or "").strip(),
         )
@@ -2119,6 +2157,39 @@ class OpsToolApp:
         self._log(
             "success",
             f"네이버 블로그 하루 최대 게시 수 저장: {daily_limit}개",
+        )
+        self._maybe_start_blog_post()
+
+    def _on_blog_interval_change(self, _event=None) -> None:
+        try:
+            interval_minutes = int(str(self.var_blog_interval.get()).strip())
+        except ValueError:
+            interval_minutes = 0
+        if not (
+            naver_blog.POST_INTERVAL_MIN
+            <= interval_minutes
+            <= naver_blog.POST_INTERVAL_MAX
+        ):
+            saved = naver_blog.get_post_interval_minutes(self.blog_config)
+            self.var_blog_interval.set(str(saved))
+            messagebox.showerror(
+                "입력 오류",
+                "게시 간격은 "
+                f"{naver_blog.POST_INTERVAL_MIN}~{naver_blog.POST_INTERVAL_MAX}분 사이여야 합니다.",
+                parent=self.root,
+            )
+            return
+        try:
+            config = naver_blog.save_config(post_interval_minutes=interval_minutes)
+        except Exception as exc:
+            self._log("error", f"네이버 블로그 게시 간격 저장 실패: {exc}")
+            return
+        self.blog_config = config
+        self.blog_next_attempt_at = 0.0
+        self._refresh_blog_labels()
+        self._log(
+            "success",
+            f"네이버 블로그 게시 간격 저장: {interval_minutes}분",
         )
         self._maybe_start_blog_post()
 
@@ -2229,6 +2300,10 @@ class OpsToolApp:
             )
             self._refresh_blog_labels()
             return
+        wait_seconds = naver_blog.seconds_until_next_post(config)
+        if wait_seconds > 0:
+            self.blog_next_attempt_at = time.time() + wait_seconds
+            return
         self._start_blog_post_batch(manual=False)
 
     def _start_blog_post_batch(self, *, manual: bool) -> None:
@@ -2277,6 +2352,12 @@ class OpsToolApp:
                     f"(다음 가능 시간까지 약 {int(round(wait_seconds / 60))}분)",
                 )
             return
+        if not manual:
+            wait_seconds = naver_blog.seconds_until_next_post(config)
+            if wait_seconds > 0:
+                self.blog_next_attempt_at = time.time() + wait_seconds
+                self._refresh_blog_labels()
+                return
         limit = max(1, min(5, int(config.get("max_per_cycle") or 1)))
         if manual:
             limit = min(limit, pending)

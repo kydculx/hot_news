@@ -45,6 +45,7 @@ DEFAULT_CONFIG: dict = {
     "publish_mode": "publish",  # publish | draft
     "post_start_hour": 7,
     "post_end_hour": 22,
+    "post_interval_minutes": 10,
     "daily_limit": 100,
     "blog_id": "",
     "site_url": "https://easynews-kr.vercel.app",
@@ -114,6 +115,9 @@ _KST = datetime.timezone(datetime.timedelta(hours=9))
 DAILY_LIMIT_MIN = 1
 DAILY_LIMIT_MAX = 200
 DEFAULT_DAILY_LIMIT = 100
+POST_INTERVAL_MIN = 1
+POST_INTERVAL_MAX = 1440
+DEFAULT_POST_INTERVAL_MINUTES = 10
 
 
 def _coerce_hour(value: object, default: int, low: int, high: int) -> int:
@@ -181,6 +185,58 @@ def get_daily_limit(config: dict | None = None) -> int:
     return _coerce_daily_limit(cfg.get("daily_limit"))
 
 
+def _coerce_post_interval_minutes(
+    value: object, default: int = DEFAULT_POST_INTERVAL_MINUTES
+) -> int:
+    try:
+        minutes = int(str(value))
+    except (TypeError, ValueError):
+        return default
+    return max(POST_INTERVAL_MIN, min(POST_INTERVAL_MAX, minutes))
+
+
+def get_post_interval_minutes(config: dict | None = None) -> int:
+    cfg = config if isinstance(config, dict) else load_config()
+    return _coerce_post_interval_minutes(cfg.get("post_interval_minutes"))
+
+
+def seconds_until_next_post(
+    config: dict | None = None,
+    state: dict | None = None,
+    now: datetime.datetime | None = None,
+) -> float:
+    """마지막 게시 시각 기준으로 설정된 게시 간격(분)이 지날 때까지 남은 초."""
+    cfg = config if isinstance(config, dict) else load_config()
+    interval_seconds = get_post_interval_minutes(cfg) * 60
+    current_state = state if isinstance(state, dict) else load_state()
+    latest: datetime.datetime | None = None
+    for entry in reversed(current_state.get("posted") or []):
+        if not isinstance(entry, dict):
+            continue
+        raw = str(entry.get("postedAt") or "").strip()
+        if not raw:
+            continue
+        try:
+            posted_at = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if posted_at.tzinfo is None:
+            posted_at = posted_at.replace(tzinfo=datetime.timezone.utc)
+        latest = posted_at.astimezone(datetime.timezone.utc)
+        break
+    if latest is None:
+        return 0.0
+    current = (
+        now
+        if isinstance(now, datetime.datetime)
+        else datetime.datetime.now(datetime.timezone.utc)
+    )
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=datetime.timezone.utc)
+    elapsed = (current.astimezone(datetime.timezone.utc) - latest).total_seconds()
+    return max(0.0, interval_seconds - elapsed)
+
+
 def seconds_until_daily_reset(now: datetime.datetime | None = None) -> float:
     current = _kst_now(now)
     tomorrow = (current + datetime.timedelta(days=1)).replace(
@@ -223,6 +279,7 @@ def load_config() -> dict:
     if config.get("publish_mode") not in ("publish", "draft"):
         config["publish_mode"] = "publish"
     config["post_start_hour"], config["post_end_hour"] = get_posting_hours(config)
+    config["post_interval_minutes"] = get_post_interval_minutes(config)
     config["daily_limit"] = _coerce_daily_limit(config.get("daily_limit"))
     return config
 
@@ -241,6 +298,7 @@ def save_config(config: dict | None = None, **updates) -> dict:
     for key in ("auto_post", "include_search"):
         merged[key] = bool(merged.get(key))
     merged["post_start_hour"], merged["post_end_hour"] = get_posting_hours(merged)
+    merged["post_interval_minutes"] = get_post_interval_minutes(merged)
     merged["daily_limit"] = _coerce_daily_limit(merged.get("daily_limit"))
     _save_json(CONFIG_FILE, merged)
     return merged
