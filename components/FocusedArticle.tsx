@@ -92,6 +92,11 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
+function isScrollAtBottom(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  return el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+}
+
 function ArticleSlide({
   item,
   isSearch,
@@ -688,6 +693,8 @@ export default function FocusedArticle({
     startTime: number;
     lastTime: number;
     atTop: boolean;
+    atBottom: boolean;
+    verticalDirection: 0 | 1 | -1;
     mode: "horizontal" | "vertical" | "ignore" | null;
   } | null>(null);
   const dragOffsetRef = useRef(0);
@@ -841,12 +848,12 @@ export default function FocusedArticle({
         },
       ];
     }
-    const dragged = dragOffsetY > 0.5;
+    const dragged = Math.abs(dragOffsetY) > 0.5;
     const animation = card.animate(keyframes, {
       duration: dragged ? 340 : 380,
       delay: dragged ? 0 : 70,
       easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-      // 드래그로 닫을 때는 대기 없이 내려온 위치에서 바로 타일 자리로 이동한다.
+      // 드래그로 닫을 때는 대기 없이 당겨진 위치에서 바로 타일 자리로 이동한다.
       fill: "both",
     });
     animation.finished
@@ -1053,6 +1060,8 @@ export default function FocusedArticle({
       startTime: now,
       lastTime: now,
       atTop: (contentRef.current?.scrollTop ?? 0) <= 0,
+      atBottom: isScrollAtBottom(contentRef.current),
+      verticalDirection: 0,
       mode: null,
     };
     try {
@@ -1076,8 +1085,24 @@ export default function FocusedArticle({
         gesture.mode = "horizontal";
         const track = trackRef.current;
         if (track) track.style.transition = "none";
-      } else if (gesture.atTop && dy > 0 && dy > Math.abs(dx) * 1.15) {
+      } else if (
+        dy > 0 &&
+        dy > Math.abs(dx) * 1.15 &&
+        gesture.atTop &&
+        (contentRef.current?.scrollTop ?? 0) <= 0
+      ) {
         gesture.mode = "vertical";
+        gesture.verticalDirection = 1;
+        const card = cardRef.current;
+        if (card) card.style.transition = "none";
+      } else if (
+        dy < 0 &&
+        -dy > Math.abs(dx) * 1.15 &&
+        gesture.atBottom &&
+        isScrollAtBottom(contentRef.current)
+      ) {
+        gesture.mode = "vertical";
+        gesture.verticalDirection = -1;
         const card = cardRef.current;
         if (card) card.style.transition = "none";
       } else {
@@ -1106,7 +1131,8 @@ export default function FocusedArticle({
     }
     if (gesture.mode === "vertical") {
       if (event.cancelable) event.preventDefault();
-      const offsetY = Math.max(0, dy);
+      const offsetY =
+        gesture.verticalDirection > 0 ? Math.max(0, dy) : Math.min(0, dy);
       dragOffsetRef.current = offsetY;
       const card = cardRef.current;
       if (card) card.style.translate = `0px ${offsetY}px`;
@@ -1175,12 +1201,15 @@ export default function FocusedArticle({
 
     if (gesture.mode === "vertical") {
       const dy = gesture.lastY - gesture.startY;
-      dragOffsetRef.current = Math.max(0, dy);
+      const direction = gesture.verticalDirection || 1;
+      const distance = Math.max(0, dy * direction);
+      dragOffsetRef.current = distance * direction;
       const elapsed = Math.max(1, gesture.lastTime - gesture.startTime);
-      const velocity = dy / elapsed;
+      const velocity = distance / elapsed;
       const threshold = Math.max(56, (card.offsetHeight ?? 480) * 0.12);
       const shouldClose =
-        !cancelled && (dy >= threshold || (dy > 28 && velocity > 0.55));
+        !cancelled &&
+        (distance >= threshold || (distance > 28 && velocity > 0.55));
       if (shouldClose) {
         requestClose();
         return;
@@ -1214,13 +1243,15 @@ export default function FocusedArticle({
     }
   };
 
-  /* 상세페이지가 맨 위일 때 카드 어디서든 아래로 당겨 닫기: 네이티브 터치 이벤트로 스크롤 컨테이너와 충돌 방지 */
+  /* 상세페이지가 맨 위일 때는 아래로, 맨 아래일 때는 위로 당겨 닫기: 네이티브 터치 이벤트로 스크롤 컨테이너와 충돌 방지 */
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
     type TouchCloseGesture = {
       id: number;
       atTop: boolean;
+      atBottom: boolean;
+      verticalDirection: 0 | 1 | -1;
       startX: number;
       startY: number;
       startTime: number;
@@ -1249,6 +1280,8 @@ export default function FocusedArticle({
       gesture = {
         id: touch.identifier,
         atTop: (contentRef.current?.scrollTop ?? 0) <= 0,
+        atBottom: isScrollAtBottom(contentRef.current),
+        verticalDirection: 0,
         startX: touch.clientX,
         startY: touch.clientY,
         startTime: performance.now(),
@@ -1267,25 +1300,35 @@ export default function FocusedArticle({
       const dx = touch.clientX - gesture.startX;
       if (!gesture.active) {
         if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
-        if (dy < 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
           gesture = null;
           return;
         }
-        if (
+        const scrollEl = contentRef.current;
+        const canPullDown =
+          dy > 0 &&
+          dy > Math.abs(dx) * 1.15 &&
           gesture.atTop &&
-          (contentRef.current?.scrollTop ?? 0) <= 0 &&
-          dy > Math.abs(dx) * 1.15
-        ) {
+          (scrollEl?.scrollTop ?? 0) <= 0;
+        const canPullUp =
+          dy < 0 &&
+          -dy > Math.abs(dx) * 1.15 &&
+          gesture.atBottom &&
+          isScrollAtBottom(scrollEl);
+        if (canPullDown || canPullUp) {
           gesture.active = true;
+          gesture.verticalDirection = canPullDown ? 1 : -1;
           gestureRef.current = null;
           card.style.transition = "none";
         } else {
+          gesture = null;
           return;
         }
       }
       if (!gesture.active) return;
       if (event.cancelable) event.preventDefault();
-      const offsetY = Math.max(0, dy);
+      const offsetY =
+        gesture.verticalDirection > 0 ? Math.max(0, dy) : Math.min(0, dy);
       dragOffsetRef.current = offsetY;
       card.style.translate = `0px ${offsetY}px`;
     };
@@ -1297,17 +1340,18 @@ export default function FocusedArticle({
       const touch = findTouch(event.changedTouches, current.id);
       const endY = touch ? touch.clientY : current.lastY;
       const endTime = performance.now();
-      const dy = Math.max(0, endY - current.startY);
-      dragOffsetRef.current = dy;
+      const direction = current.verticalDirection || 1;
+      const distance = Math.max(0, (endY - current.startY) * direction);
+      dragOffsetRef.current = distance * direction;
       if (cancelled) {
         dragOffsetRef.current = 0;
         resetCardToOrigin(card);
         return;
       }
       const elapsed = Math.max(1, endTime - current.startTime);
-      const velocity = dy / elapsed;
+      const velocity = distance / elapsed;
       const threshold = Math.max(56, (card.offsetHeight ?? 480) * 0.12);
-      if (dy >= threshold || (dy > 28 && velocity > 0.55)) {
+      if (distance >= threshold || (distance > 28 && velocity > 0.55)) {
         requestClose();
       } else {
         dragOffsetRef.current = 0;
