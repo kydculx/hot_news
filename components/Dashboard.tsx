@@ -269,6 +269,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     mode === "search"
       ? selectedSearchKeyword !== null
       : selectedKeyword !== null;
+  const detailOpenRef = useRef(detailOpen);
+  detailOpenRef.current = detailOpen;
+  const pendingDataRef = useRef<{
+    data: AppData;
+    signature: string;
+  } | null>(null);
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) */
   useBrowserLayoutEffect(() => {
@@ -315,6 +321,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       document.body.classList.remove("folding");
     };
   }, [folding]);
+
+  /* 상세 화면이 열려 있는 동안 뒤쪽 홈 타일의 갱신·애니메이션을 멈춘다 */
+  useEffect(() => {
+    if (!detailOpen) return;
+    foldRunRef.current += 1;
+    setShimmerTiles(new Map());
+    setCovers([]);
+    setLockedKeys(new Set());
+    setFxNew(new Set());
+    setFxReveal(new Set());
+    setFxGlow(new Set());
+    setFolding(false);
+  }, [detailOpen]);
 
   useEffect(() => {
     return () => {
@@ -396,6 +415,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const delay = 3600 + Math.random() * 3600;
       nextTimer = window.setTimeout(() => {
         if (stopped) return;
+        if (detailOpenRef.current) {
+          schedule();
+          return;
+        }
         if (clearTimer !== null) {
           window.clearTimeout(clearTimer);
           clearTimer = null;
@@ -688,6 +711,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFolding(false);
   }, []);
 
+  /* 상세 화면이 닫히면 그동안 보류한 최신 목록을 페이지 턴 없이 조용히 반영한다. */
+  const applyDataQuiet = useCallback((next: AppData) => {
+    foldRunRef.current += 1;
+    dataRef.current = next;
+    setData(next);
+    setCovers([]);
+    setLockedKeys(new Set());
+    setFxNew(new Set());
+    setFxReveal(new Set());
+    setFxGlow(new Set());
+    setFolding(false);
+  }, []);
+
   /* DB 변경 자동 감지: 5초마다 /api/data 확인, 탭 활성화 시 즉시 확인 */
   const fetchLive = useCallback(async () => {
     if (inFlightRef.current) return;
@@ -701,6 +737,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setFetchError(false);
       const signature = JSON.stringify(next);
       if (signature === dataSigRef.current) return;
+      if (detailOpenRef.current) {
+        pendingDataRef.current = { data: next, signature };
+        return;
+      }
+      pendingDataRef.current = null;
       dataSigRef.current = signature;
       await applyData(next);
     } catch (err) {
@@ -710,6 +751,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       inFlightRef.current = false;
     }
   }, [applyData]);
+
+  useEffect(() => {
+    if (detailOpen) return;
+    const pending = pendingDataRef.current;
+    if (!pending) return;
+    pendingDataRef.current = null;
+    dataSigRef.current = pending.signature;
+    applyDataQuiet(pending.data);
+  }, [detailOpen, applyDataQuiet]);
 
   useEffect(() => {
     if (!initialData) void fetchLive();
@@ -1502,7 +1552,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           <GlassTileReflection
             key={pageMode}
             mapRef={mapRef}
-            active={!folding}
+            active={!folding && !detailOpen}
           />
         ) : null}
 
