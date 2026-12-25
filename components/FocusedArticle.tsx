@@ -515,12 +515,7 @@ function ArticleSlide({
             <div className="sk-card">
               <div className="sk-line sk-pill" />
               <div className="sk-line sk-title" />
-              <div className="sk-grid">
-                <div className="sk-stat" />
-                <div className="sk-stat" />
-                <div className="sk-stat" />
-                <div className="sk-stat" />
-              </div>
+              <div className="sk-line sk-title" />
             </div>
             <div className="sk-body">
               <div className="sk-line" style={{ width: "96%" }} />

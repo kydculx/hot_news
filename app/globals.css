@@ -2774,23 +2774,21 @@ body.folding .tile:hover .tile-photo img {
   background: #0f1520;
 }
 
-.sk-line,
-.sk-stat {
+.sk-line {
   position: relative;
   overflow: hidden;
   border-radius: 6px;
   background: #182536;
 }
 
-.sk-line::after,
-.sk-stat::after {
+.sk-line::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(
     100deg,
     transparent 15%,
-    rgba(186, 230, 253, 0.09) 45%,
+    rgba(125, 211, 252, 0.14) 45%,
     transparent 75%
   );
   transform: translateX(-100%);
@@ -2798,33 +2796,22 @@ body.folding .tile:hover .tile-photo img {
 }
 
 .sk-pill {
-  width: 72px;
-  height: 12px;
+  width: 88px;
+  height: 11px;
   border-radius: 999px;
   margin-bottom: 12px;
 }
 
 .sk-title {
   width: 92%;
-  height: 17px;
-  margin-bottom: 8px;
+  height: 14px;
+  margin-bottom: 9px;
 }
 
 .sk-title + .sk-title,
 .sk-card > .sk-title:last-of-type {
   width: 68%;
-}
-
-.sk-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.sk-stat {
-  height: 62px;
-  border-radius: 9px;
+  margin-bottom: 0;
 }
 
 .sk-body {
@@ -2847,8 +2834,7 @@ body.folding .tile:hover .tile-photo img {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sk-line::after,
-  .sk-stat::after {
+  .sk-line::after {
     animation: none;
   }
 }
