@@ -14,7 +14,7 @@
 ## 홈 화면
 
 ### 데이터·모드 전환
-- `/api/data`를 5초마다 확인하고 탭 활성화·포커스 시 즉시 갱신
+- `/api/data`를 60초마다 확인하고 탭 활성화·포커스 시 즉시 갱신(최소 15초 간격)
 - 핫뉴스 ↔ 실검은 상단 스위치 버튼 또는 **모바일 좌우 스와이프**로 전환
   - 핫뉴스 페이지(왼쪽)와 실검 페이지(오른쪽)를 미리 렌더링한 2페이지 트랙
   - 스와이프 중 두 페이지가 손가락을 따라 움직이고, 놓으면 가까운 페이지로 안착
@@ -135,7 +135,9 @@
 | `/api/image` | 외부 이미지 프록시 (SSRF 방지, 캐시) |
 
 ### 캐시 헤더·ISR
-- `GET /api/data`, `GET /api/settings`:
+- `GET /api/data`:
+  `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`
+- `GET /api/settings`:
   `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`
 - `GET /api/articles/[id]`:
   `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`
@@ -143,6 +145,7 @@
   `Cache-Control: public, s-maxage=1800, stale-while-revalidate=3600`
 - 홈 `revalidate = 120`, 기사 페이지 `revalidate = 300`
 - Supabase 조회는 `next: { revalidate }` 기반으로 캐시
+  - 홈 목록은 `inventory_items.data` 전체를 가져오지 않고 타일에 필요한 필드만 JSON 경로로 선택하며, `aiSummary`·`aiTitle`이 있는 행만 조회
   - 기사 상세(`readArticle`)가 캐시된 아카이브·인벤토리에서 기사를 못 찾으면 최신 Supabase 데이터를 `no-store`로 한 번 더 확인해 새 이슈·새 아카이브의 일시적 404 방지
 - `/api/data`는 카드에 필요한 최소 필드만 반환
   - `keyword`, `articleId`, `rank`, `title`, `aiTitle`, `url`, `image`, `state`, `delta`, `category`, `categoryLabel`, `sources`, `urlSource`
@@ -328,7 +331,7 @@ cd /Users/kyd/projects/hot_news
 ```
 
 - 급상승 모멘텀: NEW +12, 상승 +10 + (상승폭 × 3), 하락은 감점
-- 운영툴이 설정 주기(기본 60초)마다 수집하고, 홈 화면은 5초마다 `/api/data` 변경 여부를 확인한다.
+- 운영툴이 설정 주기(기본 60초)마다 수집하고, 홈 화면은 60초마다 `/api/data` 변경 여부를 확인한다.
 - 홈 HTML은 ISR 120초, 기사 페이지는 ISR 300초, `/api/data` 응답은 CDN 60초 캐시한다.
 - 서버 데이터가 바뀌지 않았으면 화면을 다시 그리지 않아 레이아웃이 흔들리지 않는다.
 - 검색순위는 각 소스의 갱신 시각(`updatedAt`)을 표시한다.

@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CACHE_HEADER =
-  "public, s-maxage=60, stale-while-revalidate=300";
+  "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
 
 export async function GET() {
   try {

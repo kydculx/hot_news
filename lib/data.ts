@@ -21,6 +21,24 @@ interface InventoryItemRow {
   updated_at?: string;
 }
 
+interface InventoryListRow {
+  mode: string;
+  keyword: string;
+  position: number;
+  rank: number;
+  updated_at?: string;
+  title?: string | null;
+  aiTitle?: string | null;
+  url?: string | null;
+  image?: string | null;
+  state?: string | null;
+  delta?: string | number | null;
+  category?: string | null;
+  categoryLabel?: string | null;
+  urlSource?: string | null;
+  sources?: unknown;
+}
+
 function readBreaking(value: unknown): BreakingNewsItem[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const items: BreakingNewsItem[] = [];
@@ -57,6 +75,42 @@ function normalizeItem(row: InventoryItemRow): Item {
   };
 }
 
+function normalizeListRow(row: InventoryListRow): Item {
+  const item: Item = {
+    keyword: row.keyword || "",
+    rank: row.rank,
+  };
+  if (typeof row.title === "string" && row.title) item.title = row.title;
+  if (typeof row.aiTitle === "string" && row.aiTitle) item.aiTitle = row.aiTitle;
+  if (typeof row.url === "string" && row.url) item.url = row.url;
+  if (typeof row.image === "string" && row.image) item.image = row.image;
+  if (typeof row.state === "string" && row.state) item.state = row.state;
+  if (typeof row.category === "string" && row.category) {
+    item.category = row.category;
+  }
+  if (typeof row.categoryLabel === "string" && row.categoryLabel) {
+    item.categoryLabel = row.categoryLabel;
+  }
+  if (typeof row.urlSource === "string" && row.urlSource) {
+    item.urlSource = row.urlSource;
+  }
+  if (
+    row.delta !== null &&
+    row.delta !== undefined &&
+    String(row.delta).trim() !== ""
+  ) {
+    const delta = Number(row.delta);
+    if (Number.isFinite(delta)) item.delta = delta;
+  }
+  if (Array.isArray(row.sources)) {
+    const sources = row.sources.filter(
+      (source): source is string => typeof source === "string" && source.length > 0
+    );
+    if (sources.length) item.sources = sources;
+  }
+  return item;
+}
+
 function hasBodySummary(item: Item): boolean {
   const summary = typeof item.aiSummary === "string" ? item.aiSummary.trim() : "";
   const title = typeof item.aiTitle === "string" ? item.aiTitle.trim() : "";
@@ -82,9 +136,11 @@ function filterSummarizedData(data: AppData): AppData {
  * 같은 position에 행이 둘 이상 보이면(동기화 중 과도기 상태) 가장 최근 행만 남긴다.
  * 타일 배치가 일시적으로 바뀌지 않도록 하기 위함이다.
  */
-function uniqueByPosition(rows: InventoryItemRow[]): InventoryItemRow[] {
+function uniqueByPosition<T extends { position: number }>(
+  rows: T[]
+): T[] {
   const seen = new Set<number>();
-  const result: InventoryItemRow[] = [];
+  const result: T[] = [];
   for (const row of rows) {
     const position = Number(row.position);
     if (seen.has(position)) continue;
@@ -94,34 +150,12 @@ function uniqueByPosition(rows: InventoryItemRow[]): InventoryItemRow[] {
   return result.sort((a, b) => Number(a.position) - Number(b.position));
 }
 
-async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
-  const config = getSupabaseConfig();
-  if (!config) return null;
-
-  const [states, rows] = await Promise.all([
-    supabaseGet<InventoryStateRow[]>(
-      config,
-      "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,meta",
-      { revalidate }
-    ),
-    supabaseGet<InventoryItemRow[]>(
-      config,
-      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,updated_at&order=mode.asc,position.asc,updated_at.desc",
-      { revalidate }
-    ),
-  ]);
-
-  const state = states[0];
-  if (!state || !rows.length) return null;
-
-  const news = uniqueByPosition(
-    rows.filter((row) => row.mode === "news")
-  ).map(normalizeItem);
-  const search = uniqueByPosition(
-    rows.filter((row) => row.mode === "search")
-  ).map(normalizeItem);
-  if (!news.length && !search.length) return null;
-
+function buildSupabaseData(
+  state: InventoryStateRow | undefined,
+  news: Item[],
+  search: Item[]
+): AppData | null {
+  if (!state || (!news.length && !search.length)) return null;
   const meta = state.meta ?? {};
   const metaString = (key: string): string | undefined =>
     typeof meta[key] === "string" ? (meta[key] as string) : undefined;
@@ -132,7 +166,7 @@ async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
     "";
   const searchUpdatedAt = metaString("searchUpdatedAt") ?? updatedAt;
 
-  const data: AppData = {
+  return {
     updatedAt,
     source: metaString("source"),
     sourceNames:
@@ -157,7 +191,81 @@ async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
         : undefined,
     errors: Array.isArray(meta.errors) ? meta.errors.map(String) : undefined,
   };
-  return data;
+}
+
+const INVENTORY_STATE_QUERY =
+  "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,meta";
+
+// 홈 목록에는 긴 본문(aiSummary/content 등)을 가져오지 않고 타일에 필요한 필드만 요청한다.
+const INVENTORY_LIST_SELECT = [
+  "mode",
+  "keyword",
+  "position",
+  "rank",
+  "updated_at",
+  "data->>title",
+  "data->>aiTitle",
+  "data->>url",
+  "data->>image",
+  "data->>state",
+  "data->>delta",
+  "data->>category",
+  "data->>categoryLabel",
+  "data->>urlSource",
+  "data->sources",
+].join(",");
+
+async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
+  const config = getSupabaseConfig();
+  if (!config) return null;
+
+  const [states, rows] = await Promise.all([
+    supabaseGet<InventoryStateRow[]>(config, INVENTORY_STATE_QUERY, {
+      revalidate,
+    }),
+    supabaseGet<InventoryItemRow[]>(
+      config,
+      "/rest/v1/inventory_items?select=mode,keyword,position,rank,data,updated_at&order=mode.asc,position.asc,updated_at.desc",
+      { revalidate }
+    ),
+  ]);
+
+  const news = uniqueByPosition(
+    rows.filter((row) => row.mode === "news")
+  ).map(normalizeItem);
+  const search = uniqueByPosition(
+    rows.filter((row) => row.mode === "search")
+  ).map(normalizeItem);
+  return buildSupabaseData(states[0], news, search);
+}
+
+async function readSupabaseListData(revalidate = 60): Promise<AppData | null> {
+  const config = getSupabaseConfig();
+  if (!config) return null;
+
+  const params = new URLSearchParams({
+    select: INVENTORY_LIST_SELECT,
+    order: "mode.asc,position.asc,updated_at.desc",
+  });
+  // aiSummary/aiTitle이 없는 미완성 행은 홈 목록에서 제외한다.
+  params.append("data->>aiSummary", "not.is.null");
+  params.append("data->>aiTitle", "not.is.null");
+  const listQuery = `/rest/v1/inventory_items?${params.toString()}`;
+
+  const [states, rows] = await Promise.all([
+    supabaseGet<InventoryStateRow[]>(config, INVENTORY_STATE_QUERY, {
+      revalidate,
+    }),
+    supabaseGet<InventoryListRow[]>(config, listQuery, { revalidate }),
+  ]);
+
+  const news = uniqueByPosition(
+    rows.filter((row) => row.mode === "news")
+  ).map(normalizeListRow);
+  const search = uniqueByPosition(
+    rows.filter((row) => row.mode === "search")
+  ).map(normalizeListRow);
+  return buildSupabaseData(states[0], news, search);
 }
 
 async function readLocalData(): Promise<AppData> {
@@ -236,7 +344,26 @@ export function toHomeListData(data: AppData): AppData {
 }
 
 export async function readHomeListData(revalidate = 60): Promise<AppData> {
-  return toHomeListData(await readAppData(revalidate));
+  let data: AppData;
+  try {
+    const remote = await readSupabaseListData(revalidate);
+    data = remote ?? filterSummarizedData(await readLocalData());
+  } catch (error) {
+    console.warn(
+      "[supabase] list read failed, falling back to keywords.json:",
+      error instanceof Error ? error.message : String(error)
+    );
+    data = filterSummarizedData(await readLocalData());
+  }
+  const settings = await readAppSettings(revalidate);
+  return toHomeListData(
+    attachArticleIds({
+      ...data,
+      foldDurationMs: Math.round(settings.foldDurationSec * 1000),
+      newsLimit: settings.newsLimit,
+      searchLimit: settings.searchLimit,
+    })
+  );
 }
 
 export async function readAppData(revalidate = 60): Promise<AppData> {

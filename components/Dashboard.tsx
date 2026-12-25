@@ -30,6 +30,8 @@ type DiffField = "title" | "summary" | "content" | "image";
 const NEWS_DIFF_FIELDS: DiffField[] = ["title", "image"];
 const SEARCH_DIFF_FIELDS: DiffField[] = ["title", "image"];
 const EMPTY_ITEMS: Item[] = [];
+const LIVE_POLL_MS = 60_000;
+const FOCUS_REFRESH_MIN_GAP_MS = 15_000;
 
 const useBrowserLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -249,6 +251,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [fxGlow, setFxGlow] = useState<Set<string>>(() => new Set());
   const [folding, setFolding] = useState(false);
   const inFlightRef = useRef(false);
+  const liveFetchedAtRef = useRef(0);
   const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
@@ -724,14 +727,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFolding(false);
   }, []);
 
-  /* DB 변경 자동 감지: 5초마다 /api/data 확인, 탭 활성화 시 즉시 확인 */
+  /* DB 변경 자동 감지: 60초마다 /api/data 확인, 탭 활성화 시 짧은 간격으로 제한해 즉시 확인 */
   const fetchLive = useCallback(async () => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    liveFetchedAtRef.current = Date.now();
     try {
-      const res = await fetch(`/api/data?t=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const res = await fetch("/api/data");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as AppData;
       setFetchError(false);
@@ -762,13 +764,21 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   }, [detailOpen, applyDataQuiet]);
 
   useEffect(() => {
-    if (!initialData) void fetchLive();
+    if (initialData) {
+      liveFetchedAtRef.current = Date.now();
+    } else {
+      void fetchLive();
+    }
     const id = window.setInterval(() => {
       if (document.hidden) return;
       void fetchLive();
-    }, 5000);
+    }, LIVE_POLL_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") void fetchLive();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - liveFetchedAtRef.current < FOCUS_REFRESH_MIN_GAP_MS) {
+        return;
+      }
+      void fetchLive();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
