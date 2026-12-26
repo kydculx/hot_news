@@ -140,12 +140,13 @@
 - `GET /api/settings`:
   `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`
 - `GET /api/articles/[id]`:
-  `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`
+  `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400`
 - `/sitemap.xml`, `/rss.xml`:
   `Cache-Control: public, s-maxage=1800, stale-while-revalidate=3600`
 - 홈 `revalidate = 120`, 기사 페이지 `revalidate = 300`
 - Supabase 조회는 `next: { revalidate }` 기반으로 캐시
   - 홈 목록은 `inventory_items.data` 전체를 가져오지 않고 타일에 필요한 필드만 JSON 경로로 선택하며, `aiSummary`·`aiTitle`이 있는 행만 조회
+  - 기사 상세는 서버 메모리 캐시(10분) + CDN 캐시(1시간) + 동시 요청 합치기(single-flight)로 기사당 DB 조회를 최소화하고, 성공한 본문은 클라이언트에서도 재사용하며 Supabase 오류 시 `keywords.json` 폴백
   - 기사 상세(`readArticle`)가 캐시된 아카이브·인벤토리에서 기사를 못 찾으면 최신 Supabase 데이터를 `no-store`로 한 번 더 확인해 새 이슈·새 아카이브의 일시적 404 방지
 - `/api/data`는 카드에 필요한 최소 필드만 반환
   - `keyword`, `articleId`, `rank`, `title`, `aiTitle`, `url`, `image`, `state`, `delta`, `category`, `categoryLabel`, `sources`, `urlSource`

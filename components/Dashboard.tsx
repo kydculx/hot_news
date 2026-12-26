@@ -224,6 +224,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [selectedSearchKeyword, setSelectedSearchKeyword] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
+  const detailCacheRef = useRef(new Map<string, Item>());
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -1033,6 +1034,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setSelectedDetail(null);
       return;
     }
+    const cachedDetail = detailCacheRef.current.get(id);
+    if (cachedDetail) {
+      setSelectedDetail({ ...cachedDetail, articleId: id });
+      return;
+    }
     let cancelled = false;
 
     const loadDetail = async () => {
@@ -1042,12 +1048,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         const controller = new AbortController();
         const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
         try {
-          const url =
-            attempt === 0
-              ? `/api/articles/${id}`
-              : `/api/articles/${id}?retry=${attempt}&t=${Date.now()}`;
-          const res = await fetch(url, {
-            ...(attempt > 0 ? { cache: "no-store" as const } : null),
+          // 재시도까지 같은 주소로 요청해 성공 응답이 CDN 캐시에 저장되게 한다.
+          const res = await fetch(`/api/articles/${id}`, {
             signal: controller.signal,
           });
           window.clearTimeout(timeoutId);
@@ -1058,7 +1060,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           if (cancelled) return;
           const detail = payload?.article?.data;
           if (!detail) throw new Error("상세 본문이 비어 있습니다.");
-          setSelectedDetail({ ...detail, articleId: id });
+          const detailWithId = { ...detail, articleId: id };
+          detailCacheRef.current.set(id, detailWithId);
+          setSelectedDetail(detailWithId);
           setDetailErrorId(null);
           return;
         } catch (error) {

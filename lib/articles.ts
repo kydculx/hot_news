@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
 
 import { getSupabaseConfig, supabaseGet, supabaseUpsert } from "./supabase";
-import type { Item, Mode } from "./types";
+import type { AppData, Item, Mode } from "./types";
 
 export interface ArticleRecord {
   id: string;
@@ -98,14 +100,31 @@ interface InventoryReadOptions {
   ignoreErrors?: boolean;
 }
 
-async function readInventoryRows(
+interface InventoryIndexRow {
+  mode: Mode;
+  keyword: string;
+}
+
+function findInventoryIndexMatch(
+  index: InventoryIndexRow[],
+  id: string
+): InventoryIndexRow | null {
+  for (const row of index) {
+    if (!row || !row.keyword) continue;
+    if (articleId(row.mode, row.keyword) !== id) continue;
+    return row;
+  }
+  return null;
+}
+
+async function readInventoryIndex(
   config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
   options: InventoryReadOptions = {}
-): Promise<{ mode: Mode; keyword: string; data: Item }[]> {
+): Promise<InventoryIndexRow[]> {
   try {
-    return await supabaseGet<{ mode: Mode; keyword: string; data: Item }[]>(
+    return await supabaseGet<InventoryIndexRow[]>(
       config,
-      "/rest/v1/inventory_items?select=mode,keyword,data",
+      "/rest/v1/inventory_items?select=mode,keyword&order=mode.asc,position.asc",
       {
         revalidate: options.revalidate ?? 60,
         fresh: options.fresh,
@@ -117,18 +136,36 @@ async function readInventoryRows(
   }
 }
 
-function findInventoryMatch(
-  inventory: { mode: Mode; keyword: string; data: Item }[],
-  id: string
-): { mode: Mode; keyword: string; data: Item } | null {
-  for (const row of inventory) {
-    if (!row || !row.keyword) continue;
-    if (articleId(row.mode, row.keyword) !== id) continue;
-    const item = { ...(row.data || {}) } as Item;
+async function readInventoryItem(
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
+  mode: Mode,
+  keyword: string,
+  options: InventoryReadOptions = {}
+): Promise<Item | null> {
+  try {
+    const rows = await supabaseGet<
+      { mode: Mode; keyword: string; data: Item }[]
+    >(
+      config,
+      `/rest/v1/inventory_items?mode=eq.${encodeURIComponent(
+        mode
+      )}&keyword=eq.${encodeURIComponent(
+        keyword
+      )}&select=mode,keyword,data&limit=1`,
+      {
+        revalidate: options.revalidate ?? 60,
+        fresh: options.fresh,
+      }
+    );
+    const row = rows[0];
+    if (!row?.data) return null;
+    const item = { ...row.data } as Item;
     item.keyword = item.keyword || row.keyword;
-    return { mode: row.mode, keyword: row.keyword, data: item };
+    return item;
+  } catch (error) {
+    if (options.ignoreErrors) return null;
+    throw error;
   }
-  return null;
 }
 
 export async function saveArticle(mode: Mode, item: Item): Promise<string> {
@@ -139,17 +176,11 @@ export async function saveArticle(mode: Mode, item: Item): Promise<string> {
   const id = articleId(mode, keyword);
   let finalItem = item;
   if (!hasArticleBody(item)) {
-    const inventory = await readInventoryRows(config, { ignoreErrors: true });
-    const match = inventory.find(
-      (row) =>
-        row &&
-        row.keyword &&
-        row.mode === mode &&
-        articleId(row.mode, row.keyword) === id
-    );
-    if (match?.data) {
-      finalItem = mergeWithInventory(item, match.data);
-    }
+    // 인벤토리 전체를 긁지 않고 같은 키워드 1행만 확인해 본문을 보완한다.
+    const data = await readInventoryItem(config, mode, keyword, {
+      ignoreErrors: true,
+    });
+    if (data) finalItem = mergeWithInventory(item, data);
   }
   const now = new Date().toISOString();
   await supabaseUpsert(config, "/rest/v1/articles?on_conflict=id", [
@@ -161,71 +192,174 @@ export async function saveArticle(mode: Mode, item: Item): Promise<string> {
       updated_at: now,
     },
   ]);
+  articleCache.delete(id);
   return id;
+}
+
+const ARTICLE_CACHE_TTL_MS = 10 * 60 * 1000;
+const ARTICLE_CACHE_LIMIT = 500;
+const articleCache = new Map<
+  string,
+  { article: ArticleRecord; expiresAt: number }
+>();
+const articleInflight = new Map<string, Promise<ArticleRecord | null>>();
+
+let localDataCache: { key: string; data: AppData } | null = null;
+
+async function readLocalArticle(id: string): Promise<ArticleRecord | null> {
+  try {
+    const file = path.join(process.cwd(), "keywords.json");
+    const stat = await fs.stat(file);
+    const key = `${stat.mtimeMs}:${stat.size}`;
+    if (!localDataCache || localDataCache.key !== key) {
+      const raw = await fs.readFile(file, "utf8");
+      localDataCache = {
+        key,
+        data: JSON.parse(raw) as AppData,
+      };
+    }
+    const data = localDataCache.data;
+    const searchItems =
+      data.searchCombined?.items ?? data.search?.items ?? [];
+    const groups: [Mode, Item[]][] = [
+      ["news", data.items ?? []],
+      ["search", searchItems],
+    ];
+    for (const [mode, items] of groups) {
+      for (const item of items) {
+        if (!item?.keyword) continue;
+        if (articleId(mode, item.keyword) !== id) continue;
+        return {
+          id,
+          mode,
+          keyword: item.keyword,
+          data: item,
+        };
+      }
+    }
+  } catch {
+    // keywords.json이 없거나 읽지 못하면 폴백 없음
+  }
+  return null;
+}
+
+async function readArticleUncached(id: string): Promise<ArticleRecord | null> {
+  const config = getSupabaseConfig();
+  let remoteError: unknown = null;
+
+  if (config) {
+    try {
+      const archiveQuery = `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`;
+      const fetchArchived = async (fresh: boolean) => {
+        const rows = await supabaseGet<ArticleRecord[]>(config, archiveQuery, {
+          revalidate: 60,
+          fresh,
+        });
+        return rows[0] ?? null;
+      };
+
+      let archived = await fetchArchived(false);
+      if (archived && hasArticleBody(archived.data)) return archived;
+
+      // 전체 인벤토리 본문을 긁지 않고, 가벼운 인덱스에서 id를 찾은 뒤 해당 기사 1행만 조회한다.
+      const cachedIndex = await readInventoryIndex(config, {
+        revalidate: 60,
+      });
+      const cachedMatch = findInventoryIndexMatch(cachedIndex, id);
+      if (cachedMatch) {
+        const item = await readInventoryItem(
+          config,
+          cachedMatch.mode,
+          cachedMatch.keyword,
+          { revalidate: 60 }
+        );
+        if (item) {
+          if (archived) {
+            return {
+              ...archived,
+              data: mergeWithInventory(archived.data, item),
+            };
+          }
+          return {
+            id,
+            mode: cachedMatch.mode,
+            keyword: cachedMatch.keyword,
+            data: item,
+          };
+        }
+      }
+
+      if (!archived) {
+        archived = await fetchArchived(true);
+        if (archived && hasArticleBody(archived.data)) return archived;
+      }
+
+      const freshIndex = await readInventoryIndex(config, { fresh: true });
+      const freshMatch = findInventoryIndexMatch(freshIndex, id);
+      if (freshMatch) {
+        const item = await readInventoryItem(
+          config,
+          freshMatch.mode,
+          freshMatch.keyword,
+          { fresh: true }
+        );
+        if (item) {
+          if (archived) {
+            return {
+              ...archived,
+              data: mergeWithInventory(archived.data, item),
+            };
+          }
+          return {
+            id,
+            mode: freshMatch.mode,
+            keyword: freshMatch.keyword,
+            data: item,
+          };
+        }
+      }
+      return archived;
+    } catch (error) {
+      remoteError = error;
+      console.warn(
+        "[supabase] article read failed, trying local fallback:",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  const local = await readLocalArticle(id);
+  if (local) return local;
+  if (remoteError) throw remoteError;
+  return null;
 }
 
 export async function readArticle(id: string): Promise<ArticleRecord | null> {
   if (!isValidArticleId(id)) return null;
-  const config = getSupabaseConfig();
-  if (!config) return null;
-
-  const archiveQuery = `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`;
-  const fetchArchived = async (fresh: boolean) => {
-    const rows = await supabaseGet<ArticleRecord[]>(config, archiveQuery, {
-      revalidate: 60,
-      fresh,
+  const cached = articleCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.article;
+  if (cached) articleCache.delete(id);
+  const running = articleInflight.get(id);
+  if (running) return running;
+  const promise = readArticleUncached(id)
+    .then((article) => {
+      if (article && hasArticleBody(article.data)) {
+        if (articleCache.size >= ARTICLE_CACHE_LIMIT) {
+          const oldest = articleCache.keys().next().value;
+          if (oldest) articleCache.delete(oldest);
+        }
+        articleCache.set(id, {
+          article,
+          expiresAt: Date.now() + ARTICLE_CACHE_TTL_MS,
+        });
+      }
+      return article;
+    })
+    .finally(() => {
+      articleInflight.delete(id);
     });
-    return rows[0] ?? null;
-  };
-
-  let archived = await fetchArchived(false);
-  if (archived && hasArticleBody(archived.data)) return archived;
-
-  // 홈 목록은 60초 캐시인데 상세 조회용 인벤토리 캐시가 더 오래 남으면
-  // 새로 등록된 이슈가 잠시 404가 된다. 캐시에서 못 찾으면 최신 데이터로 보완한다.
-  const cachedInventory = await readInventoryRows(config, {
-    revalidate: 60,
-  });
-  const cachedMatch = findInventoryMatch(cachedInventory, id);
-  if (cachedMatch) {
-    if (archived) {
-      return {
-        ...archived,
-        data: mergeWithInventory(archived.data, cachedMatch.data),
-      };
-    }
-    return {
-      id,
-      mode: cachedMatch.mode,
-      keyword: cachedMatch.keyword,
-      data: cachedMatch.data,
-    };
-  }
-
-  if (!archived) {
-    archived = await fetchArchived(true);
-    if (archived && hasArticleBody(archived.data)) return archived;
-  }
-
-  const freshInventory = await readInventoryRows(config, {
-    fresh: true,
-  });
-  const freshMatch = findInventoryMatch(freshInventory, id);
-  if (freshMatch) {
-    if (archived) {
-      return {
-        ...archived,
-        data: mergeWithInventory(archived.data, freshMatch.data),
-      };
-    }
-    return {
-      id,
-      mode: freshMatch.mode,
-      keyword: freshMatch.keyword,
-      data: freshMatch.data,
-    };
-  }
-  return archived;
+  articleInflight.set(id, promise);
+  return promise;
 }
 
 export interface ArticleSitemapEntry {

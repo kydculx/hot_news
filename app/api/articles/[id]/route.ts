@@ -23,7 +23,8 @@ export async function GET(
       { ok: true, article: { ...article, data } },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+          "Cache-Control":
+            "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
         },
       }
     );
