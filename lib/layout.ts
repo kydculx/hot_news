@@ -153,6 +153,61 @@ export function layoutMobileGrid(
   return { rects, height };
 }
 
+export const TABLET_GRID_COLUMNS = 4;
+export const TABLET_TILE_MAX_WIDTH = 200;
+export const TABLET_MIN_WIDTH = 700;
+export const TABLET_MIN_HEIGHT = 600;
+
+export type TileLayoutMode = "mobile" | "tablet" | "desktop";
+
+/** PC(마우스 호버 가능)는 desktop, 터치 기기 중 화면이 충분히 큰 태블릿은 tablet, 나머지는 mobile. */
+export function resolveTileLayoutMode(
+  isDesktop: boolean,
+  width: number,
+  height: number
+): TileLayoutMode {
+  if (isDesktop) return "desktop";
+  if (width >= TABLET_MIN_WIDTH && height >= TABLET_MIN_HEIGHT) {
+    return "tablet";
+  }
+  return "mobile";
+}
+
+/** 태블릿: PC처럼 가로 4열, 타일 최대 200px(1:1), 화면 폭에 맞춰 축소, 행별 가운데 정렬, 세로 스크롤. */
+export function layoutTabletGrid(
+  entries: { key: string }[],
+  width: number
+): { rects: Record<string, Rect>; height: number } {
+  const rects: Record<string, Rect> = {};
+  if (!entries.length || width <= 0) return { rects, height: 0 };
+  const cols = TABLET_GRID_COLUMNS;
+  const usable = width - GRID_PAD * 2;
+  const cellW = Math.min(
+    (usable - GRID_GAP * (cols - 1)) / cols,
+    TABLET_TILE_MAX_WIDTH
+  );
+  if (cellW <= 0) return { rects, height: 0 };
+  const cellH = cellW / MOBILE_TILE_ASPECT;
+  const rows = Math.ceil(entries.length / cols);
+  const height =
+    GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
+  entries.forEach((entry, index) => {
+    const row = Math.floor(index / cols);
+    const col = index % cols;
+    const rowStart = row * cols;
+    const rowCount = Math.min(cols, entries.length - rowStart);
+    const rowWidth = rowCount * cellW + (rowCount - 1) * GRID_GAP;
+    const startX = (width - rowWidth) / 2;
+    rects[entry.key] = {
+      x: startX + col * (cellW + GRID_GAP),
+      y: GRID_PAD + row * (cellH + GRID_GAP),
+      w: cellW,
+      h: cellH,
+    };
+  });
+  return { rects, height };
+}
+
 export const DESKTOP_TILE_MAX_WIDTH = 200;
 export const DESKTOP_TILE_AREA_WIDTH = 1280;
 export const DESKTOP_TILE_MAX_COLUMNS = 4;

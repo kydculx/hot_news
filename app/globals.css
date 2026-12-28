@@ -19,6 +19,14 @@
   }
 }
 
+@media (hover: none) and (pointer: coarse) and (min-width: 700px) and (min-height: 600px) {
+  :root {
+    /* 태블릿은 PC와 비슷한 4열 배치이므로 글자 크기·모서리도 PC에 맞춘다 */
+    --tile-font-scale: 0.8;
+    --tile-radius: 22px;
+  }
+}
+
 @media (min-width: 1000px) {
   :root {
     /* 데스크톱에서는 타일이 커져 Noto Sans KR 제목이 과하게 보이지 않도록 20% 줄인다 */

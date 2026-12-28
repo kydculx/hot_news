@@ -19,8 +19,10 @@ import {
   DESKTOP_TILE_AREA_WIDTH,
   layoutDesktopGrid,
   layoutMobileGrid,
+  layoutTabletGrid,
+  resolveTileLayoutMode,
 } from "@/lib/layout";
-import type { Rect } from "@/lib/layout";
+import type { Rect, TileLayoutMode } from "@/lib/layout";
 import { SITE_NAME } from "@/lib/site";
 import type { AppData, Item, Mode } from "@/lib/types";
 
@@ -162,9 +164,9 @@ function layoutPageItems(
   items: Item[],
   width: number,
   height: number,
-  mobile: boolean
+  mode: TileLayoutMode
 ): PageLayout {
-  if (mobile) {
+  if (mode === "mobile") {
     if (!items.length || width <= 0) {
       return { rects: {}, contentHeight: height, mobile: true, canvasWidth: width };
     }
@@ -176,6 +178,21 @@ function layoutPageItems(
       rects: mobileLayout.rects,
       contentHeight: Math.max(mobileLayout.height, height),
       mobile: true,
+      canvasWidth: width,
+    };
+  }
+  if (mode === "tablet") {
+    if (!items.length || width <= 0) {
+      return { rects: {}, contentHeight: height, mobile: false, canvasWidth: width };
+    }
+    const tabletLayout = layoutTabletGrid(
+      items.map((item) => ({ key: item.keyword })),
+      width
+    );
+    return {
+      rects: tabletLayout.rects,
+      contentHeight: Math.max(tabletLayout.height, height),
+      mobile: false,
       canvasWidth: width,
     };
   }
@@ -444,9 +461,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const diff = diffItems(prevItems, nextItems, DIFF_FIELDS);
 
     const { w, h } = sizeRef.current;
-    const mobileLayout = !desktopPlatformRef.current;
-    const prevRects = layoutPageItems(prevItems, w, h, mobileLayout).rects;
-    const nextRects = layoutPageItems(nextItems, w, h, mobileLayout).rects;
+    const layoutMode = resolveTileLayoutMode(
+      desktopPlatformRef.current,
+      w,
+      h
+    );
+    const prevRects = layoutPageItems(prevItems, w, h, layoutMode).rects;
+    const nextRects = layoutPageItems(nextItems, w, h, layoutMode).rects;
     const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
     const oldKeys = new Set(prevItems.map((item) => item.keyword));
     const keySet = new Set<string>([...diff.changed, ...diff.removed]);
@@ -983,9 +1004,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return tabOverrides[activeTab] ?? getTabItems(data, activeTab);
   }, [data, activeTab, tabOverrides]);
   listRef.current = list;
+  const layoutMode = resolveTileLayoutMode(
+    desktopPlatform,
+    size.w,
+    size.h
+  );
   const activeLayout = useMemo(
-    () => layoutPageItems(list, size.w, size.h, !desktopPlatform),
-    [list, size.w, size.h, desktopPlatform]
+    () => layoutPageItems(list, size.w, size.h, layoutMode),
+    [list, size.w, size.h, layoutMode]
   );
   const rects = activeLayout.rects;
 
@@ -1018,7 +1044,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         };
       }
       const items = tabOverrides[tab] ?? getTabItems(data, tab);
-      const layout = layoutPageItems(items, size.w, size.h, !desktopPlatform);
+      const layout = layoutPageItems(items, size.w, size.h, layoutMode);
       return {
         tab,
         items,
@@ -1039,7 +1065,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     tabOverrides,
     size.w,
     size.h,
-    desktopPlatform,
+    layoutMode,
   ]);
 
   /* 탭을 바꾸면 새 타일 화면은 맨 위에서 시작한다. */
