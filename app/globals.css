@@ -9,7 +9,7 @@
   --accent: #7dd3fc;
   --turn-duration: 1.44s;
   --tile-font-scale: 1;
-  --tile-radius: 12px;
+  --tile-radius: 14px;
 }
 
 @media (max-width: 860px) {
@@ -23,7 +23,7 @@
   :root {
     /* 데스크톱에서는 타일이 커져 Noto Sans KR 제목이 과하게 보이지 않도록 20% 줄인다 */
     --tile-font-scale: 0.8;
-    --tile-radius: 16px;
+    --tile-radius: 18px;
   }
 }
 
@@ -278,10 +278,49 @@ body {
   background: linear-gradient(
     180deg,
     rgba(4, 8, 14, 0.08) 0%,
-    rgba(4, 8, 14, 0.18) 34%,
-    rgba(4, 8, 14, 0.6) 68%,
-    rgba(4, 8, 14, 0.94) 100%
+    rgba(4, 8, 14, 0.2) 30%,
+    rgba(4, 8, 14, 0.58) 54%,
+    rgba(4, 8, 14, 0.88) 78%,
+    rgba(4, 8, 14, 0.98) 100%
   );
+}
+
+.tile-context {
+  position: absolute;
+  top: clamp(8px, 5%, 12px);
+  left: clamp(8px, 5%, 12px);
+  right: clamp(8px, 5%, 12px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.tile-context-item {
+  max-width: 64%;
+  padding: 4px 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(4, 8, 14, 0.66);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05px;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.tile-context-category {
+  color: #bae6fd;
+}
+
+.tile-context-source {
+  margin-left: auto;
+  color: #cbd5e1;
 }
 
 .tile .tk,
@@ -291,16 +330,16 @@ body {
   display: -webkit-box;
   width: 100%;
   max-width: 100%;
-  padding: 0 clamp(9px, 8%, 16px) clamp(9px, 8%, 16px);
+  padding: 0 clamp(11px, 8.5%, 18px) clamp(12px, 9%, 18px);
   overflow: hidden;
-  color: #f8fafc;
+  color: #ffffff;
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -0.035em;
   text-wrap: balance;
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.88),
-    0 2px 12px rgba(0, 0, 0, 0.72);
+    0 1px 3px rgba(0, 0, 0, 0.95),
+    0 2px 14px rgba(0, 0, 0, 0.85);
   word-break: keep-all;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -1685,7 +1724,7 @@ body.folding .tile:hover .tile-photo img {
 
 .breaking-link {
   display: inline-block;
-  padding: 0 12px;
+  padding: 0 10px;
   color: #dbe7f5;
   font-size: 12.5px;
   font-weight: 600;
@@ -1707,8 +1746,10 @@ body.folding .tile:hover .tile-photo img {
   display: block;
   flex: none;
   width: 1px;
-  height: 13px;
+  height: 11px;
+  border-radius: 999px;
   background: #334155;
+  opacity: 0.8;
 }
 
 .breaking-bar:hover .breaking-track,
@@ -1747,12 +1788,12 @@ body.folding .tile:hover .tile-photo img {
   }
 
   .breaking-link {
-    padding: 0 9px;
+    padding: 0 8px;
     font-size: 11.5px;
   }
 
   .breaking-sep {
-    height: 11px;
+    height: 10px;
   }
 }
 
@@ -1826,8 +1867,8 @@ body.folding .tile:hover .tile-photo img {
 .tile .tk,
 .tile-face .tk {
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.88),
-    0 2px 12px rgba(0, 0, 0, 0.72);
+    0 1px 3px rgba(0, 0, 0, 0.95),
+    0 2px 14px rgba(0, 0, 0, 0.85);
 }
 
 .tile-face-search .tile-photo img,
@@ -1840,9 +1881,10 @@ body.folding .tile:hover .tile-photo img {
   background: linear-gradient(
     180deg,
     rgba(4, 8, 14, 0.08) 0%,
-    rgba(4, 8, 14, 0.18) 36%,
-    rgba(4, 8, 14, 0.6) 70%,
-    rgba(4, 8, 14, 0.94) 100%
+    rgba(4, 8, 14, 0.2) 30%,
+    rgba(4, 8, 14, 0.58) 54%,
+    rgba(4, 8, 14, 0.88) 78%,
+    rgba(4, 8, 14, 0.98) 100%
   );
 }
 
@@ -1956,6 +1998,11 @@ body.folding .tile:hover .tile-photo img {
   .tile {
     touch-action: pan-y;
   }
+
+  .tile-context-item {
+    padding: 3px 6px;
+    font-size: 9px;
+  }
 }
 
 .mode-track {
@@ -1991,6 +2038,33 @@ body.folding .tile:hover .tile-photo img {
 }
 
 /* 카테고리 탭 (헤더 아래 · 타일 위) */
+.category-tabs-wrap {
+  position: relative;
+  flex: none;
+  background: #0b0f16;
+}
+
+.category-tabs-fade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 36px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(11, 15, 22, 0) 0%,
+    #0b0f16 72%
+  );
+  transition: opacity 0.18s ease;
+}
+
+.category-tabs-fade.is-visible {
+  opacity: 1;
+}
+
 .category-tabs {
   display: block;
   padding: 2px 20px 8px;

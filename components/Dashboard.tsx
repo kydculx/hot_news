@@ -215,6 +215,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [data, setData] = useState<AppData | null>(initialData);
   const dataRef = useRef<AppData | null>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
+  const [tabFadeRight, setTabFadeRight] = useState(false);
   const activeTabRef = useRef<TabId>(DEFAULT_TAB);
   const visibleTabsRef = useRef<{ id: TabId; label: string }[]>(TABS);
   const [desktopPlatform, setDesktopPlatform] = useState(true);
@@ -1060,6 +1061,33 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     });
   }, [activeTab]);
 
+  /* 탭 바 오른쪽에 더 볼 탭이 있으면 페이드 힌트를 표시한다. */
+  useEffect(() => {
+    const nav = tabsRef.current;
+    if (!nav) return;
+    const update = () => {
+      const next =
+        nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1;
+      setTabFadeRight((prev) => (prev === next ? prev : next));
+    };
+    update();
+    const raf = window.requestAnimationFrame(update);
+    nav.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update);
+      observer.observe(nav);
+      if (tabsTrackRef.current) observer.observe(tabsTrackRef.current);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      nav.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, [activeTab, visibleTabs]);
+
   /* 활성 탭 위의 파란 알약 인디케이터를 버튼 위치로 부드럽게 이동한다. */
   useBrowserLayoutEffect(() => {
     const track = tabsTrackRef.current;
@@ -1813,14 +1841,17 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         </div>
       </header>
 
-      <nav
-        ref={tabsRef}
-        role="tablist"
-        aria-label="카테고리"
-        className="category-tabs shrink-0"
+      <div
+        className="category-tabs-wrap shrink-0"
         inert={detailOpen || undefined}
       >
-        <div ref={tabsTrackRef} className="category-tab-track">
+        <nav
+          ref={tabsRef}
+          role="tablist"
+          aria-label="카테고리"
+          className="category-tabs"
+        >
+          <div ref={tabsTrackRef} className="category-tab-track">
           <span
             ref={tabIndicatorRef}
             className="category-tab-indicator"
@@ -1841,9 +1872,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 {tab.label}
               </button>
             );
-          })}
-        </div>
-      </nav>
+            })}
+          </div>
+        </nav>
+        <span
+          className={`category-tabs-fade${tabFadeRight ? " is-visible" : ""}`}
+          aria-hidden="true"
+        />
+      </div>
 
       {fetchError ? (
         <div

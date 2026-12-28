@@ -11,12 +11,16 @@ interface BreakingTickerProps {
 function tickerItems(items?: BreakingNewsItem[]): BreakingNewsItem[] {
   if (!Array.isArray(items)) return [];
   const out: BreakingNewsItem[] = [];
+  const seenTitles = new Set<string>();
   const trimEdge = (value: string) =>
     value.replace(/^[\s\u00a0\u200b\ufeff\u3000]+|[\s\u00a0\u200b\ufeff\u3000]+$/g, "");
   for (const item of items) {
     const title = trimEdge(String(item?.title ?? ""));
     const url = String(item?.url ?? "").trim();
     if (!title || !/^https?:\/\//i.test(url)) continue;
+    const dedupeKey = title.replace(/\s+/g, " ").toLowerCase();
+    if (seenTitles.has(dedupeKey)) continue;
+    seenTitles.add(dedupeKey);
     out.push({
       title,
       url,
