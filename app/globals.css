@@ -19,7 +19,7 @@
   }
 }
 
-@media (hover: none) and (pointer: coarse) and (min-width: 700px) and (min-height: 600px) {
+@media (hover: none) and (pointer: coarse) and (min-width: 500px) and (min-height: 500px) {
   :root {
     /* 태블릿은 PC와 비슷한 4열 배치이므로 글자 크기·모서리도 PC에 맞춘다 */
     --tile-font-scale: 0.8;

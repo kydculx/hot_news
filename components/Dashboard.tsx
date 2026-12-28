@@ -271,6 +271,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const tabIndicatorRef = useRef<HTMLSpanElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
+  const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
   const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
@@ -337,6 +338,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
     if (!el) return;
     const measure = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setViewportSize((prev) =>
+        prev.w === vw && prev.h === vh ? prev : { w: vw, h: vh }
+      );
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (sizeRef.current.w === w && sizeRef.current.h === h) return;
@@ -463,8 +469,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const { w, h } = sizeRef.current;
     const layoutMode = resolveTileLayoutMode(
       desktopPlatformRef.current,
-      w,
-      h
+      window.innerWidth,
+      window.innerHeight
     );
     const prevRects = layoutPageItems(prevItems, w, h, layoutMode).rects;
     const nextRects = layoutPageItems(nextItems, w, h, layoutMode).rects;
@@ -1006,8 +1012,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   listRef.current = list;
   const layoutMode = resolveTileLayoutMode(
     desktopPlatform,
-    size.w,
-    size.h
+    viewportSize.w || size.w,
+    viewportSize.h || size.h
   );
   const activeLayout = useMemo(
     () => layoutPageItems(list, size.w, size.h, layoutMode),

@@ -155,19 +155,18 @@ export function layoutMobileGrid(
 
 export const TABLET_GRID_COLUMNS = 4;
 export const TABLET_TILE_MAX_WIDTH = 200;
-export const TABLET_MIN_WIDTH = 700;
-export const TABLET_MIN_HEIGHT = 600;
+export const TABLET_MIN_SIDE = 500;
 
 export type TileLayoutMode = "mobile" | "tablet" | "desktop";
 
-/** PC(마우스 호버 가능)는 desktop, 터치 기기 중 화면이 충분히 큰 태블릿은 tablet, 나머지는 mobile. */
+/** PC(마우스 호버 가능)는 desktop, 터치 기기 중 짧은 변이 500px 이상인 태블릿은 tablet, 나머지는 mobile. */
 export function resolveTileLayoutMode(
   isDesktop: boolean,
   width: number,
   height: number
 ): TileLayoutMode {
   if (isDesktop) return "desktop";
-  if (width >= TABLET_MIN_WIDTH && height >= TABLET_MIN_HEIGHT) {
+  if (Math.min(width, height) >= TABLET_MIN_SIDE) {
     return "tablet";
   }
   return "mobile";
