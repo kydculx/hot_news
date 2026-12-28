@@ -274,6 +274,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
   const [tabsHidden, setTabsHidden] = useState(false);
   const tabsAnimatingRef = useRef(false);
+  const tabsAnimatingUntilRef = useRef(0);
   const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
@@ -1096,6 +1097,17 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const apply = () => {
       raf = 0;
       const top = map.scrollTop;
+      if (
+        tabsAnimatingRef.current ||
+        (typeof performance !== "undefined" &&
+          performance.now() < tabsAnimatingUntilRef.current)
+      ) {
+        // 카테고리 바 접힘/펼침으로 맵 높이가 바뀌며 생기는 보정 스크롤은
+        // 사용자 스크롤로 오인하지 않는다. (맨 아래에서 무한 토글 방지)
+        lastTop = top;
+        accumulated = 0;
+        return;
+      }
       const delta = top - lastTop;
       lastTop = top;
       if (top <= 4) {
@@ -1129,10 +1141,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   /* 카테고리 바 접힘/펼침이 끝나면 맵 높이를 다시 측정한다. */
   useBrowserLayoutEffect(() => {
     tabsAnimatingRef.current = true;
+    tabsAnimatingUntilRef.current =
+      (typeof performance !== "undefined" ? performance.now() : Date.now()) +
+      320;
     const timer = window.setTimeout(() => {
       tabsAnimatingRef.current = false;
       window.dispatchEvent(new Event("resize"));
-    }, 280);
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [tabsHidden]);
 
