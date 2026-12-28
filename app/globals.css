@@ -331,6 +331,18 @@ select,
   opacity: 1;
 }
 
+.tile-photo-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.tile-photo.photo-loaded .tile-photo-canvas {
+  opacity: 1;
+}
+
 .tile-scrim {
   position: absolute;
   left: 0;

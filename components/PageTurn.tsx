@@ -300,6 +300,7 @@ export default function PageTurn({
               height={rect.h}
               hidden
               variant={variant}
+              snapshot
             />
           </div>
         </div>
