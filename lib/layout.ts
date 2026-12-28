@@ -115,9 +115,9 @@ export function layoutBentoRects(
 
 export const MOBILE_BREAKPOINT = 860;
 export const MOBILE_GRID_COLUMNS = 2;
-export const MOBILE_TILE_ASPECT = 4 / 3; // width / height (4:3)
+export const MOBILE_TILE_ASPECT = 3 / 4; // width / height (3:4)
 
-/** 모바일: 가로 2열, 타일 비율 4:3, 세로 스크롤 가능한 그리드. */
+/** 모바일: 가로 2열, 타일 비율 3:4, 세로 스크롤 가능한 그리드. */
 export function layoutMobileGrid(
   entries: { key: string }[],
   width: number
@@ -154,7 +154,7 @@ export function layoutMobileGrid(
 
 export const DESKTOP_TILE_MAX_WIDTH = 200;
 
-/** 데스크톱: 타일 비율 4:3 유지, 타일 최대 폭 200px, 행별 가운데 정렬. */
+/** 데스크톱: 타일 비율 3:4 유지, 타일 최대 폭 200px, 행별 가운데 정렬. */
 export function layoutDesktopGrid(
   entries: { key: string }[],
   width: number
