@@ -216,6 +216,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataRef = useRef<AppData | null>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [tabFadeRight, setTabFadeRight] = useState(false);
+  const [touchHoverKey, setTouchHoverKey] = useState<string | null>(null);
   const [tabOverrides, setTabOverrides] = useState<
     Partial<Record<TabId, Item[]>>
   >({});
@@ -271,7 +272,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
   const touchPointerRef = useRef<number | null>(null);
-  const touchHoverRef = useRef<HTMLElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -386,6 +386,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       document.body.classList.remove("folding");
     };
   }, [folding]);
+
+  /* 카테고리 탭이 바뀌면 이전 탭 타일에 남아 있던 터치 호버를 지운다. */
+  useEffect(() => {
+    setTouchHoverKey(null);
+  }, [activeTab]);
 
   /* 상세 화면이 열려 있는 동안 뒤쪽 홈 타일의 갱신·애니메이션을 멈춘다 */
   useEffect(() => {
@@ -1542,10 +1547,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
 
   const setTouchHover = (el: HTMLElement | null) => {
-    if (touchHoverRef.current === el) return;
-    touchHoverRef.current?.classList.remove("touch-hover");
-    el?.classList.add("touch-hover");
-    touchHoverRef.current = el;
+    const key = el?.dataset.k ?? null;
+    setTouchHoverKey((prev) => (prev === key ? prev : key));
   };
 
   const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1749,7 +1752,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       touchTileKeyRef.current = null;
       swipeAxisRef.current = null;
       pullCandidateRef.current = false;
-      setTouchHover(null);
+      // 탭(짧은 터치)은 PC 호버처럼 손을 뗀 뒤에도 호버 상태를 유지한다.
+      // 스크롤·스와이프·취소 시에는 축 감지/취소 처리에서 호버를 해제한다.
+      if (cancelled) setTouchHover(null);
 
       if (pullModeRef.current) {
         const distance = pullDistanceRef.current;
@@ -2115,6 +2120,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                               : "",
                             isActive && fxGlow.has(item.keyword)
                               ? "tile-text-glow"
+                              : "",
+                            isActive && touchHoverKey === item.keyword
+                              ? "touch-hover"
                               : "",
                             shimmer ? "tile-shimmer" : "",
                           ]
