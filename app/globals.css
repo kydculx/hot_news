@@ -66,6 +66,16 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+a,
+button,
+input,
+textarea,
+select,
+.tile,
+.tile * {
+  -webkit-tap-highlight-color: transparent;
+}
+
 .tile img,
 .focus-card img {
   -webkit-user-drag: none;
@@ -75,11 +85,10 @@ body {
 
 /* ---------- tiles ---------- */
 .map {
-  touch-action: none;
+  touch-action: pan-y;
   overscroll-behavior: contain;
   overflow-x: auto;
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -125,7 +134,7 @@ body {
   box-shadow:
     inset 0 0 0 1px rgba(226, 232, 240, 0.18),
     0 8px 22px rgba(0, 0, 0, 0.32);
-  touch-action: none;
+  touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -203,6 +212,20 @@ body {
   inset: 0;
 }
 
+/* 호버 밝기: iOS WebKit에서 텍스트 레이어가 사라지지 않도록
+   부모 filter 대신 사진 위 오버레이(opacity)와 img 필터만 사용한다. */
+.tile-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.04);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.26s ease;
+}
+
 /* movement heat backgrounds */
 .tile.m-up,
 .tile-face.m-up {
@@ -241,8 +264,6 @@ body {
   /* 사진이 있을 때는 뒤의 등락 색상이 비쳐 보이지 않도록 불투명하게 덮는다 */
   opacity: 1;
   background: #0e1622;
-  /* 호버 밝기 변화는 사진 레이어에만 적용해 텍스트 레이어가 재합성되지 않게 한다 */
-  transition: filter 0.26s ease;
 }
 
 .tile-photo::before {
@@ -527,12 +548,12 @@ body.resizing .tile {
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
   }
 
-  .tile:hover .tile-photo {
-    filter: brightness(1.08);
+  .tile:hover .tile-face::before {
+    opacity: 1;
   }
 
   .tile:hover .tile-photo img {
-    filter: brightness(0.96) saturate(1.04) contrast(1.02);
+    filter: brightness(1.04) saturate(1.04) contrast(1.02);
   }
 }
 
@@ -543,12 +564,12 @@ body.resizing .tile {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 
-.tile.touch-hover .tile-photo {
-  filter: brightness(1.08);
+.tile.touch-hover .tile-face::before {
+  opacity: 1;
 }
 
 .tile.touch-hover .tile-photo img {
-  filter: brightness(0.96) saturate(1.04) contrast(1.02);
+  filter: brightness(1.04) saturate(1.04) contrast(1.02);
 }
 
 body.folding .tile:hover,
@@ -559,9 +580,9 @@ body.folding .tile.touch-hover {
   transition: none !important;
 }
 
-body.folding .tile:hover .tile-photo,
-body.folding .tile.touch-hover .tile-photo {
-  filter: none !important;
+body.folding .tile:hover .tile-face::before,
+body.folding .tile.touch-hover .tile-face::before {
+  opacity: 0 !important;
   transition: none !important;
 }
 
@@ -1959,7 +1980,7 @@ body.folding .tile.touch-hover .tile-photo img {
 }
 
 .mode-stage {
-  touch-action: none;
+  touch-action: pan-y;
   overscroll-behavior: none;
 }
 
@@ -1971,18 +1992,6 @@ body.folding .tile.touch-hover .tile-photo img {
 }
 
 @media (max-width: 860px) {
-  .mode-stage {
-    touch-action: pan-y;
-  }
-
-  .map {
-    touch-action: pan-y;
-  }
-
-  .tile {
-    touch-action: pan-y;
-  }
-
   .tile-context-item {
     padding: 3px 6px;
     font-size: 9px;
@@ -2056,7 +2065,6 @@ body.folding .tile.touch-hover .tile-photo img {
   overflow-y: hidden;
   background: #0b0f16;
   scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
   touch-action: pan-x;
 }
 
@@ -3210,7 +3218,6 @@ body.search-open {
 .search-results {
   overflow-x: hidden;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: #3b4b61 transparent;
