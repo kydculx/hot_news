@@ -14,7 +14,11 @@ import {
 import type { TabId } from "@/lib/categories";
 import { heatValue, movementDir } from "@/lib/display";
 import { DEFAULT_SETTINGS, DEFAULT_SLOT_COUNT, FOLD_DURATION_MIN } from "@/lib/inventory-limits";
-import { layoutBentoRects } from "@/lib/layout";
+import {
+  MOBILE_BREAKPOINT,
+  layoutBentoRects,
+  layoutMobileGrid,
+} from "@/lib/layout";
 import type { Rect } from "@/lib/layout";
 import { SITE_NAME } from "@/lib/site";
 import type { AppData, Item, Mode } from "@/lib/types";
@@ -145,17 +149,40 @@ function formatRelativeUpdate(value: string, now: number): string {
   return `${days}일 전`;
 }
 
-function layoutItemRects(
+interface PageLayout {
+  rects: Record<string, Rect>;
+  contentHeight: number;
+  mobile: boolean;
+}
+
+function layoutPageItems(
   items: Item[],
   width: number,
   height: number
-): Record<string, Rect> {
-  if (!items.length || width <= 0 || height <= 0) return {};
-  return layoutBentoRects(
-    items.map((item) => ({ key: item.keyword })),
-    width,
-    height
-  );
+): PageLayout {
+  if (width > 0 && width < MOBILE_BREAKPOINT) {
+    const mobile = layoutMobileGrid(
+      items.map((item) => ({ key: item.keyword })),
+      width
+    );
+    return {
+      rects: mobile.rects,
+      contentHeight: mobile.height,
+      mobile: true,
+    };
+  }
+  if (!items.length || width <= 0 || height <= 0) {
+    return { rects: {}, contentHeight: height, mobile: false };
+  }
+  return {
+    rects: layoutBentoRects(
+      items.map((item) => ({ key: item.keyword })),
+      width,
+      height
+    ),
+    contentHeight: height,
+    mobile: false,
+  };
 }
 
 function buildHomeUrl(tab: TabId, keyword: string | null): string {
@@ -300,53 +327,22 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, []);
 
-  /* 모바일에서 타일을 문지르다가 브라우저 뒤로가기·새로고침으로 이탈하지 않게 막는다. */
+  /* 브라우저 핀치 줌만 막고, 타일 영역의 세로 스크롤은 네이티브로 허용한다. */
   useEffect(() => {
-    let touchInsideMap = false;
-    const isInsideMap = (target: EventTarget | null): boolean =>
-      target instanceof Element && Boolean(target.closest(".map"));
-    const onTouchStart = (event: TouchEvent) => {
-      touchInsideMap = isInsideMap(event.target);
-      if (touchInsideMap && event.cancelable) {
-        event.preventDefault();
-      }
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      if (touchInsideMap && event.cancelable) {
-        event.preventDefault();
-      }
-    };
-    const onTouchEnd = () => {
-      touchInsideMap = false;
-    };
     const onGestureStart = (event: Event) => {
-      if (isInsideMap(event.target)) event.preventDefault();
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(".map")
+      ) {
+        event.preventDefault();
+      }
     };
-    document.addEventListener("touchstart", onTouchStart, {
-      passive: false,
-      capture: true,
-    });
-    document.addEventListener("touchmove", onTouchMove, {
-      passive: false,
-      capture: true,
-    });
-    document.addEventListener("touchend", onTouchEnd, {
-      passive: true,
-      capture: true,
-    });
-    document.addEventListener("touchcancel", onTouchEnd, {
-      passive: true,
-      capture: true,
-    });
     document.addEventListener("gesturestart", onGestureStart, {
       passive: false,
       capture: true,
     });
     return () => {
-      document.removeEventListener("touchstart", onTouchStart, true);
-      document.removeEventListener("touchmove", onTouchMove, true);
-      document.removeEventListener("touchend", onTouchEnd, true);
-      document.removeEventListener("touchcancel", onTouchEnd, true);
       document.removeEventListener("gesturestart", onGestureStart, true);
     };
   }, []);
@@ -455,8 +451,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const diff = diffItems(prevItems, nextItems, DIFF_FIELDS);
 
     const { w, h } = sizeRef.current;
-    const prevRects = layoutItemRects(prevItems, w, h);
-    const nextRects = layoutItemRects(nextItems, w, h);
+    const prevRects = layoutPageItems(prevItems, w, h).rects;
+    const nextRects = layoutPageItems(nextItems, w, h).rects;
     const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
     const oldKeys = new Set(prevItems.map((item) => item.keyword));
     const keySet = new Set<string>([...diff.changed, ...diff.removed]);
@@ -859,10 +855,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     [data, activeTab]
   );
   listRef.current = list;
-  const rects = useMemo(
-    () => layoutItemRects(list, size.w, size.h),
+  const isMobileLayout = size.w > 0 && size.w < MOBILE_BREAKPOINT;
+  const activeLayout = useMemo(
+    () => layoutPageItems(list, size.w, size.h),
     [list, size.w, size.h]
   );
+  const rects = activeLayout.rects;
 
   const activeIndex = TABS.findIndex((tab) => tab.id === activeTab);
   const prevTabId =
@@ -874,17 +872,43 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const pageModels = useMemo(() => {
     const build = (tab: TabId | null) => {
       if (!tab) return null;
-      if (tab === activeTab) return { tab, items: list, rects };
-      if (!data) return { tab, items: EMPTY_ITEMS, rects: {} };
+      if (tab === activeTab) {
+        return {
+          tab,
+          items: list,
+          rects: activeLayout.rects,
+          contentHeight: activeLayout.contentHeight,
+        };
+      }
+      if (!data) {
+        return { tab, items: EMPTY_ITEMS, rects: {}, contentHeight: size.h };
+      }
       const items = getTabItems(data, tab);
+      const layout = layoutPageItems(items, size.w, size.h);
       return {
         tab,
         items,
-        rects: layoutItemRects(items, size.w, size.h),
+        rects: layout.rects,
+        contentHeight: layout.contentHeight,
       };
     };
     return [build(prevTabId), build(activeTab), build(nextTabId)];
-  }, [data, activeTab, prevTabId, nextTabId, list, rects, size.w, size.h]);
+  }, [
+    data,
+    activeTab,
+    prevTabId,
+    nextTabId,
+    list,
+    activeLayout,
+    size.w,
+    size.h,
+  ]);
+
+  /* 탭을 바꾸면 새 타일 화면은 맨 위에서 시작한다. */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) map.scrollTop = 0;
+  }, [activeTab]);
 
   /* 활성 탭이 화면 밖에 있을 때만 탭 바를 부드럽게 가로 스크롤한다. */
   useEffect(() => {
@@ -1700,6 +1724,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                       </div>
                     ) : null}
 
+                    <div
+                      className="map-canvas"
+                      style={{
+                        height: isMobileLayout
+                          ? `${page.contentHeight}px`
+                          : "100%",
+                      }}
+                    >
                     {data
                       ? page.items.map((item) => {
                           const rect = page.rects[item.keyword];
@@ -1834,6 +1866,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                           />
                         ))
                       : null}
+                    </div>
                   </div>
                 </section>
               );

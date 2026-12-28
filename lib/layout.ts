@@ -111,3 +111,37 @@ export function layoutBentoRects(
   }
   return rects;
 }
+
+
+export const MOBILE_BREAKPOINT = 860;
+export const MOBILE_GRID_COLUMNS = 2;
+export const MOBILE_TILE_ASPECT = 3 / 4; // width / height (3:4)
+
+/** 모바일: 가로 2열, 타일 비율 3:4, 세로 스크롤 가능한 그리드. */
+export function layoutMobileGrid(
+  entries: { key: string }[],
+  width: number
+): { rects: Record<string, Rect>; height: number } {
+  const rects: Record<string, Rect> = {};
+  if (!entries.length || width <= 0) {
+    return { rects, height: 0 };
+  }
+  const cols = MOBILE_GRID_COLUMNS;
+  const cellW = (width - GRID_PAD * 2 - GRID_GAP * (cols - 1)) / cols;
+  if (cellW <= 0) return { rects, height: 0 };
+  const cellH = cellW / MOBILE_TILE_ASPECT;
+  const rows = Math.ceil(entries.length / cols);
+  const height =
+    GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
+  entries.forEach((entry, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    rects[entry.key] = {
+      x: GRID_PAD + col * (cellW + GRID_GAP),
+      y: GRID_PAD + row * (cellH + GRID_GAP),
+      w: cellW,
+      h: cellH,
+    };
+  });
+  return { rects, height };
+}
