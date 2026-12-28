@@ -154,6 +154,7 @@ export function layoutMobileGrid(
 
 export const DESKTOP_TILE_MAX_WIDTH = 200;
 export const DESKTOP_TILE_AREA_WIDTH = 1280;
+export const DESKTOP_TILE_MAX_COLUMNS = 4;
 
 /** 데스크톱: 타일 비율 3:4 유지, 타일 최대 폭 200px, 행별 가운데 정렬. */
 export function layoutDesktopGrid(
@@ -171,7 +172,10 @@ export function layoutDesktopGrid(
       (usable + GRID_GAP) / (DESKTOP_TILE_MAX_WIDTH + GRID_GAP)
     )
   );
-  const cols = Math.max(1, Math.min(entries.length, idealCols));
+  const cols = Math.max(
+    1,
+    Math.min(entries.length, idealCols, DESKTOP_TILE_MAX_COLUMNS)
+  );
   const rawCellW = (usable - GRID_GAP * (cols - 1)) / cols;
   const cellW = Math.min(DESKTOP_TILE_MAX_WIDTH, rawCellW);
   if (cellW <= 0) return { rects, height: 0 };
