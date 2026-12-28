@@ -5,11 +5,14 @@ import {
 import type { ContentCategory } from "./categories";
 
 export interface AppSettings {
+  hotLimit: number;
+  searchLimit: number;
   categoryLimits: Record<ContentCategory, number>;
   refreshInterval: number;
   foldDurationSec: number;
 }
 
+export const INVENTORY_MIN = 10;
 export const INVENTORY_MAX = 30;
 export const CATEGORY_LIMIT_MIN = 0;
 export const CATEGORY_LIMIT_MAX = 10;
@@ -32,10 +35,20 @@ export const REFRESH_INTERVAL_MIN = 10;
 export const REFRESH_INTERVAL_MAX = 3600;
 export const FOLD_DURATION_MIN = 0.1;
 export const DEFAULT_SETTINGS: AppSettings = {
+  hotLimit: 18,
+  searchLimit: 18,
   categoryLimits: { ...DEFAULT_CATEGORY_LIMITS },
   refreshInterval: 60,
   foldDurationSec: 1.44,
 };
+
+export function parseLimit(value: unknown): number | null {
+  const n = typeof value === "string" ? Number(value.trim()) : Number(value);
+  if (!Number.isInteger(n) || n < INVENTORY_MIN || n > INVENTORY_MAX) {
+    return null;
+  }
+  return n;
+}
 
 export function parseCategoryLimit(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value.trim()) : Number(value);
@@ -52,20 +65,14 @@ export function parseCategoryLimit(value: unknown): number | null {
 export function parseCategoryLimits(
   input: unknown
 ): Record<ContentCategory, number> | null {
-  if (!input || typeof input !== "object") return null;
-  let record: Record<string, unknown>;
-  if (Array.isArray(input)) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
     return null;
-  } else {
-    record = input as Record<string, unknown>;
   }
+  const record = input as Record<string, unknown>;
   const out = {} as Record<ContentCategory, number>;
   let total = 0;
   for (const key of CATEGORY_KEYS) {
-    const raw =
-      record[key] ??
-      record[normalizeCategoryKey(key)] ??
-      record[key.toUpperCase()];
+    const raw = record[normalizeCategoryKey(key)];
     if (raw === undefined || raw === null || raw === "") {
       out[key] = 0;
       continue;
@@ -115,10 +122,23 @@ export function parseFoldDurationSec(value: unknown): number | null {
 export function normalizeSettings(input: unknown): AppSettings | null {
   if (!input || typeof input !== "object") return null;
   const record = input as Record<string, unknown>;
+  const hotLimit = parseLimit(
+    record.hotLimit ??
+      record.newsLimit ??
+      record.news_limit ??
+      DEFAULT_SETTINGS.hotLimit
+  );
+  const searchLimit = parseLimit(
+    record.searchLimit ??
+      record.search_limit ??
+      DEFAULT_SETTINGS.searchLimit
+  );
+  if (hotLimit === null || searchLimit === null) return null;
+
   const categoryLimits = parseCategoryLimits(
     record.categoryLimits ??
       record.category_limits ??
-      readLegacyCategoryLimits(record)
+      DEFAULT_SETTINGS.categoryLimits
   );
   if (!categoryLimits) return null;
 
@@ -142,18 +162,11 @@ export function normalizeSettings(input: unknown): AppSettings | null {
         : parseFoldDurationSec(Number(rawMs) / 1000);
   }
   if (foldDurationSec === null) return null;
-  return { categoryLimits, refreshInterval, foldDurationSec };
-}
-
-/** categoryLimits가 없던 이전 요청은 기본 카테고리 갯수로 변환한다. */
-function readLegacyCategoryLimits(record: Record<string, unknown>): unknown {
-  if (
-    record.newsLimit !== undefined ||
-    record.news_limit !== undefined ||
-    record.searchLimit !== undefined ||
-    record.search_limit !== undefined
-  ) {
-    return { ...DEFAULT_CATEGORY_LIMITS };
-  }
-  return undefined;
+  return {
+    hotLimit,
+    searchLimit,
+    categoryLimits,
+    refreshInterval,
+    foldDurationSec,
+  };
 }

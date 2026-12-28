@@ -93,12 +93,19 @@ export function getSourceItems(data: AppData, mode: Mode): Item[] {
 }
 
 export function getTabItems(data: AppData, tab: TabId): Item[] {
-  const news = getSourceItems(data, "news");
-  const search = getSourceItems(data, "search");
-  if (tab === "all") return news;
-  if (tab === "news") return news;
-  if (tab === "search") return search;
-  return mergeSourceItems(news, search).filter(
+  const categoryItems = getSourceItems(data, "news");
+  const searchItems = getSourceItems(data, "search");
+  if (tab === "all") return categoryItems;
+  if (tab === "search") return searchItems;
+  if (tab === "news") {
+    return categoryItems
+      .filter((item) => item.hot)
+      .sort(
+        (a, b) =>
+          (Number(a.hotRank) || 999) - (Number(b.hotRank) || 999)
+      );
+  }
+  return categoryItems.filter(
     (item) => normalizeCategoryKey(item.category) === tab
   );
 }

@@ -1,7 +1,5 @@
 import {
   DEFAULT_SETTINGS,
-  INVENTORY_MAX,
-  categoryLimitsTotal,
   normalizeSettings,
   parseCategoryLimits,
 } from "./inventory-limits";
@@ -18,11 +16,6 @@ interface SettingsRow {
 
 interface StateMetaRow {
   meta?: Record<string, unknown>;
-}
-
-function legacyTotalLimit(settings: AppSettings): number {
-  const total = categoryLimitsTotal(settings.categoryLimits);
-  return Math.max(10, Math.min(INVENTORY_MAX, total));
 }
 
 export async function readAppSettings(
@@ -72,6 +65,8 @@ export async function readAppSettings(
       DEFAULT_SETTINGS.categoryLimits;
     const normalized = normalizeSettings({
       categoryLimits,
+      hotLimit: row?.news_limit ?? DEFAULT_SETTINGS.hotLimit,
+      searchLimit: row?.search_limit ?? DEFAULT_SETTINGS.searchLimit,
       refreshInterval: row?.refresh_interval ?? DEFAULT_SETTINGS.refreshInterval,
       foldDurationSec: foldMs / 1000,
     });
@@ -96,12 +91,11 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
       "설정값이 올바르지 않습니다. 카테고리별 갯수는 0~10, 합계는 1~30이어야 하고, 주기는 10~3600초, 접힘 시간은 0.1초 이상이어야 합니다."
     );
   }
-  const totalLimit = legacyTotalLimit(settings);
   await supabaseUpsert(config, "/rest/v1/app_settings?on_conflict=id", [
     {
       id: 1,
-      news_limit: totalLimit,
-      search_limit: totalLimit,
+      news_limit: settings.hotLimit,
+      search_limit: settings.searchLimit,
       refresh_interval: settings.refreshInterval,
       fold_duration_ms: Math.round(settings.foldDurationSec * 1000),
       updated_at: new Date().toISOString(),

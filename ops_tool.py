@@ -63,6 +63,8 @@ def _category_limit_log_text(limits: dict[str, int]) -> str:
 
 @dataclass
 class Settings:
+    hot_limit: int = 18
+    search_limit: int = 18
     category_limits: dict[str, int] = field(
         default_factory=lambda: dict(fetch.DEFAULT_CATEGORY_LIMITS)
     )
@@ -72,6 +74,14 @@ class Settings:
     breaking_interval: int = DEFAULT_BREAKING_INTERVAL
 
     def validate(self) -> None:
+        if not (INVENTORY_MIN <= self.hot_limit <= INVENTORY_MAX):
+            raise ValueError(
+                f"핫뉴스 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+            )
+        if not (INVENTORY_MIN <= self.search_limit <= INVENTORY_MAX):
+            raise ValueError(
+                f"실검 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+            )
         if not isinstance(self.category_limits, dict):
             raise ValueError("카테고리별 수집 갯수가 올바르지 않습니다.")
         unknown_categories = [
@@ -215,6 +225,12 @@ def load_settings() -> Settings:
         else dict(fetch.DEFAULT_CATEGORY_LIMITS)
     )
     return Settings(
+        hot_limit=_clamp_int(
+            row.get("news_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
+        ),
+        search_limit=_clamp_int(
+            row.get("search_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
+        ),
         category_limits=category_limits,
         refresh_interval=_clamp_int(
             row.get("refresh_interval"), 60, INTERVAL_MIN, INTERVAL_MAX
@@ -236,13 +252,11 @@ def load_settings() -> Settings:
 
 def save_settings(settings: Settings) -> None:
     settings.validate()
-    total_limit = sum(settings.category_limits.values())
-    legacy_limit = max(INVENTORY_MIN, min(INVENTORY_MAX, total_limit))
     payload = [
         {
             "id": 1,
-            "news_limit": legacy_limit,
-            "search_limit": legacy_limit,
+            "news_limit": settings.hot_limit,
+            "search_limit": settings.search_limit,
             "refresh_interval": settings.refresh_interval,
             "fold_duration_ms": int(round(settings.fold_duration_sec * 1000)),
             "updated_at": datetime.datetime.now(
@@ -417,6 +431,8 @@ class OpsToolApp:
         self.blog_initial_sync_done = False
         self.blog_pending_count = naver_blog.pending_count()
 
+        self.var_news_limit = tk.StringVar(value="18")
+        self.var_search_limit = tk.StringVar(value="18")
         self.var_category_limits: dict[str, tk.StringVar] = {
             key: tk.StringVar(value=str(fetch.DEFAULT_CATEGORY_LIMITS.get(key, 0)))
             for key in fetch.CATEGORY_KEYS
@@ -795,6 +811,14 @@ class OpsToolApp:
         fields = ttk.Frame(settings_panel, style="Panel.TFrame")
         fields.grid(row=1, column=0, columnspan=3, sticky="ew")
         field_defs = [
+            ("핫뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
+            (
+                "실검 갯수",
+                self.var_search_limit,
+                INVENTORY_MIN,
+                INVENTORY_MAX,
+                1,
+            ),
             (
                 "속보 갯수",
                 self.var_breaking_limit,
@@ -1618,18 +1642,22 @@ class OpsToolApp:
 
     def _apply_loaded_settings(self, settings: Settings) -> None:
         self.settings = settings
+        self.var_news_limit.set(str(settings.hot_limit))
+        self.var_search_limit.set(str(settings.search_limit))
         for key, var in self.var_category_limits.items():
             var.set(str(settings.category_limits.get(key, 0)))
         self.var_breaking_limit.set(str(settings.breaking_limit))
         self.var_interval.set(str(settings.refresh_interval))
         self.var_breaking_interval.set(str(settings.breaking_interval))
         self.var_fold_duration.set(_format_seconds(settings.fold_duration_sec))
+        fetch.set_inventory_limits(settings.hot_limit, settings.search_limit)
         fetch.set_category_limits(settings.category_limits)
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._set_connection(True)
         self._log(
             "success",
-            f"설정 로드: 속보 {settings.breaking_limit}개 "
+            f"설정 로드: 핫뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
             f"카테고리 {_category_limit_log_text(settings.category_limits)}",
@@ -1761,6 +1789,7 @@ class OpsToolApp:
                         f"수집 문서 {stats.get('docs', '-')}",
                         f"이슈 {stats.get('issues', '-')}",
                         f"토픽 {stats.get('topics', '-')}",
+                        f"핫뉴스 {stats.get('hot', '-')}",
                         f"교차 매칭 {stats.get('matched', '-')}",
                         f"검색 신호 {stats.get('search', '-')}",
                         f"속보 {stats.get('breaking', '-')}",
@@ -1833,6 +1862,8 @@ class OpsToolApp:
     # ------------------------------------------------------------ actions
     def _read_form_settings(self) -> Settings | None:
         try:
+            hot_limit = int(self.var_news_limit.get().strip())
+            search_limit = int(self.var_search_limit.get().strip())
             category_limits = {
                 key: int(self.var_category_limits[key].get().strip())
                 for key in fetch.CATEGORY_KEYS
@@ -1849,6 +1880,8 @@ class OpsToolApp:
             )
             return None
         settings = Settings(
+            hot_limit=hot_limit,
+            search_limit=search_limit,
             category_limits=category_limits,
             refresh_interval=interval,
             fold_duration_sec=fold_sec,
@@ -1898,11 +1931,13 @@ class OpsToolApp:
 
     def _settings_saved(self, settings: Settings, apply_now: bool) -> None:
         self.settings = settings
+        fetch.set_inventory_limits(settings.hot_limit, settings.search_limit)
         fetch.set_category_limits(settings.category_limits)
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._log(
             "success",
-            f"설정 적용: 속보 {settings.breaking_limit}개 "
+            f"설정 적용: 핫뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
             f"카테고리 {_category_limit_log_text(settings.category_limits)}",
@@ -2482,6 +2517,7 @@ class OpsToolApp:
         started = time.time()
         self.queue.put(("crawl_started", trigger))
         try:
+            fetch.set_inventory_limits(settings.hot_limit, settings.search_limit)
             fetch.set_category_limits(settings.category_limits)
             with contextlib.redirect_stdout(
                 out_stream

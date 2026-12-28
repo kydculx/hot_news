@@ -3,10 +3,7 @@ import path from "path";
 
 import { articleId } from "./articles";
 import { CATEGORY_LABELS, normalizeCategoryKey } from "./categories";
-import {
-  categoryLimitsTotal,
-  parseCategoryLimits,
-} from "./inventory-limits";
+import { parseCategoryLimits } from "./inventory-limits";
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
 import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
@@ -43,6 +40,7 @@ interface InventoryListRow {
   categoryLabel?: string | null;
   urlSource?: string | null;
   sources?: unknown;
+  score?: string | number | null;
 }
 
 function readBreaking(value: unknown): BreakingNewsItem[] | undefined {
@@ -120,7 +118,36 @@ function normalizeListRow(row: InventoryListRow): Item {
     );
     if (sources.length) item.sources = sources;
   }
+  if (row.score !== null && row.score !== undefined && String(row.score).trim() !== "") {
+    const score = Number(row.score);
+    if (Number.isFinite(score)) item.score = score;
+  }
   return item;
+}
+
+function markHotItems(items: Item[], hotLimit: number): Item[] {
+  const limit = Math.max(0, Math.min(30, Math.floor(Number(hotLimit) || 0)));
+  const ranked = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const scoreDiff = (Number(b.item.score) || 0) - (Number(a.item.score) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const sourceDiff =
+        (b.item.sources?.length ?? 0) - (a.item.sources?.length ?? 0);
+      if (sourceDiff !== 0) return sourceDiff;
+      const rankDiff = (Number(a.item.rank) || 999) - (Number(b.item.rank) || 999);
+      if (rankDiff !== 0) return rankDiff;
+      return a.index - b.index;
+    });
+  const hotRanks = new Map<Item, number>();
+  ranked.slice(0, limit).forEach((entry, index) => {
+    hotRanks.set(entry.item, index + 1);
+  });
+  return items.map((item) => ({
+    ...item,
+    hot: hotRanks.has(item),
+    hotRank: hotRanks.get(item),
+  }));
 }
 
 function hasBodySummary(item: Item): boolean {
@@ -232,6 +259,7 @@ const INVENTORY_LIST_SELECT = [
   "data->>categoryLabel",
   "data->>urlSource",
   "data->sources",
+  "data->>score",
 ].join(",");
 
 async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
@@ -335,6 +363,8 @@ export function toHomeListData(data: AppData): AppData {
   const trimItem = (item: Item): Item => ({
     keyword: item.keyword,
     mode: item.mode,
+    hot: item.hot,
+    hotRank: item.hotRank,
     articleId: item.articleId,
     rank: item.rank,
     title: item.title,
@@ -363,6 +393,7 @@ export function toHomeListData(data: AppData): AppData {
     foldDurationMs: data.foldDurationMs,
     newsLimit: data.newsLimit,
     searchLimit: data.searchLimit,
+    hotLimit: data.hotLimit,
     categoryLimits: data.categoryLimits,
     source: data.source,
     items: (data.items ?? []).map(trimItem),
@@ -388,16 +419,18 @@ export async function readHomeListData(
     data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings(revalidate, fresh);
-  const totalLimit = categoryLimitsTotal(settings.categoryLimits);
-  return toHomeListData(
-    attachArticleIds({
-      ...data,
-      foldDurationMs: Math.round(settings.foldDurationSec * 1000),
-      categoryLimits: settings.categoryLimits,
-      newsLimit: totalLimit,
-      searchLimit: totalLimit,
-    })
-  );
+  const attached = attachArticleIds({
+    ...data,
+    foldDurationMs: Math.round(settings.foldDurationSec * 1000),
+    categoryLimits: settings.categoryLimits,
+    hotLimit: settings.hotLimit,
+    newsLimit: settings.hotLimit,
+    searchLimit: settings.searchLimit,
+  });
+  return toHomeListData({
+    ...attached,
+    items: markHotItems(attached.items ?? [], settings.hotLimit),
+  });
 }
 
 export async function readAppData(revalidate = 60): Promise<AppData> {
@@ -413,14 +446,18 @@ export async function readAppData(revalidate = 60): Promise<AppData> {
     data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings(revalidate);
-  const totalLimit = categoryLimitsTotal(settings.categoryLimits);
-  return attachArticleIds({
+  const attached = attachArticleIds({
     ...data,
     foldDurationMs: Math.round(settings.foldDurationSec * 1000),
     categoryLimits: settings.categoryLimits,
-    newsLimit: totalLimit,
-    searchLimit: totalLimit,
+    hotLimit: settings.hotLimit,
+    newsLimit: settings.hotLimit,
+    searchLimit: settings.searchLimit,
   });
+  return {
+    ...attached,
+    items: markHotItems(attached.items ?? [], settings.hotLimit),
+  };
 }
 
 export function hasSupabaseConfig(): boolean {

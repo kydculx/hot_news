@@ -22,6 +22,9 @@ export interface Item {
   keyword: string;
   /** 목록에서 어느 수집 소스(핫뉴스/실검)에서 왔는지 나타낸다. */
   mode?: Mode;
+  /** 카테고리 수집 항목 중 핫뉴스로 선별되었는지 */
+  hot?: boolean;
+  hotRank?: number;
   articleId?: string;
   rank: number;
   title?: string;
@@ -74,6 +77,7 @@ export interface AppData {
   foldDurationMs?: number;
   newsLimit?: number;
   searchLimit?: number;
+  hotLimit?: number;
   categoryLimits?: Record<string, number>;
   source?: string;
   items: Item[];
