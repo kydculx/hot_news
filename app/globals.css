@@ -10,12 +10,14 @@
   --turn-duration: 1.44s;
   --tile-font-scale: 1;
   --tile-radius: 18px;
+  --category-tabs-height: 52px;
 }
 
 @media (max-width: 860px) {
   :root {
     /* 모바일 2열 3:4 타일은 커졌으므로 제목을 30% 줄여 과하게 커 보이지 않게 한다 */
     --tile-font-scale: 0.7;
+    --category-tabs-height: 48px;
   }
 }
 
@@ -109,6 +111,7 @@ select,
   overscroll-behavior: contain;
   overflow-x: auto;
   overflow-y: auto;
+  padding-top: var(--category-tabs-height);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -1457,6 +1460,10 @@ body.folding .tile:hover .tile-photo img {
   display: block;
   padding: 0;
 }
+.map > .loading-tiles {
+  top: var(--category-tabs-height);
+}
+
 
 .loading-tile {
   position: relative;
@@ -1898,21 +1905,18 @@ body.folding .tile:hover .tile-photo img {
 
 /* 카테고리 탭 (헤더 아래 · 타일 위) */
 .category-tabs-wrap {
-  position: relative;
-  flex: none;
-  height: 52px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: var(--category-tabs-height);
   overflow: hidden;
   background: #0b0f16;
-}
-
-@media (max-width: 860px) {
-  .category-tabs-wrap {
-    height: 48px;
-  }
+  will-change: transform;
 }
 
 .category-tabs-wrap.is-collapsed {
-  height: 0;
   opacity: 0;
   pointer-events: none;
 }
@@ -1921,12 +1925,6 @@ body.folding .tile:hover .tile-photo img {
   position: relative;
   height: 100%;
   overflow: hidden;
-  transform: translateY(0);
-  will-change: transform;
-}
-
-.category-tabs-wrap.is-collapsed .category-tabs-inner {
-  transform: translateY(-100%);
 }
 
 .category-tabs-fade {

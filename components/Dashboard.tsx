@@ -274,10 +274,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const sizeRef = useRef({ w: 0, h: 0 });
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
   const [tabsHidden, setTabsHidden] = useState(false);
-  const tabsAnimatingRef = useRef(false);
   const tabsHiddenRef = useRef(false);
   const tabsWrapRef = useRef<HTMLDivElement | null>(null);
-  const tabsInnerRef = useRef<HTMLDivElement | null>(null);
   const mapScrollStateRef = useRef({ lastTop: 0, accumulated: 0 });
   const resizeClassTimerRef = useRef<number | null>(null);
 
@@ -361,8 +359,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       );
       const w = el.clientWidth;
       const h = el.clientHeight;
-      // 카테고리 바 접힘/펼침 애니메이션 중간 높이 변화는 무시하고 끝난 뒤 한 번만 반영한다.
-      if (tabsAnimatingRef.current && sizeRef.current.w === w) return;
       if (sizeRef.current.w === w && sizeRef.current.h === h) return;
       sizeRef.current = { w, h };
       // 창 크기 변경 중에는 타일 위치 전환(0.7초)을 끄고 즉시 중앙 정렬한다.
@@ -490,8 +486,24 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       window.innerWidth,
       window.innerHeight
     );
-    const prevRects = layoutPageItems(prevItems, w, h, layoutMode).rects;
-    const nextRects = layoutPageItems(nextItems, w, h, layoutMode).rects;
+    const tabsHeight =
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 860px)").matches
+        ? 48
+        : 52;
+    const availableHeight = Math.max(0, h - tabsHeight);
+    const prevRects = layoutPageItems(
+      prevItems,
+      w,
+      availableHeight,
+      layoutMode
+    ).rects;
+    const nextRects = layoutPageItems(
+      nextItems,
+      w,
+      availableHeight,
+      layoutMode
+    ).rects;
     const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
     const oldKeys = new Set(prevItems.map((item) => item.keyword));
     const keySet = new Set<string>([...diff.changed, ...diff.removed]);
@@ -1033,9 +1045,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     viewportSize.w || size.w,
     viewportSize.h || size.h
   );
+  const tabsBarHeight =
+    (viewportSize.w || size.w) > 0 && (viewportSize.w || size.w) <= 860
+      ? 48
+      : 52;
+  const availableHeight = Math.max(0, size.h - tabsBarHeight);
   const activeLayout = useMemo(
-    () => layoutPageItems(list, size.w, size.h, layoutMode),
-    [list, size.w, size.h, layoutMode]
+    () => layoutPageItems(list, size.w, availableHeight, layoutMode),
+    [list, size.w, availableHeight, layoutMode]
   );
   const rects = activeLayout.rects;
 
@@ -1063,12 +1080,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           tab,
           items: EMPTY_ITEMS,
           rects: {},
-          contentHeight: size.h,
+          contentHeight: availableHeight,
           canvasWidth: size.w,
         };
       }
       const items = tabOverrides[tab] ?? getTabItems(data, tab);
-      const layout = layoutPageItems(items, size.w, size.h, layoutMode);
+      const layout = layoutPageItems(items, size.w, availableHeight, layoutMode);
       return {
         tab,
         items,
@@ -1089,6 +1106,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     tabOverrides,
     size.w,
     size.h,
+    availableHeight,
     layoutMode,
   ]);
 
@@ -1099,15 +1117,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setTabsHidden(false);
   }, [activeTab]);
 
-  /* 타일을 아래로 스크롤하면 카테고리 바를 위로 접어 숨기고,
-     위로 스크롤하면 다시 내린다.
-     바의 이동량을 스크롤 이동량과 정확히 1:1로 연동하며,
-     스크롤이 멈추면 임의로 더 움직이거나 자동으로 붙지 않는다. */
+  /* 타일을 아래로 스크롤하면 카테고리 바를 위로 올리고, 위로 스크롤하면 내린다.
+     카테고리 바는 맵 위에 겹쳐진 오버레이로 transform만 이동하므로
+     레이아웃 높이나 스크롤 위치를 건드리지 않아 스크롤 이동량과 정확히 1:1로 움직인다. */
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     let raf = 0;
-    let resizeTimer = 0;
     let progress = 1;
     const scrollState = mapScrollStateRef.current;
     scrollState.lastTop = map.scrollTop;
@@ -1120,29 +1136,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const next = Math.max(0, Math.min(1, value));
       progress = next;
       const wrap = tabsWrapRef.current;
-      const inner = tabsInnerRef.current;
-      if (wrap && inner) {
+      if (wrap) {
         const base = baseHeight();
-        wrap.style.height = `${(base * next).toFixed(2)}px`;
-        wrap.style.opacity = next.toFixed(3);
-        inner.style.transform = `translateY(${(-(1 - next) * base).toFixed(2)}px)`;
+        wrap.style.transform = `translateY(${(-(1 - next) * base).toFixed(2)}px)`;
       }
       const hidden = next <= 0.001;
       if (hidden !== tabsHiddenRef.current) {
         tabsHiddenRef.current = hidden;
         setTabsHidden(hidden);
       }
-      // 높이 변경으로 스크롤 위치가 보정되면 그 값을 기준으로 삼는다.
-      const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
-      scrollState.lastTop = Math.max(0, Math.min(maxScroll, map.scrollTop));
-      // 레이아웃 재측정은 스크롤이 멈춘 뒤 한 번만 수행한다. (바 자체는 움직이지 않음)
-      tabsAnimatingRef.current = true;
-      if (resizeTimer) window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
-        resizeTimer = 0;
-        tabsAnimatingRef.current = false;
-        window.dispatchEvent(new Event("resize"));
-      }, 120);
     };
 
     const apply = () => {
@@ -1174,7 +1176,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     map.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
-      if (resizeTimer) window.clearTimeout(resizeTimer);
       map.removeEventListener("scroll", onScroll);
     };
   }, [activeTab]);
@@ -2233,49 +2234,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         </div>
       </header>
 
-      <div
-        ref={tabsWrapRef}
-        className={`category-tabs-wrap shrink-0${tabsHidden ? " is-collapsed" : ""}`}
-        inert={overlayOpen || tabsHidden || undefined}
-      >
-        <div ref={tabsInnerRef} className="category-tabs-inner">
-        <nav
-          ref={tabsRef}
-          role="tablist"
-          aria-label="카테고리"
-          className="category-tabs"
-        >
-          <div ref={tabsTrackRef} className="category-tab-track">
-          <span
-            ref={tabIndicatorRef}
-            className="category-tab-indicator"
-            aria-hidden="true"
-          />
-          {visibleTabs.map((tab) => {
-            const active = tab.id === activeTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                data-tab={tab.id}
-                aria-selected={active}
-                onClick={() => selectTab(tab.id)}
-                className={`category-tab${active ? " is-active" : ""}`}
-              >
-                {tab.label}
-              </button>
-            );
-            })}
-          </div>
-        </nav>
-        <span
-          className={`category-tabs-fade${tabFadeRight ? " is-visible" : ""}`}
-          aria-hidden="true"
-        />
-        </div>
-      </div>
-
       {fetchError ? (
         <div
           role="status"
@@ -2292,228 +2250,273 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         </div>
       ) : null}
 
-      <main
-        className="relative min-h-0 flex-1"
-        inert={overlayOpen || undefined}
-        role="tabpanel"
-        aria-label={visibleTabs.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
-      >
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
-          ref={stageRef}
-          className="mode-stage relative h-full w-full overflow-hidden"
-          onPointerDown={handleMapPointerDown}
-          onPointerMove={handleMapPointerMove}
-          onPointerUp={handleMapPointerEnd}
-          onPointerCancel={handleMapPointerEnd}
-          onPointerLeave={handleMapPointerEnd}
-          onContextMenu={(event) => event.preventDefault()}
-          onDragStart={(event) => event.preventDefault()}
+          ref={tabsWrapRef}
+          className={`category-tabs-wrap shrink-0${tabsHidden ? " is-collapsed" : ""}`}
+          inert={overlayOpen || tabsHidden || undefined}
         >
-          <div ref={trackRef} className="mode-track">
-            {pageModels.map((page, slot) => {
-              if (!page) {
-                return (
-                  <section
-                    key={`empty-${slot}`}
-                    className="mode-page"
-                    aria-hidden="true"
-                    inert
-                  />
-                );
-              }
-              const isActive = page.tab === activeTab;
-              const pageLabel =
-                TABS.find((tab) => tab.id === page.tab)?.label ?? page.tab;
+          <div className="category-tabs-inner">
+          <nav
+            ref={tabsRef}
+            role="tablist"
+            aria-label="카테고리"
+            className="category-tabs"
+          >
+            <div ref={tabsTrackRef} className="category-tab-track">
+            <span
+              ref={tabIndicatorRef}
+              className="category-tab-indicator"
+              aria-hidden="true"
+            />
+            {visibleTabs.map((tab) => {
+              const active = tab.id === activeTab;
               return (
-                <section
-                  key={page.tab}
-                  data-tab={page.tab}
-                  className="mode-page"
-                  aria-hidden={isActive ? undefined : "true"}
-                  inert={!isActive || undefined}
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  data-tab={tab.id}
+                  aria-selected={active}
+                  onClick={() => selectTab(tab.id)}
+                  className={`category-tab${active ? " is-active" : ""}`}
                 >
-                  <div
-                    ref={isActive ? mapRef : undefined}
-                    className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
-                      page.tab === "search" ? "search-map" : ""
-                    }`}
-                    style={
-                      { "--turn-duration": `${foldDurationMs}ms` } as CSSProperties
-                    }
-                  >
-                    {isActive && loading ? (
-                      <TileLoadingGrid slotCount={DEFAULT_SLOT_COUNT} />
-                    ) : null}
-
-                    {data &&
-                    !(isActive && loading) &&
-                    size.w > 0 &&
-                    size.h > 0 &&
-                    page.items.length === 0 ? (
-                      <div className="flex h-full w-full items-center justify-center px-5 text-[13px] font-semibold text-[#94a3b8]">
-                        {pageLabel} 카테고리에 표시할 토픽이 없습니다.
-                      </div>
-                    ) : null}
-
-                    {isActive ? (
-                      <div
-                        ref={pullIndicatorRef}
-                        className="pull-refresh"
-                        aria-hidden="true"
-                      >
-                        <span className="pull-refresh-spinner" />
-                        <span ref={pullTextRef}>
-                          당겨서 새로고침
-                        </span>
-                      </div>
-                    ) : null}
-
-                    <div
-                      className="map-canvas"
-                      style={{
-                        height:
-                          page.contentHeight > 0
-                            ? `${page.contentHeight}px`
-                            : "100%",
-                        width:
-                          desktopPlatform && page.canvasWidth > size.w
-                            ? `${page.canvasWidth}px`
-                            : "100%",
-                        minWidth:
-                          desktopPlatform && page.canvasWidth > size.w
-                            ? `${page.canvasWidth}px`
-                            : undefined,
-                      }}
-                    >
-                    {data
-                      ? page.items.map((item) => {
-                          const rect = page.rects[item.keyword];
-                          if (!rect) return null;
-                          const tw = Math.max(1, rect.w);
-                          const th = Math.max(1, rect.h);
-                          const mode = item.mode ?? "news";
-                          const isSelected =
-                            isActive &&
-                            selected?.mode === mode &&
-                            selected?.keyword === item.keyword;
-                          const dir = movementDir(item);
-                          const locked = isActive && lockedKeys.has(item.keyword);
-                          const style = {
-                            left: rect.x,
-                            top: rect.y,
-                            width: tw,
-                            height: th,
-                            "--hsx": ((tw + 12) / tw).toFixed(4),
-                            "--hsy": ((th + 12) / th).toFixed(4),
-                            "--heat": heatValue(item),
-                            ...(locked ? { transition: "none" } : null),
-                          } as CSSProperties;
-                          const classes = [
-                            "tile",
-                            `m-${dir}`,
-                            tw >= th ? "flip-x" : "flip-y",
-                            isSelected ? "sel" : "",
-                            isActive && fxNew.has(item.keyword) ? "tile-new" : "",
-                            isActive && fxReveal.has(item.keyword)
-                              ? "page-reveal"
-                              : "",
-                            isActive && fxGlow.has(item.keyword)
-                              ? "tile-text-glow"
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" ");
-
-                          return (
-                            <a
-                              key={itemKey(item)}
-                              href={
-                                item.articleId
-                                  ? `/news/${item.articleId}`
-                                  : undefined
-                              }
-                              draggable={false}
-                              data-k={item.keyword}
-                              data-r={mode === "search" ? item.rank : undefined}
-                              tabIndex={isActive ? 0 : -1}
-                              aria-label={`${item.keyword} 기사 보기`}
-                              className={classes}
-                              style={style}
-                              onClick={
-                                isActive
-                                  ? (event) => {
-                                      if (
-                                        event.metaKey ||
-                                        event.ctrlKey ||
-                                        event.shiftKey ||
-                                        event.altKey ||
-                                        event.button !== 0
-                                      ) {
-                                        return;
-                                      }
-                                      event.preventDefault();
-                                      if (suppressClickRef.current) return;
-                                      if (
-                                        Date.now() - lastTouchActivateRef.current <
-                                        600
-                                      ) {
-                                        return;
-                                      }
-                                      activateTile(item, event.currentTarget);
-                                    }
-                                  : undefined
-                              }
-                              onKeyDown={
-                                isActive
-                                  ? (event) => {
-                                      if (event.target !== event.currentTarget) {
-                                        return;
-                                      }
-                                      if (event.key === " ") {
-                                        event.preventDefault();
-                                        activateTile(item, event.currentTarget);
-                                      }
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <TileFace
-                                item={item}
-                                width={tw}
-                                height={th}
-                                variant={mode === "search" ? "search" : "news"}
-                              />
-                            </a>
-                          );
-                        })
-                      : null}
-
-                    {isActive
-                      ? covers.map((cover) => (
-                          <PageTurn
-                            key={cover.id}
-                            oldItem={cover.oldItem}
-                            newItem={cover.newItem}
-                            rect={cover.rect}
-                            settling={cover.settling}
-                            waiting={cover.waiting}
-                            variant={
-                              (cover.newItem?.mode ?? cover.oldItem.mode) ===
-                              "search"
-                                ? "search"
-                                : "news"
-                            }
-                          />
-                        ))
-                      : null}
-                    </div>
-                  </div>
-                </section>
+                  {tab.label}
+                </button>
               );
-            })}
+              })}
+            </div>
+          </nav>
+          <span
+            className={`category-tabs-fade${tabFadeRight ? " is-visible" : ""}`}
+            aria-hidden="true"
+          />
           </div>
         </div>
-      </main>
+
+        <main
+          className="relative z-0 h-full w-full"
+          inert={overlayOpen || undefined}
+          role="tabpanel"
+          aria-label={visibleTabs.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
+        >
+          <div
+            ref={stageRef}
+            className="mode-stage relative h-full w-full overflow-hidden"
+            onPointerDown={handleMapPointerDown}
+            onPointerMove={handleMapPointerMove}
+            onPointerUp={handleMapPointerEnd}
+            onPointerCancel={handleMapPointerEnd}
+            onPointerLeave={handleMapPointerEnd}
+            onContextMenu={(event) => event.preventDefault()}
+            onDragStart={(event) => event.preventDefault()}
+          >
+            <div ref={trackRef} className="mode-track">
+              {pageModels.map((page, slot) => {
+                if (!page) {
+                  return (
+                    <section
+                      key={`empty-${slot}`}
+                      className="mode-page"
+                      aria-hidden="true"
+                      inert
+                    />
+                  );
+                }
+                const isActive = page.tab === activeTab;
+                const pageLabel =
+                  TABS.find((tab) => tab.id === page.tab)?.label ?? page.tab;
+                return (
+                  <section
+                    key={page.tab}
+                    data-tab={page.tab}
+                    className="mode-page"
+                    aria-hidden={isActive ? undefined : "true"}
+                    inert={!isActive || undefined}
+                  >
+                    <div
+                      ref={isActive ? mapRef : undefined}
+                      className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
+                        page.tab === "search" ? "search-map" : ""
+                      }`}
+                      style={
+                        { "--turn-duration": `${foldDurationMs}ms` } as CSSProperties
+                      }
+                    >
+                      {isActive && loading ? (
+                        <TileLoadingGrid slotCount={DEFAULT_SLOT_COUNT} />
+                      ) : null}
+
+                      {data &&
+                      !(isActive && loading) &&
+                      size.w > 0 &&
+                      size.h > 0 &&
+                      page.items.length === 0 ? (
+                        <div className="flex h-full w-full items-center justify-center px-5 text-[13px] font-semibold text-[#94a3b8]">
+                          {pageLabel} 카테고리에 표시할 토픽이 없습니다.
+                        </div>
+                      ) : null}
+
+                      {isActive ? (
+                        <div
+                          ref={pullIndicatorRef}
+                          className="pull-refresh"
+                          aria-hidden="true"
+                        >
+                          <span className="pull-refresh-spinner" />
+                          <span ref={pullTextRef}>
+                            당겨서 새로고침
+                          </span>
+                        </div>
+                      ) : null}
+
+                      <div
+                        className="map-canvas"
+                        style={{
+                          height:
+                            page.contentHeight > 0
+                              ? `${page.contentHeight}px`
+                              : "100%",
+                          width:
+                            desktopPlatform && page.canvasWidth > size.w
+                              ? `${page.canvasWidth}px`
+                              : "100%",
+                          minWidth:
+                            desktopPlatform && page.canvasWidth > size.w
+                              ? `${page.canvasWidth}px`
+                              : undefined,
+                        }}
+                      >
+                      {data
+                        ? page.items.map((item) => {
+                            const rect = page.rects[item.keyword];
+                            if (!rect) return null;
+                            const tw = Math.max(1, rect.w);
+                            const th = Math.max(1, rect.h);
+                            const mode = item.mode ?? "news";
+                            const isSelected =
+                              isActive &&
+                              selected?.mode === mode &&
+                              selected?.keyword === item.keyword;
+                            const dir = movementDir(item);
+                            const locked = isActive && lockedKeys.has(item.keyword);
+                            const style = {
+                              left: rect.x,
+                              top: rect.y,
+                              width: tw,
+                              height: th,
+                              "--hsx": ((tw + 12) / tw).toFixed(4),
+                              "--hsy": ((th + 12) / th).toFixed(4),
+                              "--heat": heatValue(item),
+                              ...(locked ? { transition: "none" } : null),
+                            } as CSSProperties;
+                            const classes = [
+                              "tile",
+                              `m-${dir}`,
+                              tw >= th ? "flip-x" : "flip-y",
+                              isSelected ? "sel" : "",
+                              isActive && fxNew.has(item.keyword) ? "tile-new" : "",
+                              isActive && fxReveal.has(item.keyword)
+                                ? "page-reveal"
+                                : "",
+                              isActive && fxGlow.has(item.keyword)
+                                ? "tile-text-glow"
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ");
+
+                            return (
+                              <a
+                                key={itemKey(item)}
+                                href={
+                                  item.articleId
+                                    ? `/news/${item.articleId}`
+                                    : undefined
+                                }
+                                draggable={false}
+                                data-k={item.keyword}
+                                data-r={mode === "search" ? item.rank : undefined}
+                                tabIndex={isActive ? 0 : -1}
+                                aria-label={`${item.keyword} 기사 보기`}
+                                className={classes}
+                                style={style}
+                                onClick={
+                                  isActive
+                                    ? (event) => {
+                                        if (
+                                          event.metaKey ||
+                                          event.ctrlKey ||
+                                          event.shiftKey ||
+                                          event.altKey ||
+                                          event.button !== 0
+                                        ) {
+                                          return;
+                                        }
+                                        event.preventDefault();
+                                        if (suppressClickRef.current) return;
+                                        if (
+                                          Date.now() - lastTouchActivateRef.current <
+                                          600
+                                        ) {
+                                          return;
+                                        }
+                                        activateTile(item, event.currentTarget);
+                                      }
+                                    : undefined
+                                }
+                                onKeyDown={
+                                  isActive
+                                    ? (event) => {
+                                        if (event.target !== event.currentTarget) {
+                                          return;
+                                        }
+                                        if (event.key === " ") {
+                                          event.preventDefault();
+                                          activateTile(item, event.currentTarget);
+                                        }
+                                      }
+                                    : undefined
+                                }
+                              >
+                                <TileFace
+                                  item={item}
+                                  width={tw}
+                                  height={th}
+                                  variant={mode === "search" ? "search" : "news"}
+                                />
+                              </a>
+                            );
+                          })
+                        : null}
+
+                      {isActive
+                        ? covers.map((cover) => (
+                            <PageTurn
+                              key={cover.id}
+                              oldItem={cover.oldItem}
+                              newItem={cover.newItem}
+                              rect={cover.rect}
+                              settling={cover.settling}
+                              waiting={cover.waiting}
+                              variant={
+                                (cover.newItem?.mode ?? cover.oldItem.mode) ===
+                                "search"
+                                  ? "search"
+                                  : "news"
+                              }
+                            />
+                          ))
+                        : null}
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        </main>
+      </div>
 
       <BreakingTicker items={data?.breaking} inert={overlayOpen} />
 
