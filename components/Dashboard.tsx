@@ -276,7 +276,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const coverIdRef = useRef(0);
   const touchPointerRef = useRef<number | null>(null);
   const touchHoverKeyRef = useRef<string | null>(null);
-  const touchTapWasHoverRef = useRef(false);
   const touchStartTimeRef = useRef(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
@@ -1800,7 +1799,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const tileHovered = Boolean(
         tile && touchHoverKeyRef.current === (tile.dataset.k ?? null)
       );
-      touchTapWasHoverRef.current = tileHovered;
       if (!tile) {
         clearTouchHover();
       } else if (!tileHovered) {
@@ -1976,24 +1974,17 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         snapTrackBack();
       }
 
-      const wasHoveredTile = touchTapWasHoverRef.current;
-      touchTapWasHoverRef.current = false;
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
         const tile = tileAtPoint(endX, endY);
         if (tile && tile.dataset.k === tileKey) {
-          // 첫 터치는 PC의 호버와 같이 강조 상태만 적용하고,
-          // 이미 호버된 타일을 다시 터치할 때 상세를 연다.
+          // 한 번 터치하면 호버 강조와 함께 바로 상세를 연다.
           lastTouchActivateRef.current = Date.now();
-          if (wasHoveredTile) {
-            setTouchHover(tile);
-            const tapped = listRef.current.find(
-              (entry) => entry.keyword === tileKey
-            );
-            if (tapped) {
-              activateTileRef.current(tapped, tile);
-            }
-          } else {
-            setTouchHover(tile);
+          setTouchHover(tile);
+          const tapped = listRef.current.find(
+            (entry) => entry.keyword === tileKey
+          );
+          if (tapped) {
+            activateTileRef.current(tapped, tile);
           }
         }
       }
