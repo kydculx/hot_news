@@ -1130,10 +1130,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         scrollState.accumulated = 0;
       }
       scrollState.accumulated += delta;
-      if (scrollState.accumulated > 14 && top > 24) {
+      if (scrollState.accumulated > 42 && top > 48) {
         scrollState.accumulated = 0;
         setTabsHidden(true);
-      } else if (scrollState.accumulated < -14) {
+      } else if (scrollState.accumulated < -52) {
         scrollState.accumulated = 0;
         setTabsHidden(false);
       }
@@ -1155,7 +1155,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     tabsAnimatingRef.current = true;
     tabsAnimatingUntilRef.current =
       (typeof performance !== "undefined" ? performance.now() : Date.now()) +
-      320;
+      360;
     const timer = window.setTimeout(() => {
       tabsAnimatingRef.current = false;
       const map = mapRef.current;
@@ -1168,7 +1168,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         mapScrollStateRef.current.accumulated = 0;
       }
       window.dispatchEvent(new Event("resize"));
-    }, 300);
+    }, 340);
     return () => window.clearTimeout(timer);
   }, [tabsHidden]);
 
