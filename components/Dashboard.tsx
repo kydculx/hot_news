@@ -17,7 +17,6 @@ import { heatValue, movementDir } from "@/lib/display";
 import { DEFAULT_SETTINGS, DEFAULT_SLOT_COUNT, FOLD_DURATION_MIN } from "@/lib/inventory-limits";
 import {
   DESKTOP_TILE_AREA_WIDTH,
-  MOBILE_BREAKPOINT,
   layoutDesktopGrid,
   layoutMobileGrid,
 } from "@/lib/layout";
@@ -159,33 +158,31 @@ interface PageLayout {
 function layoutPageItems(
   items: Item[],
   width: number,
-  height: number
+  height: number,
+  mobile: boolean
 ): PageLayout {
-  if (width > 0 && width < MOBILE_BREAKPOINT) {
-    const mobile = layoutMobileGrid(
+  if (mobile) {
+    if (!items.length || width <= 0) {
+      return { rects: {}, contentHeight: height, mobile: true };
+    }
+    const mobileLayout = layoutMobileGrid(
       items.map((item) => ({ key: item.keyword })),
       width
     );
     return {
-      rects: mobile.rects,
-      contentHeight: Math.max(mobile.height, height),
+      rects: mobileLayout.rects,
+      contentHeight: Math.max(mobileLayout.height, height),
       mobile: true,
     };
   }
-  if (!items.length || width <= 0 || height <= 0) {
+  if (!items.length || height <= 0) {
     return { rects: {}, contentHeight: height, mobile: false };
   }
-  const desktopWidth = Math.min(width, DESKTOP_TILE_AREA_WIDTH);
-  const offsetX = Math.max(0, (width - desktopWidth) / 2);
+  // PC에서는 브라우저 폭이 줄어도 1280px 영역 기준으로 타일 위치를 고정한다.
   const desktop = layoutDesktopGrid(
     items.map((item) => ({ key: item.keyword })),
-    desktopWidth
+    DESKTOP_TILE_AREA_WIDTH
   );
-  if (offsetX > 0) {
-    for (const rect of Object.values(desktop.rects)) {
-      rect.x += offsetX;
-    }
-  }
   return {
     rects: desktop.rects,
     contentHeight: Math.max(desktop.height, height),
@@ -203,6 +200,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const activeTabRef = useRef<TabId>(DEFAULT_TAB);
   const visibleTabsRef = useRef<{ id: TabId; label: string }[]>(TABS);
+  const [desktopPlatform, setDesktopPlatform] = useState(true);
+  const desktopPlatformRef = useRef(true);
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
@@ -272,9 +271,20 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     signature: string;
   } | null>(null);
 
-  /* 측정: 맵 영역 크기 (타일 배치 계산용) */
+  /* 측정: 맵 영역 크기 (타일 배치 계산용) + PC/모바일 레이아웃 판별 */
   useBrowserLayoutEffect(() => {
     const el = stageRef.current;
+    const pointerQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(hover: hover) and (pointer: fine)")
+        : null;
+    const applyPlatform = () => {
+      const isDesktop = pointerQuery
+        ? pointerQuery.matches
+        : (stageRef.current?.clientWidth || window.innerWidth) >= 860;
+      desktopPlatformRef.current = isDesktop;
+      setDesktopPlatform(isDesktop);
+    };
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth;
@@ -283,16 +293,31 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       sizeRef.current = { w, h };
       setSize({ w, h });
     };
+    applyPlatform();
     measure();
     const observer =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     observer?.observe(el);
     window.addEventListener("resize", measure);
     window.addEventListener("orientationchange", measure);
+    if (pointerQuery) {
+      if (typeof pointerQuery.addEventListener === "function") {
+        pointerQuery.addEventListener("change", applyPlatform);
+      } else if (typeof pointerQuery.addListener === "function") {
+        pointerQuery.addListener(applyPlatform);
+      }
+    }
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("orientationchange", measure);
+      if (pointerQuery) {
+        if (typeof pointerQuery.removeEventListener === "function") {
+          pointerQuery.removeEventListener("change", applyPlatform);
+        } else if (typeof pointerQuery.removeListener === "function") {
+          pointerQuery.removeListener(applyPlatform);
+        }
+      }
     };
   }, []);
 
@@ -460,8 +485,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const diff = diffItems(prevItems, nextItems, DIFF_FIELDS);
 
     const { w, h } = sizeRef.current;
-    const prevRects = layoutPageItems(prevItems, w, h).rects;
-    const nextRects = layoutPageItems(nextItems, w, h).rects;
+    const mobileLayout = !desktopPlatformRef.current;
+    const prevRects = layoutPageItems(prevItems, w, h, mobileLayout).rects;
+    const nextRects = layoutPageItems(nextItems, w, h, mobileLayout).rects;
     const nextMap = new Map(nextItems.map((item) => [item.keyword, item]));
     const oldKeys = new Set(prevItems.map((item) => item.keyword));
     const keySet = new Set<string>([...diff.changed, ...diff.removed]);
@@ -890,8 +916,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   );
   listRef.current = list;
   const activeLayout = useMemo(
-    () => layoutPageItems(list, size.w, size.h),
-    [list, size.w, size.h]
+    () => layoutPageItems(list, size.w, size.h, !desktopPlatform),
+    [list, size.w, size.h, desktopPlatform]
   );
   const rects = activeLayout.rects;
 
@@ -917,7 +943,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         return { tab, items: EMPTY_ITEMS, rects: {}, contentHeight: size.h };
       }
       const items = getTabItems(data, tab);
-      const layout = layoutPageItems(items, size.w, size.h);
+      const layout = layoutPageItems(items, size.w, size.h, !desktopPlatform);
       return {
         tab,
         items,
@@ -936,6 +962,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     visibleTabs,
     size.w,
     size.h,
+    desktopPlatform,
   ]);
 
   /* 탭을 바꾸면 새 타일 화면은 맨 위에서 시작한다. */
@@ -1768,6 +1795,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                           page.contentHeight > 0
                             ? `${page.contentHeight}px`
                             : "100%",
+                        width: desktopPlatform ? "1280px" : "100%",
                       }}
                     >
                     {data
