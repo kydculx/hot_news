@@ -179,7 +179,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const mapRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  const pendingTabAnimRef = useRef<{
+    direction: "next" | "prev";
+    offset: number;
+  } | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
 
@@ -209,7 +214,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const swipeAxisRef = useRef<"horizontal" | "vertical" | null>(null);
   const swipeWidthRef = useRef(0);
   const swipeAnimatingRef = useRef(false);
-  const selectTabRef = useRef<(tab: TabId) => void>(() => {});
+  const selectTabRef = useRef<
+    (
+      tab: TabId,
+      pending?: { direction: "next" | "prev"; offset: number }
+    ) => void
+  >(() => {});
   const lastTouchActivateRef = useRef(0);
   const activateTileRef = useRef<(item: Item, element: HTMLElement) => void>(() => {});
   const listRef = useRef<Item[]>([]);
@@ -364,7 +374,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           clearTimer = null;
         }
         const allKeys = Array.from(
-          document.querySelectorAll<HTMLElement>(".map .tile")
+          document.querySelectorAll<HTMLElement>(
+            '.mode-page:not([aria-hidden="true"]) .tile'
+          )
         )
           .map((tile) => tile.dataset.k || "")
           .filter(Boolean);
@@ -838,14 +850,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     });
   }, [data]);
 
-  const newsAllList = useMemo(
-    () => (data ? getSourceItems(data, "news") : EMPTY_ITEMS),
-    [data]
-  );
-  const searchAllList = useMemo(
-    () => (data ? getSourceItems(data, "search") : EMPTY_ITEMS),
-    [data]
-  );
   const list = useMemo(
     () => (data ? getTabItems(data, activeTab) : EMPTY_ITEMS),
     [data, activeTab]
@@ -855,6 +859,28 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     () => layoutItemRects(list, size.w, size.h),
     [list, size.w, size.h]
   );
+
+  const activeIndex = TABS.findIndex((tab) => tab.id === activeTab);
+  const prevTabId =
+    activeIndex > 0 ? TABS[activeIndex - 1].id : null;
+  const nextTabId =
+    activeIndex >= 0 && activeIndex < TABS.length - 1
+      ? TABS[activeIndex + 1].id
+      : null;
+  const pageModels = useMemo(() => {
+    const build = (tab: TabId | null) => {
+      if (!tab) return null;
+      if (tab === activeTab) return { tab, items: list, rects };
+      if (!data) return { tab, items: EMPTY_ITEMS, rects: {} };
+      const items = getTabItems(data, tab);
+      return {
+        tab,
+        items,
+        rects: layoutItemRects(items, size.w, size.h),
+      };
+    };
+    return [build(prevTabId), build(activeTab), build(nextTabId)];
+  }, [data, activeTab, prevTabId, nextTabId, list, rects, size.w, size.h]);
 
   /* 활성 탭이 화면 밖이면 가로 스크롤로 보이게 한다. */
   useEffect(() => {
@@ -998,14 +1024,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ? list[selectedIndex + 1]
       : null;
 
-  const selectTab = (next: TabId) => {
+  const selectTab = (
+    next: TabId,
+    pending?: { direction: "next" | "prev"; offset: number }
+  ) => {
     if (next === activeTabRef.current) return;
-    const mapEl = mapRef.current;
-    if (mapEl) {
-      mapEl.getAnimations().forEach((animation) => animation.cancel());
-      mapEl.style.transition = "none";
-      mapEl.style.transform = "";
-    }
+    const currentIndex = TABS.findIndex(
+      (tab) => tab.id === activeTabRef.current
+    );
+    const nextIndex = TABS.findIndex((tab) => tab.id === next);
+    pendingTabAnimRef.current = pending ?? {
+      direction: nextIndex >= currentIndex ? "next" : "prev",
+      offset: 0,
+    };
     activeTabRef.current = next;
     foldRunRef.current += 1;
     setActiveTab(next);
@@ -1021,6 +1052,61 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     window.history.replaceState(null, "", buildHomeUrl(next, null));
   };
   selectTabRef.current = selectTab;
+
+  /* 3페이지 트랙(이전·현재·다음 탭)을 항상 가운데로 맞추고, 탭 전환 시
+     이전/다음 페이지가 이어서 미끄러지도록 트랙을 애니메이션한다. */
+  useBrowserLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const width =
+      size.w || stageRef.current?.clientWidth || window.innerWidth || 1;
+    const target = `translate3d(${-width}px, 0, 0)`;
+    const pending = pendingTabAnimRef.current;
+    pendingTabAnimRef.current = null;
+    track.getAnimations().forEach((animation) => animation.cancel());
+    track.style.transition = "none";
+    track.style.transform = target;
+    if (!pending) {
+      swipeAnimatingRef.current = false;
+      return;
+    }
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) {
+      swipeAnimatingRef.current = false;
+      return;
+    }
+    const startX =
+      pending.direction === "next"
+        ? pending.offset
+        : -2 * width + pending.offset;
+    swipeAnimatingRef.current = true;
+    const animation = track.animate(
+      [
+        { transform: `translate3d(${startX.toFixed(1)}px, 0, 0)` },
+        { transform: target },
+      ],
+      {
+        duration: 300,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      }
+    );
+    animation.finished
+      .catch(() => undefined)
+      .finally(() => {
+        if (trackRef.current === track) {
+          track.style.transform = target;
+        }
+        try {
+          animation.cancel();
+        } catch {
+          // ignore
+        }
+        swipeAnimatingRef.current = false;
+      });
+  }, [activeTab, size.w]);
 
   const navigateDetail = (direction: "prev" | "next"): boolean => {
     if (!selectedItem) return false;
@@ -1157,7 +1243,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
 
     const clampSwipeShift = (dx: number): number => {
-      const map = mapRef.current;
       const width =
         swipeWidthRef.current || stage.clientWidth || window.innerWidth;
       const currentIndex = TABS.findIndex(
@@ -1166,28 +1251,46 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const atEdge =
         (currentIndex <= 0 && dx > 0) ||
         (currentIndex >= TABS.length - 1 && dx < 0);
-      const limit = width * 0.3;
-      const shift = atEdge ? dx * 0.18 : dx * 0.55;
+      const limit = width * 0.92;
+      const shift = atEdge ? dx * 0.22 : dx;
       return Math.max(-limit, Math.min(limit, shift));
     };
 
-    const resetMapDrag = (animated: boolean) => {
-      const map = mapRef.current;
-      if (!map) return;
-      if (!animated) {
-        map.style.transition = "none";
-        map.style.transform = "";
+    const setTrackDrag = (altOffset: number | null) => {
+      const track = trackRef.current;
+      if (!track) return;
+      const width =
+        swipeWidthRef.current || stage.clientWidth || window.innerWidth;
+      if (altOffset === null) {
+        track.style.transition = "none";
+        track.style.transform = `translate3d(${-width}px, 0, 0)`;
         return;
       }
-      map.style.transition =
-        "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
-      map.style.transform = "translate3d(0px, 0, 0)";
+      track.style.transition = "none";
+      track.style.transform = `translate3d(${(-width + altOffset).toFixed(1)}px, 0, 0)`;
+    };
+
+    const snapTrackBack = () => {
+      const track = trackRef.current;
+      if (!track) return;
+      const width =
+        swipeWidthRef.current || stage.clientWidth || window.innerWidth;
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) {
+        track.style.transition = "none";
+        track.style.transform = `translate3d(${-width}px, 0, 0)`;
+        return;
+      }
+      track.style.transition =
+        "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+      track.style.transform = `translate3d(${-width}px, 0, 0)`;
       window.setTimeout(() => {
-        if (mapRef.current === map) {
-          map.style.transition = "";
-          map.style.transform = "";
+        if (trackRef.current === track) {
+          track.style.transition = "none";
         }
-      }, 210);
+      }, 250);
     };
 
     const onTouchStart = (event: TouchEvent) => {
@@ -1224,11 +1327,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
       if (swipeAxisRef.current !== "horizontal") return;
       if (event.cancelable) event.preventDefault();
-      const map = mapRef.current;
-      if (map) {
-        map.style.transition = "none";
-        map.style.transform = `translate3d(${clampSwipeShift(dx).toFixed(1)}px, 0, 0)`;
-      }
+      setTrackDrag(clampSwipeShift(dx));
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
@@ -1269,45 +1368,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setTouchHover(null);
 
       if (shouldSwitch) {
-        swipeAnimatingRef.current = true;
         const nextTab = TABS[nextIndex].id;
-        const reduceMotion =
-          typeof window.matchMedia === "function" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        resetMapDrag(false);
-        selectTabRef.current(nextTab);
-        if (reduceMotion) {
-          swipeAnimatingRef.current = false;
-        } else {
-          window.requestAnimationFrame(() => {
-            const map = mapRef.current;
-            if (!map) {
-              swipeAnimatingRef.current = false;
-              return;
-            }
-            const enterX = dx < 0 ? 26 : -26;
-            const animation = map.animate(
-              [
-                {
-                  transform: `translate3d(${enterX}px, 0, 0)`,
-                  opacity: 0.55,
-                },
-                { transform: "translate3d(0px, 0, 0)", opacity: 1 },
-              ],
-              {
-                duration: 220,
-                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-              }
-            );
-            animation.finished
-              .catch(() => undefined)
-              .finally(() => {
-                swipeAnimatingRef.current = false;
-              });
-          });
-        }
+        selectTabRef.current(nextTab, {
+          direction: dx < 0 ? "next" : "prev",
+          offset: dx,
+        });
       } else if (wasHorizontal || cancelled) {
-        resetMapDrag(true);
+        snapTrackBack();
       }
 
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
@@ -1491,129 +1558,189 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           onContextMenu={(event) => event.preventDefault()}
           onDragStart={(event) => event.preventDefault()}
         >
-          <div
-            ref={mapRef}
-            className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
-              activeTab === "search" ? "search-map" : ""
-            }`}
-            style={{ "--turn-duration": `${foldDurationMs}ms` } as CSSProperties}
-          >
-            {loading ? (
-              <TileLoadingGrid slotCount={DEFAULT_SLOT_COUNT} />
-            ) : null}
+          <div ref={trackRef} className="mode-track">
+            {pageModels.map((page, slot) => {
+              if (!page) {
+                return (
+                  <section
+                    key={`empty-${slot}`}
+                    className="mode-page"
+                    aria-hidden="true"
+                    inert
+                  />
+                );
+              }
+              const isActive = page.tab === activeTab;
+              const pageLabel =
+                TABS.find((tab) => tab.id === page.tab)?.label ?? page.tab;
+              return (
+                <section
+                  key={page.tab}
+                  className="mode-page"
+                  aria-hidden={isActive ? undefined : "true"}
+                  inert={!isActive || undefined}
+                >
+                  <div
+                    ref={isActive ? mapRef : undefined}
+                    className={`map relative h-full w-full overflow-hidden bg-[#0b0f16] ${
+                      page.tab === "search" ? "search-map" : ""
+                    }`}
+                    style={
+                      { "--turn-duration": `${foldDurationMs}ms` } as CSSProperties
+                    }
+                  >
+                    {isActive && loading ? (
+                      <TileLoadingGrid slotCount={DEFAULT_SLOT_COUNT} />
+                    ) : null}
 
-            {!loading && data && size.w > 0 && size.h > 0 && list.length === 0 ? (
-              <div className="flex h-full w-full items-center justify-center px-5 text-[13px] font-semibold text-[#94a3b8]">
-                {TABS.find((tab) => tab.id === activeTab)?.label ?? "전체"} 카테고리에 표시할 토픽이 없습니다.
-              </div>
-            ) : null}
+                    {data &&
+                    !(isActive && loading) &&
+                    size.w > 0 &&
+                    size.h > 0 &&
+                    page.items.length === 0 ? (
+                      <div className="flex h-full w-full items-center justify-center px-5 text-[13px] font-semibold text-[#94a3b8]">
+                        {pageLabel} 카테고리에 표시할 토픽이 없습니다.
+                      </div>
+                    ) : null}
 
-            {data
-              ? list.map((item) => {
-                  const rect = rects[item.keyword];
-                  if (!rect) return null;
-                  const tw = Math.max(1, rect.w);
-                  const th = Math.max(1, rect.h);
-                  const mode = item.mode ?? "news";
-                  const isSelected =
-                    selected?.mode === mode && selected?.keyword === item.keyword;
-                  const dir = movementDir(item);
-                  const locked = lockedKeys.has(item.keyword);
-                  const shimmer = shimmerTiles.get(item.keyword);
-                  const style = {
-                    left: rect.x,
-                    top: rect.y,
-                    width: tw,
-                    height: th,
-                    "--hsx": ((tw + 12) / tw).toFixed(4),
-                    "--hsy": ((th + 12) / th).toFixed(4),
-                    "--heat": heatValue(item),
-                    ...(locked ? { transition: "none" } : null),
-                  } as CSSProperties;
-                  const classes = [
-                    "tile",
-                    `m-${dir}`,
-                    tw >= th ? "flip-x" : "flip-y",
-                    isSelected ? "sel" : "",
-                    fxNew.has(item.keyword) ? "tile-new" : "",
-                    fxReveal.has(item.keyword) ? "page-reveal" : "",
-                    fxGlow.has(item.keyword) ? "tile-text-glow" : "",
-                    shimmer ? "tile-shimmer" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ");
+                    {data
+                      ? page.items.map((item) => {
+                          const rect = page.rects[item.keyword];
+                          if (!rect) return null;
+                          const tw = Math.max(1, rect.w);
+                          const th = Math.max(1, rect.h);
+                          const mode = item.mode ?? "news";
+                          const isSelected =
+                            isActive &&
+                            selected?.mode === mode &&
+                            selected?.keyword === item.keyword;
+                          const dir = movementDir(item);
+                          const locked = isActive && lockedKeys.has(item.keyword);
+                          const shimmer = isActive
+                            ? shimmerTiles.get(item.keyword)
+                            : undefined;
+                          const style = {
+                            left: rect.x,
+                            top: rect.y,
+                            width: tw,
+                            height: th,
+                            "--hsx": ((tw + 12) / tw).toFixed(4),
+                            "--hsy": ((th + 12) / th).toFixed(4),
+                            "--heat": heatValue(item),
+                            ...(locked ? { transition: "none" } : null),
+                          } as CSSProperties;
+                          const classes = [
+                            "tile",
+                            `m-${dir}`,
+                            tw >= th ? "flip-x" : "flip-y",
+                            isSelected ? "sel" : "",
+                            isActive && fxNew.has(item.keyword) ? "tile-new" : "",
+                            isActive && fxReveal.has(item.keyword)
+                              ? "page-reveal"
+                              : "",
+                            isActive && fxGlow.has(item.keyword)
+                              ? "tile-text-glow"
+                              : "",
+                            shimmer ? "tile-shimmer" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ");
 
-                  return (
-                    <a
-                      key={itemKey(item)}
-                      href={
-                        item.articleId ? `/news/${item.articleId}` : undefined
-                      }
-                      draggable={false}
-                      data-k={item.keyword}
-                      data-r={mode === "search" ? item.rank : undefined}
-                      tabIndex={0}
-                      aria-label={`${item.keyword} 기사 보기`}
-                      className={classes}
-                      style={style}
-                      onClick={(event) => {
-                        if (
-                          event.metaKey ||
-                          event.ctrlKey ||
-                          event.shiftKey ||
-                          event.altKey ||
-                          event.button !== 0
-                        ) {
-                          return;
-                        }
-                        event.preventDefault();
-                        if (suppressClickRef.current) return;
-                        if (Date.now() - lastTouchActivateRef.current < 600) {
-                          return;
-                        }
-                        activateTile(item, event.currentTarget);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.target !== event.currentTarget) return;
-                        if (event.key === " ") {
-                          event.preventDefault();
-                          activateTile(item, event.currentTarget);
-                        }
-                      }}
-                    >
-                      <TileFace
-                        item={item}
-                        width={tw}
-                        height={th}
-                        shimmer={shimmer}
-                        variant={mode === "search" ? "search" : "news"}
+                          return (
+                            <a
+                              key={itemKey(item)}
+                              href={
+                                item.articleId
+                                  ? `/news/${item.articleId}`
+                                  : undefined
+                              }
+                              draggable={false}
+                              data-k={item.keyword}
+                              data-r={mode === "search" ? item.rank : undefined}
+                              tabIndex={isActive ? 0 : -1}
+                              aria-label={`${item.keyword} 기사 보기`}
+                              className={classes}
+                              style={style}
+                              onClick={
+                                isActive
+                                  ? (event) => {
+                                      if (
+                                        event.metaKey ||
+                                        event.ctrlKey ||
+                                        event.shiftKey ||
+                                        event.altKey ||
+                                        event.button !== 0
+                                      ) {
+                                        return;
+                                      }
+                                      event.preventDefault();
+                                      if (suppressClickRef.current) return;
+                                      if (
+                                        Date.now() - lastTouchActivateRef.current <
+                                        600
+                                      ) {
+                                        return;
+                                      }
+                                      activateTile(item, event.currentTarget);
+                                    }
+                                  : undefined
+                              }
+                              onKeyDown={
+                                isActive
+                                  ? (event) => {
+                                      if (event.target !== event.currentTarget) {
+                                        return;
+                                      }
+                                      if (event.key === " ") {
+                                        event.preventDefault();
+                                        activateTile(item, event.currentTarget);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <TileFace
+                                item={item}
+                                width={tw}
+                                height={th}
+                                shimmer={shimmer}
+                                variant={mode === "search" ? "search" : "news"}
+                              />
+                            </a>
+                          );
+                        })
+                      : null}
+
+                    {isActive ? (
+                      <GlassTileReflection
+                        key={activeTab}
+                        mapRef={mapRef}
+                        active={!folding && !detailOpen}
                       />
-                    </a>
-                  );
-                })
-              : null}
+                    ) : null}
 
-            <GlassTileReflection
-              key={activeTab}
-              mapRef={mapRef}
-              active={!folding && !detailOpen}
-            />
-
-            {covers.map((cover) => (
-              <PageTurn
-                key={cover.id}
-                oldItem={cover.oldItem}
-                newItem={cover.newItem}
-                rect={cover.rect}
-                settling={cover.settling}
-                waiting={cover.waiting}
-                variant={
-                  (cover.newItem?.mode ?? cover.oldItem.mode) === "search"
-                    ? "search"
-                    : "news"
-                }
-              />
-            ))}
+                    {isActive
+                      ? covers.map((cover) => (
+                          <PageTurn
+                            key={cover.id}
+                            oldItem={cover.oldItem}
+                            newItem={cover.newItem}
+                            rect={cover.rect}
+                            settling={cover.settling}
+                            waiting={cover.waiting}
+                            variant={
+                              (cover.newItem?.mode ?? cover.oldItem.mode) ===
+                              "search"
+                                ? "search"
+                                : "news"
+                            }
+                          />
+                        ))
+                      : null}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         </div>
       </main>

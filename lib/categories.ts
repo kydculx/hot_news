@@ -95,11 +95,12 @@ export function getSourceItems(data: AppData, mode: Mode): Item[] {
 export function getTabItems(data: AppData, tab: TabId): Item[] {
   const news = getSourceItems(data, "news");
   const search = getSourceItems(data, "search");
+  if (tab === "all") return news;
   if (tab === "news") return news;
   if (tab === "search") return search;
-  const merged = mergeSourceItems(news, search);
-  if (tab === "all") return merged;
-  return merged.filter((item) => normalizeCategoryKey(item.category) === tab);
+  return mergeSourceItems(news, search).filter(
+    (item) => normalizeCategoryKey(item.category) === tab
+  );
 }
 
 export function buildTabUrl(
