@@ -231,6 +231,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [desktopPlatform, setDesktopPlatform] = useState(true);
   const desktopPlatformRef = useRef(true);
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
+  const [externalSelected, setExternalSelected] = useState<Item | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
   const detailCacheRef = useRef(new Map<string, Item>());
@@ -274,6 +275,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
   const touchPointerRef = useRef<number | null>(null);
+  const touchHoverKeyRef = useRef<string | null>(null);
+  const touchTapWasHoverRef = useRef(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -305,6 +308,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     data: AppData;
     signature: string;
   } | null>(null);
+
+  const clearTouchHover = useCallback(() => {
+    touchHoverKeyRef.current = null;
+    setTouchHoverKey(null);
+  }, []);
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) + PC/모바일 레이아웃 판별 */
   useBrowserLayoutEffect(() => {
@@ -399,8 +407,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   /* 카테고리 탭이 바뀌면 이전 탭 타일에 남아 있던 터치 호버를 지운다. */
   useEffect(() => {
-    setTouchHoverKey(null);
-  }, [activeTab]);
+    clearTouchHover();
+  }, [activeTab, clearTouchHover]);
 
   /* 상세 화면이 열려 있는 동안 뒤쪽 홈 타일의 갱신·애니메이션을 멈춘다 */
   useEffect(() => {
@@ -995,6 +1003,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }
     activeTabRef.current = nextTab;
     setActiveTab(nextTab);
+    setExternalSelected(null);
     setSelected(target);
     setFocusOrigin(null);
   }, []);
@@ -1067,6 +1076,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxReveal(new Set());
     setFxGlow(new Set());
     setFolding(false);
+    setExternalSelected(null);
     setSelected(null);
     setFocusOrigin(null);
     pushedRef.current = false;
@@ -1232,7 +1242,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, [activeTab]);
 
-  /* 선택 항목이 현재 탭 목록에서 사라지면 해제 */
+  /* 선택 항목이 현재 탭 목록에서 사라지면 해제 (검색으로 연 아카이브 기사는 예외) */
   useEffect(() => {
     if (!selected) return;
     const exists = list.some(
@@ -1240,11 +1250,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         item.keyword === selected.keyword &&
         (item.mode ?? "news") === selected.mode
     );
-    if (!exists) {
+    const isExternal =
+      externalSelected !== null &&
+      (externalSelected.mode ?? "news") === selected.mode &&
+      externalSelected.keyword === selected.keyword;
+    if (!exists && !isExternal) {
       setSelected(null);
       setFocusOrigin(null);
     }
-  }, [data, activeTab, list, selected]);
+  }, [data, activeTab, list, selected, externalSelected]);
 
   const searchData = data ? data.searchCombined ?? data.search : undefined;
   const dataUpdatedAt = data
@@ -1259,11 +1273,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     nowTick > 0 ? formatRelativeUpdate(String(serverUpdatedAt || ""), nowTick) : "";
 
   const selectedItem = selected
-    ? list.find(
-        (item) =>
-          item.keyword === selected.keyword &&
-          (item.mode ?? "news") === selected.mode
-      )
+    ? externalSelected &&
+      (externalSelected.mode ?? "news") === selected.mode &&
+      externalSelected.keyword === selected.keyword
+      ? externalSelected
+      : list.find(
+          (item) =>
+            item.keyword === selected.keyword &&
+            (item.mode ?? "news") === selected.mode
+        )
     : undefined;
 
   useEffect(() => {
@@ -1390,6 +1408,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxReveal(new Set());
     setFxGlow(new Set());
     setFolding(false);
+    setExternalSelected(null);
     setSelected(null);
     setFocusOrigin(null);
     pushedRef.current = false;
@@ -1513,6 +1532,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           }
         : null
     );
+    setExternalSelected(null);
     setSelected({
       mode: nextArticle.mode ?? "news",
       keyword: nextArticle.keyword,
@@ -1528,6 +1548,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
 
   const closeFocused = () => {
+    setExternalSelected(null);
     setSelected(null);
     setFocusOrigin(null);
     if (pushedRef.current) {
@@ -1558,6 +1579,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       width: box.width,
       height: box.height,
     });
+    setExternalSelected(null);
     setSelected({ mode, keyword: item.keyword });
     window.history.pushState(
       null,
@@ -1610,19 +1632,27 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
     }
     setSearchOpen(false);
-    if (!targetTab) return;
-    if (targetTab !== currentTab) {
+    if (!targetTab && !result.articleId) return;
+    if (targetTab && targetTab !== currentTab) {
       selectTabRef.current(targetTab);
     }
     setFocusOrigin(null);
-    setSelected({ mode, keyword: result.keyword });
-    window.history.pushState(
-      null,
-      "",
-      result.articleId
-        ? `/news/${result.articleId}`
-        : buildHomeUrl(targetTab, result.keyword)
-    );
+    if (targetTab) {
+      setExternalSelected(null);
+      setSelected({ mode, keyword: result.keyword });
+      window.history.pushState(
+        null,
+        "",
+        result.articleId
+          ? `/news/${result.articleId}`
+          : buildHomeUrl(targetTab, result.keyword)
+      );
+    } else {
+      // 현재 탭에 없는 아카이브 기사는 탭 전환 없이 상세만 바로 연다.
+      setExternalSelected(result);
+      setSelected({ mode, keyword: result.keyword });
+      window.history.pushState(null, "", `/news/${result.articleId}`);
+    }
     pushedRef.current = true;
   };
 
@@ -1633,6 +1663,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const setTouchHover = (el: HTMLElement | null) => {
     const key = el?.dataset.k ?? null;
+    touchHoverKeyRef.current = key;
     setTouchHoverKey((prev) => (prev === key ? prev : key));
   };
 
@@ -1751,6 +1782,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       suppressClickRef.current = false;
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
+      touchTapWasHoverRef.current = Boolean(
+        tile && touchHoverKeyRef.current === (tile.dataset.k ?? null)
+      );
       setTouchHover(tile);
     };
 
@@ -1902,15 +1936,23 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         snapTrackBack();
       }
 
+      const wasHoveredTile = touchTapWasHoverRef.current;
+      touchTapWasHoverRef.current = false;
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
         const tile = tileAtPoint(endX, endY);
         if (tile && tile.dataset.k === tileKey) {
-          const tapped = listRef.current.find(
-            (entry) => entry.keyword === tileKey
-          );
-          if (tapped) {
-            lastTouchActivateRef.current = Date.now();
-            activateTileRef.current(tapped, tile);
+          // 첫 터치는 PC의 호버와 같이 강조 상태만 적용하고,
+          // 이미 호버된 타일을 다시 터치할 때 상세를 연다.
+          lastTouchActivateRef.current = Date.now();
+          if (wasHoveredTile) {
+            const tapped = listRef.current.find(
+              (entry) => entry.keyword === tileKey
+            );
+            if (tapped) {
+              activateTileRef.current(tapped, tile);
+            }
+          } else {
+            setTouchHover(tile);
           }
         }
       }
@@ -1934,6 +1976,22 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* 타일 영역 밖(헤더·탭·티커 등)을 터치하면 PC에서 마우스가 벗어난 것처럼 호버 해제 */
+  useEffect(() => {
+    const onDocTouchStart = (event: TouchEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".mode-stage")) return;
+      clearTouchHover();
+    };
+    document.addEventListener("touchstart", onDocTouchStart, {
+      passive: true,
+      capture: true,
+    });
+    return () => {
+      document.removeEventListener("touchstart", onDocTouchStart, true);
+    };
+  }, [clearTouchHover]);
 
   const foldDurationMs = Math.max(
     FOLD_DURATION_MIN * 1000,
@@ -2028,7 +2086,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           <button
             type="button"
             onClick={() => {
-              setTouchHoverKey(null);
+              clearTouchHover();
               setSearchOpen(true);
             }}
             aria-label="검색"

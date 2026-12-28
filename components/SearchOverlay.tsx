@@ -17,7 +17,7 @@ interface SearchOverlayProps {
 }
 
 const SUGGESTION_LIMIT = 8;
-const SEARCH_DEBOUNCE_MS = 220;
+const SEARCH_DEBOUNCE_MS = 500;
 const CLIENT_SEARCH_CACHE_TTL_MS = 20_000;
 const CLIENT_SEARCH_CACHE_LIMIT = 60;
 const clientSearchCache = new Map<
@@ -106,9 +106,13 @@ export default function SearchOverlay({
   const [results, setResults] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [searching, setSearching] = useState(false);
+  const [pending, setPending] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [composeNonce, setComposeNonce] = useState(0);
   const requestIdRef = useRef(0);
+  const composingRef = useRef(false);
+  const immediateRetryRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const resultRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -167,10 +171,16 @@ export default function SearchOverlay({
   useEffect(() => {
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    if (composingRef.current) {
+      setPending(true);
+      setSearching(false);
+      return;
+    }
     if (!normalizedQuery) {
       setResults([]);
       setTotal(0);
       setSearching(false);
+      setPending(false);
       setSearchError(false);
       return;
     }
@@ -179,57 +189,66 @@ export default function SearchOverlay({
       setResults(cached.items);
       setTotal(cached.total);
       setSearching(false);
+      setPending(false);
       setSearchError(false);
       return;
     }
-    setResults([]);
-    setTotal(0);
-    setSearching(true);
+    setPending(true);
+    setSearching(false);
     setSearchError(false);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const res = await fetch(
-            `/api/search?q=${encodeURIComponent(normalizedQuery)}`,
-            { signal: controller.signal, cache: "no-store" }
-          );
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const payload = (await res.json()) as {
-            items?: unknown;
-            total?: unknown;
-          };
-          const nextItems = Array.isArray(payload.items)
-            ? (payload.items as Item[])
-            : [];
-          const rawTotal = Number(payload.total);
-          const nextTotal = Number.isFinite(rawTotal)
-            ? rawTotal
-            : nextItems.length;
-          if (requestIdRef.current !== requestId) return;
-          writeClientSearchCache(normalizedQuery, nextItems, nextTotal);
-          setResults(nextItems);
-          setTotal(nextTotal);
-          setSearching(false);
-          setSearchError(false);
-        } catch (error) {
-          if (
-            controller.signal.aborted ||
-            requestIdRef.current !== requestId
-          ) {
-            return;
+    const immediate = immediateRetryRef.current;
+    immediateRetryRef.current = false;
+    const timer = window.setTimeout(
+      () => {
+        setPending(false);
+        setSearching(true);
+        setResults([]);
+        setTotal(0);
+        void (async () => {
+          try {
+            const res = await fetch(
+              `/api/search?q=${encodeURIComponent(normalizedQuery)}`,
+              { signal: controller.signal, cache: "no-store" }
+            );
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const payload = (await res.json()) as {
+              items?: unknown;
+              total?: unknown;
+            };
+            const nextItems = Array.isArray(payload.items)
+              ? (payload.items as Item[])
+              : [];
+            const rawTotal = Number(payload.total);
+            const nextTotal = Number.isFinite(rawTotal)
+              ? rawTotal
+              : nextItems.length;
+            if (requestIdRef.current !== requestId) return;
+            writeClientSearchCache(normalizedQuery, nextItems, nextTotal);
+            setResults(nextItems);
+            setTotal(nextTotal);
+            setSearching(false);
+            setSearchError(false);
+          } catch (error) {
+            if (
+              controller.signal.aborted ||
+              requestIdRef.current !== requestId
+            ) {
+              return;
+            }
+            console.warn("search failed:", error);
+            setSearching(false);
+            setSearchError(true);
           }
-          console.warn("search failed:", error);
-          setSearching(false);
-          setSearchError(true);
-        }
-      })();
-    }, SEARCH_DEBOUNCE_MS);
+        })();
+      },
+      immediate ? 0 : SEARCH_DEBOUNCE_MS
+    );
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [normalizedQuery, retryNonce]);
+  }, [normalizedQuery, retryNonce, composeNonce]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -332,6 +351,14 @@ export default function SearchOverlay({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                composingRef.current = false;
+                setQuery(event.currentTarget.value);
+                setComposeNonce((value) => value + 1);
+              }}
               onKeyDown={handleInputKeyDown}
               placeholder="뉴스·키워드 검색"
               aria-label="뉴스·키워드 검색"
@@ -420,7 +447,7 @@ export default function SearchOverlay({
                 )}
               </div>
               <p className="m-0 px-1 text-[12px] leading-relaxed text-[#6f8096] [word-break:keep-all]">
-                주요뉴스·키워드·카테고리 전체에서 제목과 키워드로 찾을 수
+                전체 기사와 키워드에서 제목·키워드·카테고리로 찾을 수
                 있습니다.
               </p>
             </div>
@@ -436,6 +463,7 @@ export default function SearchOverlay({
                 type="button"
                 onClick={() => {
                   clientSearchCache.delete(normalizedQuery);
+                  immediateRetryRef.current = true;
                   setRetryNonce((value) => value + 1);
                 }}
                 className="mt-1 cursor-pointer rounded-full border border-[#2a3c55] bg-[#121d2e] px-4 py-2 text-[12.5px] font-bold text-[#dbe6f3] transition-colors hover:border-[#3b82f6]/60 hover:bg-[#17263b] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
@@ -453,6 +481,8 @@ export default function SearchOverlay({
                 검색 중…
               </div>
             </div>
+          ) : pending && !results.length ? (
+            <div className="min-h-[140px]" aria-hidden="true" />
           ) : results.length ? (
             <>
               <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11.5px] font-bold text-[#8293a8]">

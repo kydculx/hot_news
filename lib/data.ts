@@ -432,6 +432,7 @@ export async function readHomeListData(
 }
 
 const SEARCH_CANDIDATE_LIMIT = 200;
+const SEARCH_ARTICLES_LIMIT = 300;
 const SEARCH_CACHE_TTL_MS = 20_000;
 const SEARCH_CACHE_LIMIT = 100;
 const searchResultCache = new Map<
@@ -442,6 +443,24 @@ const searchResultCache = new Map<
 export interface InventorySearchResult {
   items: Item[];
   total: number;
+}
+
+interface ArticleSearchRow {
+  id: string;
+  mode: string;
+  keyword: string;
+  title?: string | null;
+  aiTitle?: string | null;
+  image?: string | null;
+  category?: string | null;
+  categoryLabel?: string | null;
+  url?: string | null;
+  urlSource?: string | null;
+  state?: string | null;
+  rank?: string | number | null;
+  score?: string | number | null;
+  delta?: string | number | null;
+  sources?: unknown;
 }
 
 function sanitizePostgrestToken(token: string): string {
@@ -465,17 +484,14 @@ function buildSearchPostgrestFilter(tokens: string[]): {
   };
 }
 
-async function searchSupabaseInventory(
-  query: string
-): Promise<InventorySearchResult> {
-  const config = getSupabaseConfig();
-  if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
-  const safeTokens = searchTokens(query)
-    .map(sanitizePostgrestToken)
-    .filter(Boolean)
-    .slice(0, 5);
-  if (!safeTokens.length) return { items: [], total: 0 };
+function searchItemKey(item: Item): string {
+  return `${item.mode ?? "news"}:${item.keyword.trim().toLowerCase()}`;
+}
 
+async function searchInventoryCandidates(
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
+  tokens: string[]
+): Promise<Item[]> {
   const params = new URLSearchParams({
     select: INVENTORY_LIST_SELECT,
     order: "mode.asc,position.asc,updated_at.desc",
@@ -483,7 +499,7 @@ async function searchSupabaseInventory(
   });
   params.append("data->>aiSummary", "not.is.null");
   params.append("data->>aiTitle", "not.is.null");
-  const filter = buildSearchPostgrestFilter(safeTokens);
+  const filter = buildSearchPostgrestFilter(tokens);
   params.set(filter.key, filter.value);
 
   const rows = await supabaseGet<InventoryListRow[]>(
@@ -494,7 +510,6 @@ async function searchSupabaseInventory(
 
   const items: Item[] = [];
   const seenPosition = new Set<string>();
-  const seenKeyword = new Set<string>();
   for (const row of rows) {
     const mode: Mode = row.mode === "search" ? "search" : "news";
     const positionKey = `${mode}:${String(row.position)}`;
@@ -502,17 +517,148 @@ async function searchSupabaseInventory(
     seenPosition.add(positionKey);
     const item = normalizeListRow({ ...row, mode });
     if (!item.keyword) continue;
-    const keywordKey = `${mode}:${item.keyword.trim().toLowerCase()}`;
-    if (seenKeyword.has(keywordKey)) continue;
-    seenKeyword.add(keywordKey);
     item.articleId = articleId(mode, item.keyword);
     items.push(item);
   }
-  return rankSearchItems(items, query);
+  return items;
+}
+
+function normalizeArticleSearchRow(row: ArticleSearchRow): Item | null {
+  const keyword = String(row.keyword || "").trim();
+  if (!keyword) return null;
+  const mode: Mode = row.mode === "search" ? "search" : "news";
+  const category = normalizeCategoryKey(row.category);
+  const item: Item = {
+    keyword,
+    mode,
+    rank: Number(row.rank) || 0,
+    category,
+    categoryLabel:
+      String(row.categoryLabel || "").trim() || CATEGORY_LABELS[category],
+    articleId: row.id || articleId(mode, keyword),
+  };
+  if (typeof row.title === "string" && row.title.trim()) {
+    item.title = row.title;
+  }
+  if (typeof row.aiTitle === "string" && row.aiTitle.trim()) {
+    item.aiTitle = row.aiTitle;
+  }
+  if (typeof row.image === "string" && row.image.trim()) {
+    item.image = row.image;
+  }
+  if (typeof row.url === "string" && row.url.trim()) {
+    item.url = row.url;
+  }
+  if (typeof row.urlSource === "string" && row.urlSource.trim()) {
+    item.urlSource = row.urlSource;
+  }
+  if (typeof row.state === "string" && row.state.trim()) {
+    item.state = row.state;
+  }
+  if (row.score !== null && row.score !== undefined) {
+    const score = Number(row.score);
+    if (Number.isFinite(score)) item.score = score;
+  }
+  if (row.delta !== null && row.delta !== undefined) {
+    const delta = Number(row.delta);
+    if (Number.isFinite(delta)) item.delta = delta;
+  }
+  if (Array.isArray(row.sources)) {
+    const sources = row.sources.filter(
+      (source): source is string =>
+        typeof source === "string" && source.length > 0
+    );
+    if (sources.length) item.sources = sources;
+  }
+  return item;
+}
+
+async function searchArticleCandidates(
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
+  tokens: string[]
+): Promise<Item[]> {
+  const params = new URLSearchParams({
+    select: [
+      "id",
+      "mode",
+      "keyword",
+      "data->>title",
+      "data->>aiTitle",
+      "data->>image",
+      "data->>category",
+      "data->>categoryLabel",
+      "data->>url",
+      "data->>urlSource",
+      "data->>state",
+      "data->>rank",
+      "data->>score",
+      "data->>delta",
+      "data->sources",
+    ].join(","),
+    order: "updated_at.desc",
+    limit: String(SEARCH_ARTICLES_LIMIT),
+  });
+  params.append("data->>aiTitle", "not.is.null");
+  const filter = buildSearchPostgrestFilter(tokens);
+  params.set(filter.key, filter.value);
+
+  const rows = await supabaseGet<ArticleSearchRow[]>(
+    config,
+    `/rest/v1/articles?${params.toString()}`,
+    { revalidate: 20 }
+  );
+  const items: Item[] = [];
+  for (const row of rows) {
+    const item = normalizeArticleSearchRow(row);
+    if (item) items.push(item);
+  }
+  return items;
+}
+
+async function searchSupabaseAll(query: string): Promise<Item[]> {
+  const config = getSupabaseConfig();
+  if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
+  const safeTokens = searchTokens(query)
+    .map(sanitizePostgrestToken)
+    .filter(Boolean)
+    .slice(0, 5);
+  if (!safeTokens.length) return [];
+
+  const settled = await Promise.allSettled([
+    searchInventoryCandidates(config, safeTokens),
+    searchArticleCandidates(config, safeTokens),
+  ]);
+  const collected: Item[] = [];
+  let failures = 0;
+  for (const outcome of settled) {
+    if (outcome.status === "fulfilled") {
+      collected.push(...outcome.value);
+    } else {
+      failures += 1;
+      console.warn(
+        "[supabase] search source failed:",
+        outcome.reason instanceof Error
+          ? outcome.reason.message
+          : String(outcome.reason)
+      );
+    }
+  }
+  if (failures === settled.length) {
+    throw new Error("모든 검색 소스 조회에 실패했습니다.");
+  }
+  const deduped: Item[] = [];
+  const seen = new Set<string>();
+  for (const item of collected) {
+    const key = searchItemKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+  }
+  return deduped;
 }
 
 /**
- * 홈 인벤토리를 Supabase에서 직접 조회해 검색한다.
+ * 현재 인벤토리와 아카이브된 전체 기사(articles)를 Supabase에서 직접 조회해 검색한다.
  * 검색어별 결과를 짧게 메모리 캐시하고, 원격 조회 실패 시 홈 목록 조회 결과로 폴백한다.
  */
 export async function searchInventoryItems(
@@ -531,7 +677,8 @@ export async function searchInventoryItems(
   let result: InventorySearchResult | null = null;
   if (getSupabaseConfig()) {
     try {
-      result = await searchSupabaseInventory(query);
+      const candidates = await searchSupabaseAll(query);
+      result = rankSearchItems(candidates, query);
     } catch (error) {
       console.warn(
         "[supabase] search query failed, falling back to list filter:",
@@ -551,7 +698,7 @@ export async function searchInventoryItems(
     for (const source of sources) {
       for (const item of source) {
         const mode: Mode = item.mode ?? "news";
-        const key = `${mode}:${item.keyword.trim().toLowerCase()}`;
+        const key = searchItemKey({ ...item, mode });
         if (!item.keyword || seen.has(key)) continue;
         seen.add(key);
         all.push(mode === item.mode ? item : { ...item, mode });
