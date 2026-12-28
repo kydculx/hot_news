@@ -102,7 +102,7 @@ export default function Loading() {
             </h1>
             <span
               aria-hidden="true"
-              className="h-[19px] w-[52px] shrink-0 rounded-full border border-[#1c2838] bg-[#0f1520] max-[860px]:h-[16px] max-[860px]:w-[45px]"
+              className="h-[19px] w-[66px] shrink-0 rounded-full border border-[#1c2838] bg-[#0f1520] max-[860px]:h-[16px] max-[860px]:w-[58px]"
             />
           </div>
           <div

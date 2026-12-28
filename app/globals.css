@@ -1579,8 +1579,10 @@ body.folding .tile:hover .tile-photo img {
   width: 100%;
   height: 36px;
   min-height: 36px;
-  background: #070b12;
-  border-top: 1px solid #1a2433;
+  gap: 8px;
+  padding: 0 8px;
+  background: #0b0f16;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
   color: #e2e8f0;
 }
 
@@ -1588,14 +1590,17 @@ body.folding .tile:hover .tile-photo img {
   display: flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   flex: none;
-  padding: 0 13px;
-  background: #2a1116;
-  color: #fda4af;
-  border-right: 1px solid #3a1a22;
-  font-size: 12px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(225, 29, 72, 0.3);
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.2px;
   white-space: nowrap;
 }
 
@@ -1610,7 +1615,7 @@ body.folding .tile:hover .tile-photo img {
   display: flex;
   align-items: center;
   height: 100%;
-  padding: 0 13px;
+  padding: 0 12px;
   color: #7c8ba1;
   font-size: 12px;
   font-weight: 600;
@@ -1641,7 +1646,7 @@ body.folding .tile:hover .tile-photo img {
 
 .breaking-link {
   display: inline-block;
-  padding: 0 13px;
+  padding: 0 12px;
   color: #dbe7f5;
   font-size: 12.5px;
   font-weight: 600;
@@ -1686,20 +1691,24 @@ body.folding .tile:hover .tile-photo img {
     flex-basis: 32px;
     height: 32px;
     min-height: 32px;
+    gap: 6px;
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .breaking-empty {
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 11.5px;
   }
 
   .breaking-label {
-    padding: 0 10px;
-    font-size: 11px;
+    height: 22px;
+    padding: 0 9px;
+    font-size: 10.5px;
   }
 
   .breaking-link {
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 11.5px;
   }
 
@@ -1747,10 +1756,10 @@ body.folding .tile:hover .tile-photo img {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 32px;
+  width: 30px;
   height: 100%;
   border: 0;
-  border-left: 1px solid #1a2433;
+  border-radius: 999px;
   background: transparent;
   color: #8b99ab;
   cursor: pointer;
@@ -1760,7 +1769,7 @@ body.folding .tile:hover .tile-photo img {
 .breaking-toggle:hover,
 .breaking-toggle:focus-visible {
   color: #e2e8f0;
-  background: #0f1520;
+  background: #111a27;
   outline: none;
 }
 

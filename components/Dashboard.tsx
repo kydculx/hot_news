@@ -84,7 +84,7 @@ function sleep(ms: number): Promise<void> {
 
 const MODE_SWITCH_MS = 280;
 const MODE_TRANSITION_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-const MODE_LABEL_ACTIVE_RGB = [11, 15, 22] as const;
+const MODE_LABEL_ACTIVE_RGB = [255, 255, 255] as const;
 const MODE_LABEL_INACTIVE_RGB = [130, 145, 166] as const;
 
 function mixChannel(from: number, to: number, progress: number): number {
@@ -227,7 +227,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const detailCacheRef = useRef(new Map<string, Item>());
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
-  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [refreshing, setRefreshing] = useState(false);
+  const [nowTick, setNowTick] = useState(0);
   const pushedRef = useRef(false);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -729,10 +730,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   }, []);
 
   /* DB 변경 자동 감지: 60초마다 /api/data 확인, 탭 활성화 시 짧은 간격으로 제한해 즉시 확인 */
-  const fetchLive = useCallback(async () => {
+  const fetchLive = useCallback(async (manual = false) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     liveFetchedAtRef.current = Date.now();
+    if (manual) setRefreshing(true);
     try {
       const res = await fetch("/api/data");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -752,6 +754,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setFetchError(true);
     } finally {
       inFlightRef.current = false;
+      if (manual) setRefreshing(false);
     }
   }, [applyData]);
 
@@ -790,8 +793,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, [fetchLive, initialData]);
 
-  /* 상대 갱신 시각 표시용 tick */
+  /* 상대 갱신 시각 표시용 tick (서버·첫 하이드레이션 렌더는 절대 시각으로 맞춰 불일치 방지) */
   useEffect(() => {
+    setNowTick(Date.now());
     const id = window.setInterval(() => setNowTick(Date.now()), 30000);
     return () => window.clearInterval(id);
   }, []);
@@ -1016,7 +1020,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       : data.updatedAt
     : "";
   const when = formatUpdateTime(String(updatedAt || ""));
-  const relativeWhen = formatRelativeUpdate(String(updatedAt || ""), nowTick);
+  const relativeWhen =
+    nowTick > 0 ? formatRelativeUpdate(String(updatedAt || ""), nowTick) : "";
 
   const selectedItem =
     mode === "news"
@@ -1607,16 +1612,34 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
               {SITE_NAME}
             </h1>
-            <span
-              aria-label={`업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`}
-              title={when}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-[3px] text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] max-[860px]:gap-1 max-[860px]:px-1.5 max-[860px]:py-[2.5px] max-[860px]:text-[10px] max-[400px]:text-[9px]"
+            <button
+              type="button"
+              onClick={() => void fetchLive(true)}
+              disabled={refreshing}
+              aria-label={`업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`}
+              title={`${when} · 새로고침`}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px]"
             >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className={`h-[11px] w-[11px] shrink-0 text-[#7dd3fc] ${refreshing ? "animate-spin" : ""}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M20 11a8 8 0 0 0-14.8-3.2" />
+                <path d="M4 4v4h4" />
+                <path d="M4 13a8 8 0 0 0 14.8 3.2" />
+                <path d="M20 20v-4h-4" />
+              </svg>
               <span className="font-semibold text-[#94a3b8]">업데이트</span>
-              <span className="font-extrabold text-[#cbd5e1]">
+              <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
                 {relativeWhen || when}
               </span>
-            </span>
+            </button>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -1627,18 +1650,18 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               aria-label="핫뉴스와 실검 전환"
               title={mode === "search" ? "실검 (클릭: 핫뉴스)" : "핫뉴스 (클릭: 실검)"}
               onClick={() => transitionToMode(mode === "search" ? "news" : "search")}
-              className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#3b4a63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
+              className="relative h-[34px] w-[150px] shrink-0 cursor-pointer overflow-hidden rounded-full border border-[#263244] bg-[#0f1520] p-[3px] transition-colors duration-200 hover:border-[#35506e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[28px] max-[860px]:w-[124px]"
             >
             <span
               ref={toggleThumbRef}
               aria-hidden="true"
               style={{ transform: "translate3d(0%, 0, 0)" }}
-              className="absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#f5f3ef] to-[#d7e5f7] shadow-[0_2px_14px_rgba(226,232,240,0.28)]"
+              className="absolute left-[3px] top-[3px] h-[calc(100%-6px)] w-[calc(50%-3px)] rounded-full bg-gradient-to-r from-[#38bdf8] to-[#2563eb] shadow-[0_2px_14px_rgba(56,189,248,0.42)]"
             />
             <span className="relative z-10 grid h-full grid-cols-2 items-center text-[11px] font-extrabold max-[860px]:text-[10px]">
               <span
                 ref={toggleNewsLabelRef}
-                style={{ color: "#0b0f16" }}
+                style={{ color: "#ffffff" }}
                 className="text-center"
               >
                 핫뉴스

@@ -1,50 +1,50 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="쉬운뉴스 로고">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#16263c" />
-      <stop offset="0.55" stop-color="#0c1523" />
-      <stop offset="1" stop-color="#070c14" />
+      <stop offset="0" stop-color="#1d4ed8" />
+      <stop offset="0.48" stop-color="#102a52" />
+      <stop offset="1" stop-color="#070d17" />
     </linearGradient>
-    <radialGradient id="glow" cx="0.18" cy="0.05" r="0.85">
-      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.16" />
-      <stop offset="0.55" stop-color="#38bdf8" stop-opacity="0.03" />
+    <radialGradient id="glow" cx="0.82" cy="0.08" r="0.8">
+      <stop offset="0" stop-color="#7dd3fc" stop-opacity="0.34" />
+      <stop offset="0.55" stop-color="#38bdf8" stop-opacity="0.07" />
       <stop offset="1" stop-color="#38bdf8" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="pageLeft" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fbfaf6" />
-      <stop offset="1" stop-color="#e8edf3" />
+      <stop offset="0" stop-color="#fffdf8" />
+      <stop offset="1" stop-color="#e6edf5" />
     </linearGradient>
     <linearGradient id="pageRight" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" />
-      <stop offset="1" stop-color="#dce9f7" />
+      <stop offset="1" stop-color="#d7e7fa" />
     </linearGradient>
     <filter id="softShadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="0.32" />
+      <feDropShadow dx="0" dy="16" stdDeviation="15" flood-color="#02060d" flood-opacity="0.42" />
     </filter>
   </defs>
 
-  <rect width="512" height="512" rx="118" fill="url(#bg)" />
-  <rect width="512" height="512" rx="118" fill="url(#glow)" />
-  <rect x="12" y="12" width="488" height="488" rx="108" fill="none" stroke="#2b3e58" stroke-width="6" opacity="0.85" />
+  <rect width="512" height="512" rx="132" fill="url(#bg)" />
+  <rect width="512" height="512" rx="132" fill="url(#glow)" />
+  <rect x="12" y="12" width="488" height="488" rx="122" fill="none" stroke="#5b8cc4" stroke-width="6" opacity="0.5" />
 
-  <!-- small clarity spark -->
-  <path d="M402 82L411 108L437 117L411 126L402 152L393 126L367 117L393 108Z" fill="#7dd3fc" opacity="0.95" />
+  <!-- gold spark echoes the tile keyword highlight -->
+  <path d="M398 74L409 105L440 116L409 127L398 158L387 127L356 116L387 105Z" fill="#f6c453" />
 
   <!-- open book = easy news -->
   <g filter="url(#softShadow)">
-    <path d="M92 168C154 136 218 132 248 152C252 155 254 160 254 166V392C216 372 164 370 108 386C98 389 92 382 92 372Z" fill="url(#pageLeft)" />
-    <path d="M420 168C358 136 294 132 264 152C260 155 258 160 258 166V392C296 372 348 370 404 386C414 389 420 382 420 372Z" fill="url(#pageRight)" />
+    <path d="M84 164C150 130 216 126 248 148C252 151 254 157 254 164V396C212 376 158 374 100 392C90 395 84 388 84 378Z" fill="url(#pageLeft)" />
+    <path d="M428 164C362 130 296 126 264 148C260 151 258 157 258 164V396C300 376 354 374 412 392C422 395 428 388 428 378Z" fill="url(#pageRight)" />
   </g>
 
   <!-- spine -->
-  <path d="M256 158V392" stroke="#0b1320" stroke-width="10" stroke-linecap="round" opacity="0.92" />
+  <path d="M256 152V396" stroke="#0b1424" stroke-width="12" stroke-linecap="round" opacity="0.95" />
 
   <!-- reading lines -->
-  <rect x="134" y="216" width="78" height="15" rx="7.5" fill="#16283e" opacity="0.24" />
-  <rect x="134" y="252" width="58" height="15" rx="7.5" fill="#16283e" opacity="0.17" />
-  <rect x="292" y="216" width="84" height="15" rx="7.5" fill="#16283e" opacity="0.24" />
-  <rect x="292" y="252" width="64" height="15" rx="7.5" fill="#16283e" opacity="0.17" />
-  <!-- sky highlight line -->
-  <rect x="292" y="296" width="70" height="18" rx="9" fill="#0ea5e9" />
-  <rect x="134" y="296" width="48" height="18" rx="9" fill="#7dd3fc" opacity="0.55" />
+  <rect x="128" y="214" width="84" height="16" rx="8" fill="#16283e" opacity="0.26" />
+  <rect x="128" y="252" width="62" height="16" rx="8" fill="#16283e" opacity="0.18" />
+  <rect x="294" y="214" width="88" height="16" rx="8" fill="#16283e" opacity="0.26" />
+  <rect x="294" y="252" width="66" height="16" rx="8" fill="#16283e" opacity="0.18" />
+  <!-- gold highlight line -->
+  <rect x="294" y="296" width="76" height="20" rx="10" fill="#f6c453" />
+  <rect x="128" y="296" width="52" height="20" rx="10" fill="#7dd3fc" opacity="0.62" />
 </svg>
