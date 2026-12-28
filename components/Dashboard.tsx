@@ -275,6 +275,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [tabsHidden, setTabsHidden] = useState(false);
   const tabsAnimatingRef = useRef(false);
   const tabsAnimatingUntilRef = useRef(0);
+  const mapScrollStateRef = useRef({ lastTop: 0, accumulated: 0 });
   const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
@@ -1092,11 +1093,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const map = mapRef.current;
     if (!map) return;
     let raf = 0;
-    let lastTop = map.scrollTop;
-    let accumulated = 0;
+    const scrollState = mapScrollStateRef.current;
+    scrollState.lastTop = map.scrollTop;
+    scrollState.accumulated = 0;
     const apply = () => {
       raf = 0;
-      const top = map.scrollTop;
+      const rawTop = map.scrollTop;
+      const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
       if (
         tabsAnimatingRef.current ||
         (typeof performance !== "undefined" &&
@@ -1104,25 +1107,34 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ) {
         // 카테고리 바 접힘/펼침으로 맵 높이가 바뀌며 생기는 보정 스크롤은
         // 사용자 스크롤로 오인하지 않는다. (맨 아래에서 무한 토글 방지)
-        lastTop = top;
-        accumulated = 0;
+        scrollState.lastTop = Math.max(0, Math.min(maxScroll, rawTop));
+        scrollState.accumulated = 0;
         return;
       }
-      const delta = top - lastTop;
-      lastTop = top;
+      if (rawTop > maxScroll + 0.5) {
+        // iOS 바운스 등 맨 아래 오버스크롤은 위로 스크롤한 것으로 보지 않는다.
+        scrollState.lastTop = maxScroll;
+        scrollState.accumulated = 0;
+        return;
+      }
+      const top = Math.max(0, Math.min(maxScroll, rawTop));
+      const delta = top - scrollState.lastTop;
+      scrollState.lastTop = top;
       if (top <= 4) {
-        accumulated = 0;
+        scrollState.accumulated = 0;
         setTabsHidden(false);
         return;
       }
       if (delta === 0) return;
-      if ((delta > 0) !== (accumulated > 0)) accumulated = 0;
-      accumulated += delta;
-      if (accumulated > 14 && top > 24) {
-        accumulated = 0;
+      if ((delta > 0) !== (scrollState.accumulated > 0)) {
+        scrollState.accumulated = 0;
+      }
+      scrollState.accumulated += delta;
+      if (scrollState.accumulated > 14 && top > 24) {
+        scrollState.accumulated = 0;
         setTabsHidden(true);
-      } else if (accumulated < -14) {
-        accumulated = 0;
+      } else if (scrollState.accumulated < -14) {
+        scrollState.accumulated = 0;
         setTabsHidden(false);
       }
     };
@@ -1146,6 +1158,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       320;
     const timer = window.setTimeout(() => {
       tabsAnimatingRef.current = false;
+      const map = mapRef.current;
+      if (map) {
+        const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
+        mapScrollStateRef.current.lastTop = Math.max(
+          0,
+          Math.min(maxScroll, map.scrollTop)
+        );
+        mapScrollStateRef.current.accumulated = 0;
+      }
       window.dispatchEvent(new Event("resize"));
     }, 300);
     return () => window.clearTimeout(timer);
