@@ -66,11 +66,8 @@ DEFAULT_CATEGORY_LIMITS = {
     "tech": 2,
     "culture": 2,
     "economy": 2,
-    "realestate": 2,
     "society": 3,
-    "health": 1,
-    "education": 1,
-    "etc": 1,
+    "etc": 5,
 }
 _RUNTIME_LIMITS: tuple[int, int] | None = None
 _RUNTIME_CATEGORY_LIMITS: dict[str, int] | None = None
@@ -101,10 +98,7 @@ CATEGORY_LABELS = {
     "tech": "IT·과학",
     "culture": "연예·스포츠",
     "economy": "경제",
-    "realestate": "부동산",
     "society": "사회",
-    "health": "건강·의료",
-    "education": "교육",
     "etc": "기타",
 }
 CATEGORY_KEYS = [
@@ -113,12 +107,11 @@ CATEGORY_KEYS = [
     "tech",
     "culture",
     "economy",
-    "realestate",
     "society",
-    "health",
-    "education",
     "etc",
 ]
+# 기존 부동산/건강·의료/교육 카테고리는 기타로 통합한다.
+MERGED_TO_ETC_KEYS = ("realestate", "health", "education")
 
 # 먼저 매칭되는 카테고리가 우선순위를 갖는다 (동점일 때).
 CATEGORY_ORDER = [
@@ -127,10 +120,7 @@ CATEGORY_ORDER = [
     "tech",
     "culture",
     "economy",
-    "realestate",
     "society",
-    "health",
-    "education",
 ]
 CATEGORY_RULES = {
     "politics": """대통령 대통령실 국회 국회의원 정부 여당 야당 민주당 더불어민주당 국민의힘 국힘
@@ -1302,12 +1292,14 @@ def _map_source_category(value: object) -> str:
     if not normalized:
         return ""
     if normalized in _SOURCE_CATEGORY_ALIASES:
-        return _SOURCE_CATEGORY_ALIASES[normalized]
+        return _collapse_category(_SOURCE_CATEGORY_ALIASES[normalized])
     if normalized in CATEGORY_KEYS:
         return normalized
+    if normalized in MERGED_TO_ETC_KEYS:
+        return "etc"
     for alias, category in _SOURCE_CATEGORY_ALIASES.items():
         if len(alias) >= 2 and alias.isalpha() and alias in normalized:
-            return category
+            return _collapse_category(category)
     return ""
 
 
@@ -1407,7 +1399,7 @@ def _extract_source_category(html: str, url: str = "") -> tuple[str, str]:
     for segment in segments:
         mapped = _SOURCE_CATEGORY_SEGMENTS.get(segment)
         if mapped:
-            return mapped, segment
+            return _collapse_category(mapped), segment
     if any(part in path.lower() for part in ("/entertain/", "/sports/")):
         return "culture", "연예·스포츠"
     return "", ""
@@ -4868,8 +4860,17 @@ def _categorize_texts(primary: str, body: str = "") -> str:
     return best
 
 
+def _collapse_category(category: object) -> str:
+    key = str(category or "").strip()
+    if key in MERGED_TO_ETC_KEYS:
+        return "etc"
+    return key if key in CATEGORY_KEYS else "etc"
+
+
 def categorize(*parts: str) -> str:
-    return _categorize_texts(" ".join(str(part) for part in parts if part))
+    return _collapse_category(
+        _categorize_texts(" ".join(str(part) for part in parts if part))
+    )
 
 
 def _strip_article_recommendations(text: object) -> str:
@@ -4913,7 +4914,7 @@ def categorize_item(item: dict) -> str:
             related_titles,
         ]
     )
-    return _categorize_texts(primary, body)
+    return _collapse_category(_categorize_texts(primary, body))
 
 
 # ---------------------------------------------------------------- 5-source crawling pipeline
@@ -5398,6 +5399,8 @@ def _build_cluster_item(
             rep_title,
             " ".join(str(m.get("title") or "") for m in members[:5]),
         )
+    else:
+        category = _collapse_category(category)
     item = {
         "keyword": keyword,
         "title": rep_title or keyword,
@@ -7483,11 +7486,13 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     for pool in (items, sc_items):
         for item in pool:
             source_category = str(item.get("sourceCategory") or "").strip()
+            if source_category:
+                source_category = _collapse_category(source_category)
             if source_category in CATEGORY_KEYS:
                 refined_category = source_category
                 item["categorySource"] = "source"
             else:
-                refined_category = categorize_item(item)
+                refined_category = _collapse_category(categorize_item(item))
                 item["categorySource"] = "heuristic"
             item["category"] = refined_category
             item["categoryLabel"] = CATEGORY_LABELS.get(refined_category, "기타")
@@ -7658,6 +7663,13 @@ def normalize_category_limits(
             parsed[key] = _clamp_category_limit(value.get(key), 0)
         else:
             parsed[key] = 0
+    legacy_sum = sum(
+        _clamp_category_limit(value.get(key), 0)
+        for key in MERGED_TO_ETC_KEYS
+        if key in value
+    )
+    if legacy_sum:
+        parsed["etc"] = parsed.get("etc", 0) + legacy_sum
     if sum(parsed.values()) <= 0:
         return base
     return parsed

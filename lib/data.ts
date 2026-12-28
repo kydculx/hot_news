@@ -79,7 +79,7 @@ function normalizeItem(row: InventoryItemRow): Item {
     keyword: row.data?.keyword || row.keyword,
     rank: row.data?.rank ?? row.rank,
     category,
-    categoryLabel: row.data?.categoryLabel || CATEGORY_LABELS[category],
+    categoryLabel: CATEGORY_LABELS[category],
     mode,
   };
 }
@@ -96,11 +96,7 @@ function normalizeListRow(row: InventoryListRow): Item {
   if (typeof row.url === "string" && row.url) item.url = row.url;
   if (typeof row.image === "string" && row.image) item.image = row.image;
   if (typeof row.state === "string" && row.state) item.state = row.state;
-  if (typeof row.categoryLabel === "string" && row.categoryLabel) {
-    item.categoryLabel = row.categoryLabel;
-  } else {
-    item.categoryLabel = CATEGORY_LABELS[item.category as keyof typeof CATEGORY_LABELS];
-  }
+  item.categoryLabel = CATEGORY_LABELS[item.category as keyof typeof CATEGORY_LABELS];
   if (typeof row.urlSource === "string" && row.urlSource) {
     item.urlSource = row.urlSource;
   }

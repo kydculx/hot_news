@@ -21,11 +21,8 @@ export const DEFAULT_CATEGORY_LIMITS: Record<ContentCategory, number> = {
   tech: 2,
   culture: 2,
   economy: 2,
-  realestate: 2,
   society: 3,
-  health: 1,
-  education: 1,
-  etc: 1,
+  etc: 5,
 };
 export const DEFAULT_SLOT_COUNT = Object.values(
   DEFAULT_CATEGORY_LIMITS
@@ -67,7 +64,7 @@ export function parseCategoryLimits(
   const out = {} as Record<ContentCategory, number>;
   let total = 0;
   for (const key of CATEGORY_KEYS) {
-    const raw = record[normalizeCategoryKey(key)];
+    const raw = record[key];
     if (raw === undefined || raw === null || raw === "") {
       out[key] = 0;
       continue;
@@ -75,6 +72,15 @@ export function parseCategoryLimits(
     const parsed = parseCategoryLimit(raw);
     if (parsed === null) return null;
     out[key] = parsed;
+    total += parsed;
+  }
+  // 기존 부동산/건강·의료/교육 갯수는 기타로 합산한다.
+  for (const legacyKey of ["realestate", "health", "education"]) {
+    const raw = record[legacyKey];
+    if (raw === undefined || raw === null || raw === "") continue;
+    const parsed = parseCategoryLimit(raw);
+    if (parsed === null) return null;
+    out.etc += parsed;
     total += parsed;
   }
   if (total < 1) return null;

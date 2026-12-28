@@ -6,10 +6,7 @@ export type ContentCategory =
   | "tech"
   | "culture"
   | "economy"
-  | "realestate"
   | "society"
-  | "health"
-  | "education"
   | "etc";
 
 export type TabId = Mode | ContentCategory;
@@ -22,10 +19,7 @@ export const CATEGORY_KEYS: ContentCategory[] = [
   "tech",
   "culture",
   "economy",
-  "realestate",
   "society",
-  "health",
-  "education",
   "etc",
 ];
 
@@ -35,10 +29,7 @@ export const CATEGORY_LABELS: Record<ContentCategory, string> = {
   tech: "IT·과학",
   culture: "연예·스포츠",
   economy: "경제",
-  realestate: "부동산",
   society: "사회",
-  health: "건강·의료",
-  education: "교육",
   etc: "기타",
 };
 
