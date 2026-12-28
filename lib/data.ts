@@ -375,6 +375,7 @@ export function toHomeListData(data: AppData): AppData {
     delta: item.delta,
     category: item.category,
     categoryLabel: item.categoryLabel,
+    score: item.score,
     sources: item.sources,
     urlSource: item.urlSource,
   });

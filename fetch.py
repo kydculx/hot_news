@@ -8067,7 +8067,13 @@ def plan_inventory_sync(
         if matched_item is None:
             continue
         old_data = row.get("data") if isinstance(row.get("data"), dict) else {}
-        if any(
+        rank_changed = False
+        try:
+            if int(row.get("rank") or 0) != int(matched_item.get("rank") or 0):
+                rank_changed = True
+        except (TypeError, ValueError):
+            rank_changed = True
+        if rank_changed or any(
             old_data.get(field) != matched_item.get(field)
             for field in (
                 "category",
@@ -8138,13 +8144,19 @@ def _sync_inventory_mode(
             else:
                 updated_data[field] = value
         encoded = urllib.parse.quote(old_keyword, safe="")
+        update_payload: dict = {"data": updated_data}
+        try:
+            rank_value = int(matched_item.get("rank"))
+            update_payload["rank"] = rank_value
+        except (TypeError, ValueError):
+            pass
         try:
             _supabase_request(
                 url,
                 key,
                 f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
                 method="PATCH",
-                payload={"data": updated_data},
+                payload=update_payload,
             )
         except Exception:
             pass

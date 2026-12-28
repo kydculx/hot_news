@@ -99,7 +99,16 @@ export function getTabItems(data: AppData, tab: TabId): Item[] {
       (source) => source === "signal" || source === "gtrends"
     )
   );
-  if (tab === "search") return searchItems;
+  if (tab === "search") {
+    return searchItems
+      .map((item, index) => ({ item, index }))
+      .sort(
+        (a, b) =>
+          (Number(a.item.rank) || 999) - (Number(b.item.rank) || 999) ||
+          a.index - b.index
+      )
+      .map((entry) => entry.item);
+  }
   if (tab === "news") {
     return categoryItems
       .filter((item) => item.hot)
@@ -108,9 +117,18 @@ export function getTabItems(data: AppData, tab: TabId): Item[] {
           (Number(a.hotRank) || 999) - (Number(b.hotRank) || 999)
       );
   }
-  return categoryItems.filter(
-    (item) => normalizeCategoryKey(item.category) === tab
-  );
+  return categoryItems
+    .map((item, index) => ({ item, index }))
+    .filter(
+      ({ item }) => normalizeCategoryKey(item.category) === tab
+    )
+    .sort(
+      (a, b) =>
+        (Number(b.item.score) || 0) - (Number(a.item.score) || 0) ||
+        (Number(a.item.rank) || 999) - (Number(b.item.rank) || 999) ||
+        a.index - b.index
+    )
+    .map((entry) => entry.item);
 }
 
 export function buildTabUrl(
