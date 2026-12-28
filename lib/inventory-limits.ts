@@ -82,7 +82,7 @@ export function parseCategoryLimits(
     out[key] = parsed;
     total += parsed;
   }
-  if (total < 1 || total > INVENTORY_MAX) return null;
+  if (total < 1) return null;
   return out;
 }
 

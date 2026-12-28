@@ -1164,6 +1164,256 @@ def _meta_description(html: str) -> str:
     return ""
 
 
+_SOURCE_CATEGORY_ALIASES: dict[str, str] = {
+    "politics": "politics",
+    "정치": "politics",
+    "정치일반": "politics",
+    "대통령실": "politics",
+    "국회": "politics",
+    "world": "world",
+    "국제": "world",
+    "국제일반": "world",
+    "세계": "world",
+    "해외": "world",
+    "international": "world",
+    "global": "world",
+    "foreign": "world",
+    "tech": "tech",
+    "it": "tech",
+    "it과학": "tech",
+    "과학": "tech",
+    "기술": "tech",
+    "technology": "tech",
+    "science": "tech",
+    "culture": "culture",
+    "연예": "culture",
+    "연예스포츠": "culture",
+    "스포츠": "culture",
+    "문화": "culture",
+    "생활문화": "culture",
+    "생활": "culture",
+    "entertainment": "culture",
+    "sports": "culture",
+    "sport": "culture",
+    "economy": "economy",
+    "경제": "economy",
+    "증권": "economy",
+    "금융": "economy",
+    "business": "economy",
+    "finance": "economy",
+    "market": "economy",
+    "realestate": "realestate",
+    "부동산": "realestate",
+    "건설": "realestate",
+    "주택": "realestate",
+    "property": "realestate",
+    "housing": "realestate",
+    "society": "society",
+    "사회": "society",
+    "사건": "society",
+    "사고": "society",
+    "social": "society",
+    "national": "society",
+    "health": "health",
+    "건강": "health",
+    "건강의료": "health",
+    "의료": "health",
+    "헬스": "health",
+    "medical": "health",
+    "healthcare": "health",
+    "education": "education",
+    "교육": "education",
+    "입시": "education",
+    "school": "education",
+    "campus": "education",
+    "etc": "etc",
+    "기타": "etc",
+    "other": "etc",
+}
+
+_NAVER_SECTION_CATEGORIES = {
+    "100": "politics",
+    "101": "economy",
+    "102": "society",
+    "103": "culture",
+    "104": "world",
+    "105": "tech",
+    "106": "culture",
+    "107": "culture",
+    "108": "etc",
+}
+
+_NATE_MID_CATEGORIES = {
+    "n0200": "politics",
+    "n0300": "economy",
+    "n0400": "society",
+    "n0500": "world",
+    "n0600": "tech",
+    "n0900": "culture",
+}
+
+_SOURCE_CATEGORY_SEGMENTS = {
+    "politics": "politics",
+    "정치": "politics",
+    "world": "world",
+    "international": "world",
+    "국제": "world",
+    "세계": "world",
+    "economy": "economy",
+    "business": "economy",
+    "경제": "economy",
+    "society": "society",
+    "사회": "society",
+    "tech": "tech",
+    "science": "tech",
+    "it": "tech",
+    "기술": "tech",
+    "과학": "tech",
+    "culture": "culture",
+    "entertainment": "culture",
+    "sports": "culture",
+    "sport": "culture",
+    "문화": "culture",
+    "연예": "culture",
+    "스포츠": "culture",
+    "health": "health",
+    "medical": "health",
+    "건강": "health",
+    "의료": "health",
+    "education": "education",
+    "edu": "education",
+    "교육": "education",
+    "realestate": "realestate",
+    "real-estate": "realestate",
+    "property": "realestate",
+    "부동산": "realestate",
+}
+
+
+def _normalize_source_category_label(value: object) -> str:
+    text = clean(H.unescape(str(value or ""))).lower()
+    return re.sub(r"[\s/·._,\-()\[\]]+", "", text)
+
+
+def _map_source_category(value: object) -> str:
+    raw = clean(str(value or ""))
+    if not raw:
+        return ""
+    normalized = _normalize_source_category_label(raw)
+    if not normalized:
+        return ""
+    if normalized in _SOURCE_CATEGORY_ALIASES:
+        return _SOURCE_CATEGORY_ALIASES[normalized]
+    if normalized in CATEGORY_KEYS:
+        return normalized
+    for alias, category in _SOURCE_CATEGORY_ALIASES.items():
+        if len(alias) >= 2 and alias.isalpha() and alias in normalized:
+            return category
+    return ""
+
+
+def _extract_source_category(html: str, url: str = "") -> tuple[str, str]:
+    """원문 기사 페이지의 섹션/카테고리 정보를 읽어 (내부 카테고리, 원문 라벨)로 돌려준다."""
+    page = str(html or "")
+    if not page and not url:
+        return "", ""
+
+    # 1) 네이버 뉴스 섹션 코드 (100 정치 ~ 107 스포츠)
+    naver_code = ""
+    meta_napp = re.search(
+        r'napp-site-analysis["\']?\s+content=["\'][^"\']*section=(\d{2,3})',
+        page,
+        re.I,
+    )
+    if meta_napp:
+        naver_code = meta_napp.group(1)
+    if not naver_code:
+        meta_sec = re.search(
+            r'(?:sectionId|firstSection)\s*[:=]\s*["\']?(\d{3})["\']?',
+            page,
+            re.I,
+        )
+        if meta_sec:
+            naver_code = meta_sec.group(1)
+    if naver_code in _NAVER_SECTION_CATEGORIES:
+        raw_label = ""
+        redirect = re.search(
+            r'redirectSection["\']?\s*[:=]\s*\{[^}]*"name"\s*:\s*"([^"]+)"',
+            page,
+            re.I,
+        )
+        if redirect:
+            raw_label = clean(H.unescape(redirect.group(1)))
+        return _NAVER_SECTION_CATEGORIES[naver_code], raw_label
+
+    # 2) 메타 태그의 기사 섹션
+    meta_candidates: list[str] = []
+    for tag in re.findall(r"<meta\b[^>]*>", page, re.I | re.S):
+        attrs = _meta_attrs(tag)
+        key = (attrs.get("property") or attrs.get("name") or "").lower()
+        if key in (
+            "article:section",
+            "og:article:section",
+            "news:section",
+            "section",
+            "category",
+            "article:category",
+            "dable:category",
+        ):
+            value = clean(H.unescape(attrs.get("content") or attrs.get("value") or ""))
+            if value:
+                meta_candidates.append(value)
+    for candidate in meta_candidates:
+        mapped = _map_source_category(candidate)
+        if mapped:
+            return mapped, candidate
+
+    # 3) JSON-LD articleSection
+    for block in re.findall(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        page,
+        re.I | re.S,
+    ):
+        try:
+            obj = json.loads(H.unescape(block.strip()))
+        except Exception:
+            continue
+        stack = [obj]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, dict):
+                for key in ("articleSection", "section", "genre"):
+                    value = current.get(key)
+                    values = value if isinstance(value, list) else [value]
+                    for candidate in values:
+                        if isinstance(candidate, str):
+                            mapped = _map_source_category(candidate)
+                            if mapped:
+                                return mapped, clean(candidate)
+                stack.extend(current.values())
+            elif isinstance(current, list):
+                stack.extend(current)
+
+    # 4) URL 기반 보조 판별 (네이트 mid, 언론사 섹션 경로)
+    parsed = urllib.parse.urlparse(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    query = urllib.parse.parse_qs(parsed.query)
+    mid = str((query.get("mid") or [""])[0]).strip().lower()
+    if mid in _NATE_MID_CATEGORIES:
+        return _NATE_MID_CATEGORIES[mid], mid
+    path = parsed.path or ""
+    if "nate.com" in host and "/ent/" in path:
+        return "culture", "연예"
+    segments = [seg.strip().lower() for seg in path.split("/") if seg.strip()]
+    for segment in segments:
+        mapped = _SOURCE_CATEGORY_SEGMENTS.get(segment)
+        if mapped:
+            return mapped, segment
+    if any(part in path.lower() for part in ("/entertain/", "/sports/")):
+        return "culture", "연예·스포츠"
+    return "", ""
+
+
 def _jsonld_article_texts(html: str) -> list[str]:
     texts: list[str] = []
     for block in re.findall(
@@ -1765,6 +2015,9 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
     final_url = publisher
     last_error = ""
     page_title = ""
+    source_category = ""
+    source_category_label = ""
+    source_category_checked = False
     for try_url in try_urls:
         try:
             html, final_url = _http_get_document(
@@ -1773,12 +2026,26 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 referer="https://news.google.com/" if _google_news_token(article_url) else None,
             )
             page_title = _page_title(html) or page_title
+            if not source_category_checked:
+                source_category, source_category_label = _extract_source_category(
+                    html, final_url
+                )
+                source_category_checked = True
             text, content_origin = _extract_article_content_with_origin(html)
             if text:
                 videos = _extract_article_videos(html, final_url)
                 break
         except Exception as exc:
             last_error = str(exc)[:160]
+    category_fields = (
+        {
+            "sourceCategory": source_category,
+            "sourceCategoryLabel": source_category_label,
+            "sourceCategoryChecked": True,
+        }
+        if source_category_checked
+        else {}
+    )
     if text:
         entry.update(
             {
@@ -1790,6 +2057,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 "error": "",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
+                **category_fields,
             }
         )
     else:
@@ -1802,6 +2070,7 @@ def resolve_article_content(article_url: str, cached: dict | None = None) -> dic
                 "error": last_error or "no content",
                 "version": CONTENT_CACHE_VERSION,
                 "at": now,
+                **category_fields,
             }
         )
     return entry
@@ -2005,6 +2274,9 @@ def enrich_contents(
         best_url = ""
         best_origin = ""
         best_videos: list[dict] = []
+        best_source_category = ""
+        best_source_category_label = ""
+        best_source_checked = False
         for candidate_url in candidate_urls:
             entry = cache.get(candidate_url) or {}
             raw_content = clean(str(entry.get("content") or ""))
@@ -2017,6 +2289,11 @@ def enrich_contents(
                 best_content = raw_content
                 best_url = candidate_url
                 best_origin = str(entry.get("contentOrigin") or "article")
+                best_source_checked = bool(entry.get("sourceCategoryChecked"))
+                best_source_category = str(entry.get("sourceCategory") or "")
+                best_source_category_label = str(
+                    entry.get("sourceCategoryLabel") or ""
+                )
                 cached_videos = entry.get("videos")
                 best_videos = (
                     [video for video in cached_videos if isinstance(video, dict)]
@@ -2056,6 +2333,16 @@ def enrich_contents(
         if content:
             obj["content"] = content
             obj["contentSource"] = best_origin or "article"
+            if best_source_checked:
+                obj["sourceCategoryChecked"] = True
+                if best_source_category:
+                    obj["sourceCategory"] = best_source_category
+                else:
+                    obj.pop("sourceCategory", None)
+                if best_source_category_label:
+                    obj["sourceCategoryLabel"] = best_source_category_label
+                else:
+                    obj.pop("sourceCategoryLabel", None)
             if best_videos:
                 obj["videos"] = best_videos
             else:
@@ -2071,6 +2358,124 @@ def enrich_contents(
             obj.pop("contentSource", None)
             obj.pop("videos", None)
     return count
+
+def enrich_source_categories(
+    objects: list[dict],
+    budget: float = 10,
+    max_workers: int = 6,
+) -> int:
+    """원문 기사 페이지의 섹션(카테고리)을 확인해 항목에 붙인다. 캐시 우선."""
+    cache = _load_content_cache()
+    changed = False
+    updated = 0
+    pending: dict[str, list[dict]] = {}
+    for obj in objects or []:
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("sourceCategoryChecked"):
+            continue
+        url = clean(str(obj.get("originalUrl") or obj.get("url") or ""))
+        if not url.startswith(("http://", "https://")):
+            continue
+        entry = cache.get(url) or {}
+        if entry.get("sourceCategoryChecked"):
+            obj["sourceCategoryChecked"] = True
+            key = str(entry.get("sourceCategory") or "")
+            label = str(entry.get("sourceCategoryLabel") or "")
+            if key:
+                obj["sourceCategory"] = key
+            else:
+                obj.pop("sourceCategory", None)
+            if label:
+                obj["sourceCategoryLabel"] = label
+            else:
+                obj.pop("sourceCategoryLabel", None)
+            updated += 1
+            continue
+        if "msn.com" in url or _is_blocked_url(url):
+            obj["sourceCategoryChecked"] = True
+            updated += 1
+            continue
+        pending.setdefault(url, []).append(obj)
+
+    if pending:
+        deadline = time.time() + max(1.0, float(budget))
+
+        def fetch_for_url(url: str) -> tuple[str, dict, tuple[str, str] | None]:
+            entry = cache.get(url) or {}
+            target = clean(str(entry.get("publisher") or "")) or url
+            if _google_news_token(target):
+                decoded = decode_google_news_url(target)
+                if decoded:
+                    target = decoded
+            if (
+                not target.startswith(("http://", "https://"))
+                or _is_blocked_url(target)
+                or "msn.com" in target
+            ):
+                return url, entry, None
+            timeout = max(2.0, min(6.0, deadline - time.time()))
+            html, final_url = _http_get_document(
+                target,
+                timeout=timeout,
+                referer=(
+                    "https://news.google.com/"
+                    if _google_news_token(url)
+                    else None
+                ),
+            )
+            key, label = _extract_source_category(html, final_url)
+            new_entry = {
+                **entry,
+                "sourceCategoryChecked": True,
+                "sourceCategory": key,
+                "sourceCategoryLabel": label,
+            }
+            if not new_entry.get("publisher"):
+                new_entry["publisher"] = final_url
+            return url, new_entry, (key, label)
+
+        executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
+        futures = {
+            executor.submit(fetch_for_url, url): url for url in pending
+        }
+        try:
+            for future in as_completed(
+                futures, timeout=max(0.1, deadline - time.time())
+            ):
+                url = futures[future]
+                try:
+                    _url, new_entry, result = future.result()
+                except Exception:
+                    continue
+                if result is None:
+                    for obj in pending.get(url, []):
+                        obj["sourceCategoryChecked"] = True
+                        updated += 1
+                    continue
+                key, label = result
+                cache[url] = new_entry
+                changed = True
+                for obj in pending.get(url, []):
+                    obj["sourceCategoryChecked"] = True
+                    updated += 1
+                    if key:
+                        obj["sourceCategory"] = key
+                    else:
+                        obj.pop("sourceCategory", None)
+                    if label:
+                        obj["sourceCategoryLabel"] = label
+                    else:
+                        obj.pop("sourceCategoryLabel", None)
+        except FutureTimeoutError:
+            pass
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    if changed:
+        _save_content_cache(cache)
+    return updated
+
 
 # ---------------------------------------------------------------- AI article summary
 # 로컬 OpenCode API로 기사 본문을 쉬운 말 요약(aiSummary)으로 만든다.
@@ -6008,6 +6413,9 @@ def _repair_trend_article_fallbacks(
                     "urlSource": str(cand.get("urlSource") or ""),
                     "content": content,
                     "contentSource": str(c_entry.get("contentOrigin") or "article"),
+                    "sourceCategory": str(c_entry.get("sourceCategory") or ""),
+                    "sourceCategoryLabel": str(c_entry.get("sourceCategoryLabel") or ""),
+                    "sourceCategoryChecked": bool(c_entry.get("sourceCategoryChecked")),
                     "videos": [v for v in raw_videos if isinstance(v, dict)]
                     if isinstance(raw_videos, list)
                     else [],
@@ -6041,6 +6449,16 @@ def _repair_trend_article_fallbacks(
         item["title"] = clean_title(chosen["title"])
         item["content"] = chosen["content"]
         item["contentSource"] = chosen.get("contentSource") or "article"
+        if chosen.get("sourceCategoryChecked"):
+            item["sourceCategoryChecked"] = True
+            if chosen.get("sourceCategory"):
+                item["sourceCategory"] = chosen["sourceCategory"]
+            else:
+                item.pop("sourceCategory", None)
+            if chosen.get("sourceCategoryLabel"):
+                item["sourceCategoryLabel"] = chosen["sourceCategoryLabel"]
+            else:
+                item.pop("sourceCategoryLabel", None)
         if chosen.get("videos"):
             item["videos"] = chosen["videos"]
         else:
@@ -6659,7 +7077,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     selected_categories = {
         key for key, value in category_limits.items() if value > 0
     }
-    total_limit = min(INVENTORY_MAX, sum(category_limits.values()))
+    total_limit = sum(category_limits.values())
     breaking_limit, breaking_interval = get_breaking_settings()
     errors: list[str] = []
     status: dict = {}
@@ -7049,10 +7467,22 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
             errors.append(f"summaries: {exc}")
             summary_count = 0
 
-    # 본문·AI 요약까지 반영해 카테고리를 다시 정밀 판별한다.
+    # 원문 기사 페이지에 표시된 섹션/카테고리를 우선 사용하고,
+    # 원문에서 확인할 수 없을 때만 키워드 기반 분류로 보완한다.
+    try:
+        enrich_source_categories(list(items) + list(sc_items), budget=10)
+    except Exception as exc:
+        errors.append(f"source categories: {exc}")
+
     for pool in (items, sc_items):
         for item in pool:
-            refined_category = categorize_item(item)
+            source_category = str(item.get("sourceCategory") or "").strip()
+            if source_category in CATEGORY_KEYS:
+                refined_category = source_category
+                item["categorySource"] = "source"
+            else:
+                refined_category = categorize_item(item)
+                item["categorySource"] = "heuristic"
             item["category"] = refined_category
             item["categoryLabel"] = CATEGORY_LABELS.get(refined_category, "기타")
 
@@ -7222,15 +7652,9 @@ def normalize_category_limits(
             parsed[key] = _clamp_category_limit(value.get(key), 0)
         else:
             parsed[key] = 0
-    remaining = INVENTORY_MAX
-    capped: dict[str, int] = {}
-    for key in CATEGORY_KEYS:
-        take = min(parsed[key], remaining)
-        capped[key] = take
-        remaining -= take
-    if sum(capped.values()) <= 0:
+    if sum(parsed.values()) <= 0:
         return base
-    return capped
+    return parsed
 
 
 def set_category_limits(limits: object) -> dict[str, int]:
@@ -7464,7 +7888,7 @@ def plan_inventory_sync(
     per_category = isinstance(category_limits, dict) and total_limit is None
     if per_category:
         limits = normalize_category_limits(category_limits)
-        resolved_total = min(INVENTORY_MAX, sum(limits.values()))
+        resolved_total = sum(limits.values())
     else:
         limits = {}
         resolved_total = max(
@@ -7478,10 +7902,16 @@ def plan_inventory_sync(
     ]
     all_rows.sort(key=lambda row: int(row.get("position") or 0))
 
+    matched_item_by_row: dict[int, dict] = {}
+
     def item_category(obj: dict) -> str:
         if not per_category:
             return "__all__"
-        data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        matched_item = matched_item_by_row.get(id(obj))
+        if matched_item is not None:
+            data = matched_item
+        else:
+            data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
         raw = str((data or {}).get("category") or "etc").strip()
         return raw if raw in CATEGORY_KEYS else "etc"
 
@@ -7515,6 +7945,7 @@ def plan_inventory_sync(
             if candidate_matches_existing_row(item, row):
                 matched = True
                 matched_row_ids.add(id(row))
+                matched_item_by_row.setdefault(id(row), item)
         if matched:
             continue
         if not _has_valid_ai_summary(item):
@@ -7624,10 +8055,29 @@ def plan_inventory_sync(
     for pos, item in zip(open_positions, chosen_new):
         assignments.append((pos, item, removed_by_pos.pop(pos, None)))
 
+    metadata_updates: list[tuple[dict, dict]] = []
+    for row in kept_rows:
+        matched_item = matched_item_by_row.get(id(row))
+        if matched_item is None:
+            continue
+        old_data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        if any(
+            old_data.get(field) != matched_item.get(field)
+            for field in (
+                "category",
+                "categoryLabel",
+                "categorySource",
+                "sourceCategory",
+                "sourceCategoryChecked",
+            )
+        ):
+            metadata_updates.append((row, matched_item))
+
     return {
         "kept_rows": kept_rows,
         "removed_rows": removed_rows,
         "assignments": assignments,
+        "metadata_updates": metadata_updates,
     }
 
 
@@ -7662,6 +8112,36 @@ def _sync_inventory_mode(
     upserts: list[dict] = []
     replacements = 0
     used_occupants: set[int] = set()
+
+    # 기존 행의 카테고리/원문 섹션 메타데이터가 바뀐 경우 본문은 유지하고 메타만 갱신한다.
+    for row, matched_item in plan.get("metadata_updates", []):
+        old_keyword = str(row.get("keyword") or "").strip()
+        if not old_keyword:
+            continue
+        updated_data = dict(row.get("data") or {})
+        for field in (
+            "category",
+            "categoryLabel",
+            "categorySource",
+            "sourceCategory",
+            "sourceCategoryChecked",
+        ):
+            value = matched_item.get(field)
+            if value is None or value == "":
+                updated_data.pop(field, None)
+            else:
+                updated_data[field] = value
+        encoded = urllib.parse.quote(old_keyword, safe="")
+        try:
+            _supabase_request(
+                url,
+                key,
+                f"/rest/v1/inventory_items?mode=eq.{mode}&keyword=eq.{encoded}",
+                method="PATCH",
+                payload={"data": updated_data},
+            )
+        except Exception:
+            pass
 
     for position, item, occupant in plan["assignments"]:
         keyword = str(item.get("keyword") or "").strip()

@@ -184,7 +184,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const pendingTabAnimRef = useRef<{
     direction: "next" | "prev";
     offset: number;
+    jump?: boolean;
   } | null>(null);
+  const tabsTrackRef = useRef<HTMLDivElement | null>(null);
+  const tabIndicatorRef = useRef<HTMLSpanElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
 
@@ -217,7 +220,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const selectTabRef = useRef<
     (
       tab: TabId,
-      pending?: { direction: "next" | "prev"; offset: number }
+      pending?: { direction: "next" | "prev"; offset: number; jump?: boolean }
     ) => void
   >(() => {});
   const lastTouchActivateRef = useRef(0);
@@ -882,12 +885,66 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return [build(prevTabId), build(activeTab), build(nextTabId)];
   }, [data, activeTab, prevTabId, nextTabId, list, rects, size.w, size.h]);
 
-  /* 활성 탭이 화면 밖이면 가로 스크롤로 보이게 한다. */
+  /* 활성 탭이 화면 밖에 있을 때만 탭 바를 부드럽게 가로 스크롤한다. */
   useEffect(() => {
-    const tabEl = tabsRef.current?.querySelector<HTMLElement>(
+    const nav = tabsRef.current;
+    const tabEl = nav?.querySelector<HTMLElement>(
       `[data-tab="${activeTab}"]`
     );
-    tabEl?.scrollIntoView({ block: "nearest", inline: "center" });
+    if (!nav || !tabEl) return;
+    const navRect = nav.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    const margin = 12;
+    if (
+      tabRect.left >= navRect.left + margin &&
+      tabRect.right <= navRect.right - margin
+    ) {
+      return;
+    }
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const nextLeft =
+      nav.scrollLeft +
+      (tabRect.left - navRect.left) -
+      (nav.clientWidth - tabRect.width) / 2;
+    nav.scrollTo({
+      left: Math.max(0, nextLeft),
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [activeTab]);
+
+  /* 활성 탭 위의 파란 알약 인디케이터를 버튼 위치로 부드럽게 이동한다. */
+  useBrowserLayoutEffect(() => {
+    const track = tabsTrackRef.current;
+    const indicator = tabIndicatorRef.current;
+    if (!track || !indicator) return;
+    const update = () => {
+      const btn = track.querySelector<HTMLElement>(
+        `[data-tab="${activeTabRef.current}"]`
+      );
+      if (!btn) return;
+      indicator.style.width = `${btn.offsetWidth}px`;
+      indicator.style.height = `${btn.offsetHeight}px`;
+      indicator.style.transform = `translate3d(${btn.offsetLeft}px, ${btn.offsetTop}px, 0)`;
+      indicator.style.opacity = "1";
+    };
+    update();
+    const raf = window.requestAnimationFrame(update);
+    window.addEventListener("resize", update);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update);
+      observer.observe(track);
+    }
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(update).catch(() => undefined);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
   }, [activeTab]);
 
   /* 선택 항목이 현재 탭 목록에서 사라지면 해제 */
@@ -1026,7 +1083,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const selectTab = (
     next: TabId,
-    pending?: { direction: "next" | "prev"; offset: number }
+    pending?: { direction: "next" | "prev"; offset: number; jump?: boolean }
   ) => {
     if (next === activeTabRef.current) return;
     const currentIndex = TABS.findIndex(
@@ -1036,6 +1093,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     pendingTabAnimRef.current = pending ?? {
       direction: nextIndex >= currentIndex ? "next" : "prev",
       offset: 0,
+      jump: Math.abs(nextIndex - currentIndex) > 1,
     };
     activeTabRef.current = next;
     foldRunRef.current += 1;
@@ -1075,6 +1133,37 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduceMotion) {
       swipeAnimatingRef.current = false;
+      return;
+    }
+    if (pending.jump) {
+      // 멀리 떨어진 탭을 바로 누르면 중간 탭이 스쳐 지나가지 않도록
+      // 새 탭 페이지를 제자리에서 부드럽게 페이드·슬라이드로 표시한다.
+      const activeSection = track.querySelector<HTMLElement>(
+        '.mode-page:not([aria-hidden="true"])'
+      );
+      if (activeSection) {
+        activeSection
+          .getAnimations()
+          .forEach((animation) => animation.cancel());
+        swipeAnimatingRef.current = true;
+        const fade = activeSection.animate(
+          [
+            { opacity: 0, transform: "translate3d(0px, 6px, 0)" },
+            { opacity: 1, transform: "translate3d(0px, 0, 0)" },
+          ],
+          {
+            duration: 220,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }
+        );
+        fade.finished
+          .catch(() => undefined)
+          .finally(() => {
+            swipeAnimatingRef.current = false;
+          });
+      } else {
+        swipeAnimatingRef.current = false;
+      }
       return;
     }
     const startX =
@@ -1507,22 +1596,29 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         className="category-tabs shrink-0"
         inert={detailOpen || undefined}
       >
-        {TABS.map((tab) => {
-          const active = tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              data-tab={tab.id}
-              aria-selected={active}
-              onClick={() => selectTab(tab.id)}
-              className={`category-tab${active ? " is-active" : ""}`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+        <div ref={tabsTrackRef} className="category-tab-track">
+          <span
+            ref={tabIndicatorRef}
+            className="category-tab-indicator"
+            aria-hidden="true"
+          />
+          {TABS.map((tab) => {
+            const active = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                data-tab={tab.id}
+                aria-selected={active}
+                onClick={() => selectTab(tab.id)}
+                className={`category-tab${active ? " is-active" : ""}`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {fetchError ? (

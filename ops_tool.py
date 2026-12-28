@@ -107,10 +107,6 @@ class Settings:
             total += value
         if total < 1:
             raise ValueError("카테고리별 수집 갯수를 하나 이상 1개 이상으로 설정하세요.")
-        if total > INVENTORY_MAX:
-            raise ValueError(
-                f"카테고리별 수집 갯수 합계는 {INVENTORY_MAX}개 이하여야 합니다. (현재 {total}개)"
-            )
         if not (BREAKING_LIMIT_MIN <= self.breaking_limit <= BREAKING_LIMIT_MAX):
             raise ValueError(
                 f"속보 갯수는 {BREAKING_LIMIT_MIN}~{BREAKING_LIMIT_MAX} 사이여야 합니다."
@@ -905,7 +901,7 @@ class OpsToolApp:
         cat_header.columnconfigure(0, weight=1)
         ttk.Label(
             cat_header,
-            text="카테고리별 수집 갯수 (0=제외 · 합계 최대 30)",
+            text="카테고리별 수집 갯수 (0=제외 · 합계 제한 없음)",
             style="Muted.TLabel",
         ).grid(row=0, column=0, sticky="w")
         for idx, key in enumerate(fetch.CATEGORY_KEYS):

@@ -22,7 +22,6 @@ export async function GET() {
       settings,
       categoryLimitMin: CATEGORY_LIMIT_MIN,
       categoryLimitMax: CATEGORY_LIMIT_MAX,
-      totalLimitMax: INVENTORY_MAX,
       refreshIntervalMin: REFRESH_INTERVAL_MIN,
       refreshIntervalMax: REFRESH_INTERVAL_MAX,
       foldDurationMin: FOLD_DURATION_MIN,
@@ -43,7 +42,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: false,
-          error: `설정값이 올바르지 않습니다. 카테고리별 갯수는 ${CATEGORY_LIMIT_MIN}~${CATEGORY_LIMIT_MAX}, 합계는 1~${INVENTORY_MAX}, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}초 이상이어야 합니다.`,
+          error: `설정값이 올바르지 않습니다. 카테고리별 갯수는 ${CATEGORY_LIMIT_MIN}~${CATEGORY_LIMIT_MAX}이고 하나 이상 1개 이상이어야 하며, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}초 이상이어야 합니다.`,
         },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );

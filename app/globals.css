@@ -1932,9 +1932,7 @@ body.folding .tile:hover .tile-photo img {
 
 /* 카테고리 탭 (헤더 아래 · 타일 위) */
 .category-tabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: block;
   padding: 2px 20px 8px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1948,7 +1946,35 @@ body.folding .tile:hover .tile-photo img {
   display: none;
 }
 
+.category-tab-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  height: 30px;
+}
+
+.category-tab-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: 0;
+  height: 30px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  box-shadow: 0 2px 14px rgba(56, 189, 248, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, width;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}
+
 .category-tab {
+  position: relative;
+  z-index: 1;
   flex: none;
   height: 30px;
   padding: 0 12px;
@@ -1962,19 +1988,16 @@ body.folding .tile:hover .tile-photo img {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease,
-    border-color 0.15s ease;
+  transition: color 160ms ease, background 160ms ease;
 }
 
-.category-tab:hover {
+.category-tab:not(.is-active):hover {
   color: #e2e8f0;
   background: #111927;
 }
 
 .category-tab.is-active {
   color: #ffffff;
-  background: linear-gradient(135deg, #38bdf8, #2563eb);
-  box-shadow: 0 2px 14px rgba(56, 189, 248, 0.35);
 }
 
 .category-tab:focus-visible {
@@ -2001,8 +2024,12 @@ body.folding .tile:hover .tile-photo img {
 
 @media (max-width: 860px) {
   .category-tabs {
-    gap: 5px;
     padding: 2px 12px 7px;
+  }
+
+  .category-tab-track {
+    gap: 5px;
+    height: 28px;
   }
 
   .category-tab {
@@ -2953,5 +2980,11 @@ body.folding .tile:hover .tile-photo img {
 @media (prefers-reduced-motion: reduce) {
   .sk-line::after {
     animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .category-tab-indicator {
+    transition: none;
   }
 }

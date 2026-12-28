@@ -28,7 +28,8 @@
   - 콘텐츠 카테고리 탭은 카테고리별로 수집된 항목만 표시
   - 활성 탭은 파란 알약으로 강조하고 탭 선택 시 URL `?tab=`에 반영
   - 모바일에서는 이전·현재·다음 탭 3페이지를 가로 트랙으로 두고, 타일 영역을 좌우로 스와이프하면 손가락을 따라 페이지가 움직인 뒤 이어서 안착 (첫/마지막 탭에서는 저항만 적용)
-  - 탭을 직접 눌러 이동할 때도 같은 방향으로 부드럽게 슬라이드
+  - 인접 탭을 누르면 같은 방향으로 이어서 슬라이드하고, 멀리 떨어진 탭을 누르면 중간 탭을 거치지 않고 새 탭이 부드럽게 페이드·슬라이드로 표시
+  - 활성 탭의 파란 알약은 버튼 사이를 부드럽게 이동하고, 선택 탭이 화면 밖이면 탭 바만 부드럽게 가로 스크롤
 - 기사 선택은 URL에 반영되며 뒤로가기로 상세 닫기 가능
 - 페이지는 단일 타일 맵으로 동작하며, 탭마다 별도 페이지를 미리 렌더링하지 않음
 
@@ -121,6 +122,8 @@
 
 ### 기사 본문 데이터
 - `aiSummary`(본문 HTML), `aiTitle`, `content`, `summary`, `image`, `originalUrl`/`url`, `sources`, `related`, `videos`, `category` 등 사용
+- 카테고리는 **원문 기사 페이지의 섹션 정보를 우선 사용**(네이버 뉴스 섹션 코드, `article:section` 메타, JSON-LD `articleSection`, 네이트 `mid`, 언론사 URL 섹션 경로 등)하고, 원문에서 확인할 수 없을 때만 키워드 기반 분류로 보완
+  - 원문 섹션/카테고리 결과는 `content_cache.json`에 캐시하고 기존 인벤토리 행에도 카테고리 메타데이터를 갱신
 - 원문 기사 본문을 추출해 `content`에 약 10~15줄(최대 700자) 저장. 원문 접근이 안 되면 같은 이슈 관련 기사로 보완하고, 없으면 요약 사용
 - 각 타일 대표 사진은 원문 기사 `og:image` URL을 직접 사용하며, 실패하면 단색 타일 유지
 
@@ -183,7 +186,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ### 테이블
 - `inventory_items` — `(mode, keyword)` PK. 카테고리 수집(핫뉴스 선별 대상)과 실검 항목별 1행 저장
   - `mode` (`news` = 카테고리별 수집 인벤토리, `search` = 실검 수집 인벤토리), `keyword`, `position`, `rank`, `data`(항목 jsonb), `first_seen_at`, `updated_at`
-  - `news` 인벤토리는 카테고리별 수집 갯수 한도(각 0~10, 합계 최대 30개)를 적용하고, 수집된 항목 중 `hot_limit`개를 점수 순으로 핫뉴스 선별
+  - `news` 인벤토리는 카테고리별 수집 갯수 한도(각 0~10, 합계 제한 없음)를 적용하고, 수집된 항목 중 `hot_limit`개를 점수 순으로 핫뉴스 선별
   - `search` 인벤토리는 실검 갯수 한도(10~30개)를 적용
   - **고정 슬롯 인벤토리**: 한 번 자리를 잡은 키워드는 목록에 남아 있는 한 기존 `position`과 저장된 기사 데이터를 유지
   - 키워드가 목록에서 빠지면 그 빈 슬롯을 새 키워드가 채움 (기존 타일 재정렬 없음)
@@ -194,7 +197,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - `readArticle` 시 아카이브 데이터에 본문이 없으면 인벤토리에서 보완
   - 아카이브에 없으면 현재 인벤토리에서 `id`로 역조회
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
-  - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `realestate`, `society`, `health`, `education`, `etc` 각 0~10, 합계 1~30)
+  - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `realestate`, `society`, `health`, `education`, `etc` 각 0~10, 합계 제한 없음)
   - `meta.crawlCategories`: 수집 갯수가 1 이상인 카테고리 목록 (호환용)
 - `app_settings` — `id = 1` 단일 행. `news_limit`(핫뉴스 갯수 10~30), `search_limit`(실검 갯수 10~30), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100ms 이상, 기본 1440 → 운영툴에서는 초 단위 0.1초 이상). 카테고리별 수집 갯수는 `inventory_state.meta.categoryLimits`에 저장
 
@@ -247,7 +250,7 @@ cd /Users/kyd/projects/hot_news
 
 - 프로젝트 전용 가상환경 `.venv` (Python 3.14 + tkinter)가 준비되어 있다.
 - Python 표준 라이브러리(tkinter)만 사용한다. 별도 pip 패키지가 필요 없다.
-- **인벤토리·주기 설정**: 핫뉴스 갯수(10~30), 실검 갯수(10~30), 카테고리별 수집 갯수(정치·국제·IT·과학·연예·스포츠·경제·부동산·사회·건강·의료·교육·기타, 각 0~10·합계 최대 30), 수집 주기(10~3600초), 타일 접힘 시간(0.1초 이상)을 Supabase에 저장
+- **인벤토리·주기 설정**: 핫뉴스 갯수(10~30), 실검 갯수(10~30), 카테고리별 수집 갯수(정치·국제·IT·과학·연예·스포츠·경제·부동산·사회·건강·의료·교육·기타, 각 0~10·합계 제한 없음), 수집 주기(10~3600초), 타일 접힘 시간(0.1초 이상)을 Supabase에 저장
 - **지금 수집**: 즉시 `fetch.py` 크롤링 실행 후 변경분만 Supabase 인벤토리에 반영
 - **자동 수집 시작/중지**: 설정 주기마다 자동 크롤링, 다음 수집까지 남은 시간 표시
 - **핫뉴스/검색순위 탭**: 현재 Supabase 인벤토리 목록 조회 (행 더블클릭 시 원문 열기)
