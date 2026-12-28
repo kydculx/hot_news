@@ -1889,7 +1889,30 @@ body.folding .tile:hover .tile-photo img {
 .category-tabs-wrap {
   position: relative;
   flex: none;
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
   background: #0b0f16;
+  transition: grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.category-tabs-wrap.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.category-tabs-inner {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  transform: translateY(0);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.category-tabs-wrap.is-collapsed .category-tabs-inner {
+  transform: translateY(-100%);
 }
 
 .category-tabs-fade {
@@ -2980,7 +3003,9 @@ body.folding .tile:hover .tile-photo img {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .category-tab-indicator {
+  .category-tab-indicator,
+  .category-tabs-wrap,
+  .category-tabs-inner {
     transition: none;
   }
 }

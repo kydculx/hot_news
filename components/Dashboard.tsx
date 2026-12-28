@@ -272,6 +272,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
+  const [tabsHidden, setTabsHidden] = useState(false);
+  const tabsAnimatingRef = useRef(false);
   const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
@@ -345,6 +347,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       );
       const w = el.clientWidth;
       const h = el.clientHeight;
+      // 카테고리 바 접힘/펼침 애니메이션 중간 높이 변화는 무시하고 끝난 뒤 한 번만 반영한다.
+      if (tabsAnimatingRef.current && sizeRef.current.w === w) return;
       if (sizeRef.current.w === w && sizeRef.current.h === h) return;
       sizeRef.current = { w, h };
       // 창 크기 변경 중에는 타일 위치 전환(0.7초)을 끄고 즉시 중앙 정렬한다.
@@ -1074,11 +1078,63 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     layoutMode,
   ]);
 
-  /* 탭을 바꾸면 새 타일 화면은 맨 위에서 시작한다. */
+  /* 탭을 바꾸면 새 타일 화면은 맨 위에서 시작하고 카테고리 바를 다시 표시한다. */
   useEffect(() => {
     const map = mapRef.current;
     if (map) map.scrollTop = 0;
+    setTabsHidden(false);
   }, [activeTab]);
+
+  /* 타일을 아래로 스크롤하면 카테고리 바를 위로 접어 숨기고,
+     위로 스크롤하면 다시 자연스럽게 내린다. */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let raf = 0;
+    let lastTop = map.scrollTop;
+    let accumulated = 0;
+    const apply = () => {
+      raf = 0;
+      const top = map.scrollTop;
+      const delta = top - lastTop;
+      lastTop = top;
+      if (top <= 4) {
+        accumulated = 0;
+        setTabsHidden(false);
+        return;
+      }
+      if (delta === 0) return;
+      if ((delta > 0) !== (accumulated > 0)) accumulated = 0;
+      accumulated += delta;
+      if (accumulated > 14 && top > 24) {
+        accumulated = 0;
+        setTabsHidden(true);
+      } else if (accumulated < -14) {
+        accumulated = 0;
+        setTabsHidden(false);
+      }
+    };
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(apply);
+    };
+    map.addEventListener("scroll", onScroll, { passive: true });
+    if (map.scrollTop <= 4) setTabsHidden(false);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      map.removeEventListener("scroll", onScroll);
+    };
+  }, [activeTab]);
+
+  /* 카테고리 바 접힘/펼침이 끝나면 맵 높이를 다시 측정한다. */
+  useBrowserLayoutEffect(() => {
+    tabsAnimatingRef.current = true;
+    const timer = window.setTimeout(() => {
+      tabsAnimatingRef.current = false;
+      window.dispatchEvent(new Event("resize"));
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [tabsHidden]);
 
   /* 활성 탭이 화면 밖에 있을 때만 탭 바를 부드럽게 가로 스크롤한다. */
   useEffect(() => {
@@ -2013,9 +2069,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       </header>
 
       <div
-        className="category-tabs-wrap shrink-0"
-        inert={overlayOpen || undefined}
+        className={`category-tabs-wrap shrink-0${tabsHidden ? " is-collapsed" : ""}`}
+        inert={overlayOpen || tabsHidden || undefined}
       >
+        <div className="category-tabs-inner">
         <nav
           ref={tabsRef}
           role="tablist"
@@ -2050,6 +2107,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           className={`category-tabs-fade${tabFadeRight ? " is-visible" : ""}`}
           aria-hidden="true"
         />
+        </div>
       </div>
 
       {fetchError ? (
