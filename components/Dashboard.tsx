@@ -828,7 +828,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       indicator.classList.remove("is-loading");
     }
     if (pullTextRef.current) {
-      pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+      pullTextRef.current.textContent = "당겨서 새로고침";
     }
   }, [refreshing]);
 
@@ -1842,8 +1842,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         if (pullTextRef.current) {
           pullTextRef.current.textContent =
             distance >= PULL_REFRESH_THRESHOLD
-              ? "놓으면 현재 탭 새로고침"
-              : "당겨서 현재 탭 새로고침";
+              ? "놓으면 새로고침"
+              : "당겨서 새로고침";
         }
         return;
       }
@@ -1913,7 +1913,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             indicator.classList.add("is-loading");
           }
           if (pullTextRef.current) {
-            pullTextRef.current.textContent = "현재 탭 새로고침 중…";
+            pullTextRef.current.textContent = "새로고침 중…";
           }
           void refreshActiveTabRef.current().then((started) => {
             if (started) return;
@@ -1925,7 +1925,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               ind.classList.remove("is-loading");
             }
             if (pullTextRef.current) {
-              pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+              pullTextRef.current.textContent = "당겨서 새로고침";
             }
           });
         } else {
@@ -1935,7 +1935,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             indicator.classList.remove("is-loading");
           }
           if (pullTextRef.current) {
-            pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+            pullTextRef.current.textContent = "당겨서 새로고침";
           }
         }
         window.setTimeout(() => {
@@ -2232,7 +2232,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                       >
                         <span className="pull-refresh-spinner" />
                         <span ref={pullTextRef}>
-                          당겨서 현재 탭 새로고침
+                          당겨서 새로고침
                         </span>
                       </div>
                     ) : null}
