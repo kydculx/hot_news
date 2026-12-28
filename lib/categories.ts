@@ -1,0 +1,120 @@
+import type { AppData, Item, Mode } from "./types";
+
+export type ContentCategory =
+  | "politics"
+  | "world"
+  | "tech"
+  | "culture"
+  | "economy"
+  | "realestate"
+  | "society"
+  | "health"
+  | "education"
+  | "etc";
+
+export type TabId = "all" | Mode | ContentCategory;
+
+export const CATEGORY_KEYS: ContentCategory[] = [
+  "politics",
+  "world",
+  "tech",
+  "culture",
+  "economy",
+  "realestate",
+  "society",
+  "health",
+  "education",
+  "etc",
+];
+
+export const CATEGORY_LABELS: Record<ContentCategory, string> = {
+  politics: "정치",
+  world: "국제",
+  tech: "IT·과학",
+  culture: "연예·스포츠",
+  economy: "경제",
+  realestate: "부동산",
+  society: "사회",
+  health: "건강·의료",
+  education: "교육",
+  etc: "기타",
+};
+
+export const TABS: { id: TabId; label: string }[] = [
+  { id: "all", label: "전체" },
+  { id: "news", label: "핫뉴스" },
+  { id: "search", label: "실검" },
+  ...CATEGORY_KEYS.map((key) => ({ id: key, label: CATEGORY_LABELS[key] })),
+];
+
+export function isTabId(value: unknown): value is TabId {
+  return (
+    typeof value === "string" &&
+    (value === "all" ||
+      value === "news" ||
+      value === "search" ||
+      (CATEGORY_KEYS as string[]).includes(value))
+  );
+}
+
+export function normalizeCategoryKey(value: unknown): ContentCategory {
+  const key = String(value || "").trim();
+  return (CATEGORY_KEYS as string[]).includes(key)
+    ? (key as ContentCategory)
+    : "etc";
+}
+
+function normalizeKeyword(value: string): string {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** 핫뉴스와 실검을 순위 순서대로 번갈아 합치고 같은 키워드는 한 번만 남긴다. */
+export function mergeSourceItems(news: Item[], search: Item[]): Item[] {
+  const merged: Item[] = [];
+  const seen = new Set<string>();
+  const max = Math.max(news.length, search.length);
+  for (let index = 0; index < max; index += 1) {
+    for (const item of [news[index], search[index]]) {
+      if (!item) continue;
+      const key = normalizeKeyword(item.keyword);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export function getSourceItems(data: AppData, mode: Mode): Item[] {
+  if (mode === "search") {
+    return (data.searchCombined ?? data.search)?.items ?? [];
+  }
+  return data.items ?? [];
+}
+
+export function getTabItems(data: AppData, tab: TabId): Item[] {
+  const news = getSourceItems(data, "news");
+  const search = getSourceItems(data, "search");
+  if (tab === "news") return news;
+  if (tab === "search") return search;
+  const merged = mergeSourceItems(news, search);
+  if (tab === "all") return merged;
+  return merged.filter((item) => normalizeCategoryKey(item.category) === tab);
+}
+
+export function buildTabUrl(
+  tab: TabId,
+  keyword: string | null,
+  currentHref: string
+): string {
+  const url = new URL(currentHref);
+  if (/^\/news\/[a-f0-9]{16}\/?$/.test(url.pathname)) {
+    url.pathname = "/";
+  }
+  if (tab === "all") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", tab);
+  url.searchParams.delete("mode");
+  if (keyword) url.searchParams.set("article", keyword);
+  else url.searchParams.delete("article");
+  return url.pathname + url.search + url.hash;
+}

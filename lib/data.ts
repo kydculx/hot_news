@@ -2,6 +2,11 @@ import { promises as fs } from "fs";
 import path from "path";
 
 import { articleId } from "./articles";
+import { CATEGORY_LABELS, normalizeCategoryKey } from "./categories";
+import {
+  categoryLimitsTotal,
+  parseCategoryLimits,
+} from "./inventory-limits";
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
 import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
@@ -69,10 +74,15 @@ function readBreaking(value: unknown): BreakingNewsItem[] | undefined {
 }
 
 function normalizeItem(row: InventoryItemRow): Item {
+  const mode: Mode = row.mode === "search" ? "search" : "news";
+  const category = normalizeCategoryKey(row.data?.category);
   return {
     ...row.data,
     keyword: row.data?.keyword || row.keyword,
     rank: row.data?.rank ?? row.rank,
+    category,
+    categoryLabel: row.data?.categoryLabel || CATEGORY_LABELS[category],
+    mode,
   };
 }
 
@@ -80,17 +90,18 @@ function normalizeListRow(row: InventoryListRow): Item {
   const item: Item = {
     keyword: row.keyword || "",
     rank: row.rank,
+    mode: row.mode === "search" ? "search" : "news",
+    category: normalizeCategoryKey(row.category),
   };
   if (typeof row.title === "string" && row.title) item.title = row.title;
   if (typeof row.aiTitle === "string" && row.aiTitle) item.aiTitle = row.aiTitle;
   if (typeof row.url === "string" && row.url) item.url = row.url;
   if (typeof row.image === "string" && row.image) item.image = row.image;
   if (typeof row.state === "string" && row.state) item.state = row.state;
-  if (typeof row.category === "string" && row.category) {
-    item.category = row.category;
-  }
   if (typeof row.categoryLabel === "string" && row.categoryLabel) {
     item.categoryLabel = row.categoryLabel;
+  } else {
+    item.categoryLabel = CATEGORY_LABELS[item.category as keyof typeof CATEGORY_LABELS];
   }
   if (typeof row.urlSource === "string" && row.urlSource) {
     item.urlSource = row.urlSource;
@@ -170,10 +181,12 @@ function buildSupabaseData(
     typeof state.synced_at === "string" && state.synced_at.trim()
       ? state.synced_at
       : updatedAt;
+  const categoryLimits = parseCategoryLimits(meta.categoryLimits) ?? undefined;
 
   return {
     updatedAt,
     serverUpdatedAt,
+    categoryLimits,
     source: metaString("source"),
     sourceNames:
       meta.sourceNames && typeof meta.sourceNames === "object"
@@ -292,6 +305,8 @@ async function readLocalData(): Promise<AppData> {
 function withArticleIds(items: Item[], mode: Mode): Item[] {
   return items.map((item) => ({
     ...item,
+    mode,
+    category: normalizeCategoryKey(item.category),
     articleId: item.keyword ? articleId(mode, item.keyword) : undefined,
   }));
 }
@@ -319,6 +334,7 @@ function attachArticleIds(data: AppData): AppData {
 export function toHomeListData(data: AppData): AppData {
   const trimItem = (item: Item): Item => ({
     keyword: item.keyword,
+    mode: item.mode,
     articleId: item.articleId,
     rank: item.rank,
     title: item.title,
@@ -347,6 +363,7 @@ export function toHomeListData(data: AppData): AppData {
     foldDurationMs: data.foldDurationMs,
     newsLimit: data.newsLimit,
     searchLimit: data.searchLimit,
+    categoryLimits: data.categoryLimits,
     source: data.source,
     items: (data.items ?? []).map(trimItem),
     breaking: data.breaking,
@@ -371,12 +388,14 @@ export async function readHomeListData(
     data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings(revalidate, fresh);
+  const totalLimit = categoryLimitsTotal(settings.categoryLimits);
   return toHomeListData(
     attachArticleIds({
       ...data,
       foldDurationMs: Math.round(settings.foldDurationSec * 1000),
-      newsLimit: settings.newsLimit,
-      searchLimit: settings.searchLimit,
+      categoryLimits: settings.categoryLimits,
+      newsLimit: totalLimit,
+      searchLimit: totalLimit,
     })
   );
 }
@@ -394,11 +413,13 @@ export async function readAppData(revalidate = 60): Promise<AppData> {
     data = filterSummarizedData(await readLocalData());
   }
   const settings = await readAppSettings(revalidate);
+  const totalLimit = categoryLimitsTotal(settings.categoryLimits);
   return attachArticleIds({
     ...data,
     foldDurationMs: Math.round(settings.foldDurationSec * 1000),
-    newsLimit: settings.newsLimit,
-    searchLimit: settings.searchLimit,
+    categoryLimits: settings.categoryLimits,
+    newsLimit: totalLimit,
+    searchLimit: totalLimit,
   });
 }
 

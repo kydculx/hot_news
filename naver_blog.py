@@ -515,6 +515,9 @@ _HASHTAG_CATEGORY_LABELS = {
     "tech": "IT과학",
     "entertainment": "연예",
     "sports": "스포츠",
+    "realestate": "부동산",
+    "health": "건강의료",
+    "education": "교육",
 }
 
 

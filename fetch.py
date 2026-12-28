@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 import time
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeoutError
 from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
@@ -59,7 +59,22 @@ INVENTORY_MIN = 10
 INVENTORY_MAX = 30
 DEFAULT_NEWS_LIMIT = 18
 DEFAULT_SEARCH_LIMIT = 18
+CATEGORY_LIMIT_MIN = 0
+CATEGORY_LIMIT_MAX = 10
+DEFAULT_CATEGORY_LIMITS = {
+    "politics": 2,
+    "world": 2,
+    "tech": 2,
+    "culture": 2,
+    "economy": 2,
+    "realestate": 2,
+    "society": 3,
+    "health": 1,
+    "education": 1,
+    "etc": 1,
+}
 _RUNTIME_LIMITS: tuple[int, int] | None = None
+_RUNTIME_CATEGORY_LIMITS: dict[str, int] | None = None
 _RUNTIME_CRAWL_CATEGORIES: set[str] | None = None
 IMAGE_CACHE_FILE = BASE_DIR / "image_cache.json"
 IMAGE_CACHE_VERSION = 3
@@ -87,13 +102,37 @@ CATEGORY_LABELS = {
     "tech": "IT·과학",
     "culture": "연예·스포츠",
     "economy": "경제",
+    "realestate": "부동산",
     "society": "사회",
+    "health": "건강·의료",
+    "education": "교육",
     "etc": "기타",
 }
-CATEGORY_KEYS = ["politics", "world", "tech", "culture", "economy", "society", "etc"]
+CATEGORY_KEYS = [
+    "politics",
+    "world",
+    "tech",
+    "culture",
+    "economy",
+    "realestate",
+    "society",
+    "health",
+    "education",
+    "etc",
+]
 
 # 먼저 매칭되는 카테고리가 우선순위를 갖는다 (동점일 때).
-CATEGORY_ORDER = ["politics", "world", "tech", "culture", "economy", "society"]
+CATEGORY_ORDER = [
+    "politics",
+    "world",
+    "tech",
+    "culture",
+    "economy",
+    "realestate",
+    "society",
+    "health",
+    "education",
+]
 CATEGORY_RULES = {
     "politics": """대통령 대통령실 국회 국회의원 정부 여당 야당 민주당 더불어민주당 국민의힘 국힘
         탄핵 헌재 헌법재판소 법원 대법원 대법관 검찰 특검 선거 공천 후보 장관 총리 청와대
@@ -121,6 +160,14 @@ CATEGORY_RULES = {
         아동 여성 폭행 성폭력 마약 음주 운전 교통 지하철 버스 택시 아파트 주민 시위
         집회 노동 파업 공항 군용기 촬영 관광객 관광 축제 추모식 술자리 흉기
         실종 사상 사상자""".split(),
+    "realestate": """부동산 집값 전세 월세 매매 분양 입주 청약 재개발 재건축
+        아파트 주택 오피스텔 상가 토지 전셋값 매매가 건설 시공사 주택연금""".split(),
+    "health": """건강 의료 병원 의사 간호사 질병 백신 치료 환자 수술 제약
+        의약품 감염병 독감 코로나 응급실 건강검진 암 치매 우울증 자살 예방접종
+        증상 부작용 임상시험 병상 약국 영양제""".split(),
+    "education": """교육 교육부 교육청 학교 대학 입시 대입 수능 내신 학원
+        교사 교수 학생 대학생 초등학교 중학교 고등학교 유치원 학부모 등록금
+        장학금 교육과정 학사 학위 전공 편입 재수 정시 수시""".split(),
 }
 
 # 고유명사·사건명처럼 카테고리를 강하게 결정하는 단어는 10배 가중치
@@ -135,7 +182,10 @@ CATEGORY_STRONG = {
     "culture": """배우 결혼 축구 야구 배드민턴 이강인 김도영 손흥민 서승재 김원호
         하정우 차정원""".split(),
     "economy": """코스피 코스닥 증시 부동산 관세 FTA 투자계획""".split(),
+    "realestate": """재개발 재건축 청약 부동산 집값 전세 아파트""".split(),
     "society": """공항 군용기 제주공항""".split(),
+    "health": """감염병 독감 응급실 의료 건강검진""".split(),
+    "education": """교육부 교육청 수능 입시 대입""".split(),
 }
 
 ZUM_URL = "https://search.zum.com/search.zum?method=uni&option=accu&qm=f_typing.top&query="
@@ -4257,12 +4307,12 @@ CATEGORY_WEIGHTS: dict[str, dict[str, int]] = {
             (
                 9,
                 "코스피 코스닥 증시 주식 배당 배당금 "
-                "주택연금 환율 금리",
+                "환율 금리",
             ),
             (
                 8,
                 "수출통제 탈세 국세청 세무조사 소비심리 "
-                "부동산 집값 대출 관세",
+                "대출 관세",
             ),
             (
                 6,
@@ -4275,9 +4325,51 @@ CATEGORY_WEIGHTS: dict[str, dict[str, int]] = {
             (
                 4,
                 "경제 산업 수출 수입 기업 자산 법인 자금 "
-                "창업 코인 방산 전세 월세 보험 총수 "
-                "원자재 지갑",
+                "창업 코인 방산 보험 총수 원자재 지갑",
             ),
+        ]
+    ),
+    "realestate": _category_weight_map(
+        [
+            (10, "재개발 재건축 청약"),
+            (9, "부동산 집값 전셋값 매매가 전세 월세 아파트"),
+            (
+                8,
+                "매매 분양 입주 주택 주택연금 오피스텔 상가 토지",
+            ),
+            (6, "건설 시공사 대출 규제대출"),
+            (4, "아파트값 집값_상승"),
+        ]
+    ),
+    "health": _category_weight_map(
+        [
+            (10, "감염병 독감 코로나19 코로나 응급실"),
+            (
+                9,
+                "건강 의료 병원 의사 간호사 질병 치료제 백신 환자 수술",
+            ),
+            (
+                8,
+                "제약 의약품 건강검진 암 치매 우울증 자살 예방접종 "
+                "임상시험",
+            ),
+            (6, "증상 부작용 병상 약국 의료진"),
+            (4, "영양제 다이어트 웰빙"),
+        ]
+    ),
+    "education": _category_weight_map(
+        [
+            (10, "교육부 교육청 수능 입시 대입"),
+            (
+                9,
+                "학교 대학 내신 학원 교사 교수 학생 대학생 "
+                "초등학교 중학교 고등학교 유치원 학부모 등록금",
+            ),
+            (
+                8,
+                "교육과정 학사 학위 전공 편입 재수 정시 수시 장학금",
+            ),
+            (5, "교육 학생회 동아리"),
         ]
     ),
     "society": _category_weight_map(
@@ -4323,7 +4415,10 @@ CATEGORY_WEIGHTS: dict[str, dict[str, int]] = {
 _CATEGORY_PRIORITY = [
     "politics",
     "economy",
+    "realestate",
     "society",
+    "health",
+    "education",
     "tech",
     "culture",
     "world",
@@ -6305,9 +6400,9 @@ def combine_search(sources: list[dict]) -> dict:
         )
 
     combined.sort(key=lambda x: (-x["score"], x["_best_rank"], -len(x["sources"])))
-    _, search_limit = get_inventory_limits()
+    total_limit = min(INVENTORY_MAX, sum(get_category_limits().values()))
     # 차단 도메인 제외 후에도 설정 갯수를 채우기 위해 여유분을 함께 둔다
-    items = combined[: search_limit + 5]
+    items = combined[: total_limit + 5]
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
         item.pop("_best_rank", None)
@@ -6559,8 +6654,11 @@ def match_docs(issues: list[dict], docs: list[dict], threshold: float = 0.14):
 # ---------------------------------------------------------------- aggregation
 def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     """5개 소스 병렬 수집 → 핵심어 클러스터링 → 점수화/정렬 → 쉬운 기사 생성."""
-    news_limit, search_limit = get_inventory_limits()
-    selected_categories = get_crawl_categories()
+    category_limits = get_category_limits()
+    selected_categories = {
+        key for key, value in category_limits.items() if value > 0
+    }
+    total_limit = min(INVENTORY_MAX, sum(category_limits.values()))
     breaking_limit, breaking_interval = get_breaking_settings()
     errors: list[str] = []
     status: dict = {}
@@ -6679,7 +6777,8 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     items: list[dict] = []
     selected_news_tokens: list[set[str]] = []
     used_news_keywords: set[str] = set()
-    news_pool_limit = news_limit + INVENTORY_CANDIDATE_BUFFER
+    news_pool_limit = total_limit + INVENTORY_CANDIDATE_BUFFER
+    news_pool_counts: dict[str, int] = defaultdict(int)
     for cluster in news_clusters:
         if len(items) >= news_pool_limit:
             break
@@ -6690,7 +6789,10 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         cluster_category = _cluster_category(
             keyword, cluster.get("rep"), cluster.get("members") or []
         )
-        if cluster_category not in selected_categories:
+        category_limit = category_limits.get(cluster_category, 0)
+        if cluster_category not in selected_categories or category_limit <= 0:
+            continue
+        if news_pool_counts[cluster_category] >= category_limit + 2:
             continue
         tokens = set(cluster["rep"].get("tokens") or set())
         if any(issues_similar_tokens(tokens, prev) for prev in selected_news_tokens):
@@ -6704,6 +6806,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         )
         used_news_keywords.add(norm_kw)
         selected_news_tokens.append(tokens)
+        news_pool_counts[cluster_category] += 1
         items.append(item)
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
@@ -6765,7 +6868,8 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     sc_items: list[dict] = []
     used_search_keywords: set[str] = set()
     selected_search_tokens: list[set[str]] = []
-    search_pool_limit = search_limit + INVENTORY_CANDIDATE_BUFFER
+    search_pool_limit = total_limit + INVENTORY_CANDIDATE_BUFFER
+    search_pool_counts: dict[str, int] = defaultdict(int)
     for candidate in search_candidates:
         if len(sc_items) >= search_pool_limit:
             break
@@ -6776,7 +6880,10 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         candidate_category = _cluster_category(
             keyword, candidate.get("rep"), candidate.get("members") or []
         )
-        if candidate_category not in selected_categories:
+        category_limit = category_limits.get(candidate_category, 0)
+        if candidate_category not in selected_categories or category_limit <= 0:
+            continue
+        if search_pool_counts[candidate_category] >= category_limit + 2:
             continue
         if any(issues_similar_tokens(candidate["tokens"], prev) for prev in selected_search_tokens):
             continue
@@ -6790,6 +6897,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         item["rank"] = len(sc_items) + 1
         used_search_keywords.add(norm_kw)
         selected_search_tokens.append(candidate["tokens"])
+        search_pool_counts[candidate_category] += 1
         sc_items.append(item)
 
     updated = now_kst().isoformat(timespec="seconds")
@@ -6954,18 +7062,24 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
 
     # AI 본문 요약이 없는 기사(원문 없음/메타 설명만 있음/요약 실패)는 이슈에서 제외한다.
     # 여유 후보까지 남겨 두어 기존 행과의 중복 매칭/정리 후에도 정원을 채울 수 있게 한다.
-    items = [
-        it
-        for it in items
-        if _has_valid_ai_summary(it)
-        and str(it.get("category") or "").strip() in selected_categories
-    ]
-    sc_items = [
-        it
-        for it in sc_items
-        if _has_valid_ai_summary(it)
-        and str(it.get("category") or "").strip() in selected_categories
-    ]
+    def cap_by_category(pool: list[dict]) -> list[dict]:
+        counts: dict[str, int] = defaultdict(int)
+        capped: list[dict] = []
+        for it in pool:
+            if not _has_valid_ai_summary(it):
+                continue
+            category = str(it.get("category") or "etc").strip()
+            limit_value = category_limits.get(category, 0)
+            if category not in selected_categories or limit_value <= 0:
+                continue
+            if counts[category] >= limit_value:
+                continue
+            counts[category] += 1
+            capped.append(it)
+        return capped
+
+    items = cap_by_category(items)
+    sc_items = cap_by_category(sc_items)
     for rank, item in enumerate(items, 1):
         item["rank"] = rank
     for rank, item in enumerate(sc_items, 1):
@@ -6981,9 +7095,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
     stats = {
         "docs": len(news_entries) + len(trend_entries),
         "issues": len(news_clusters),
-        "topics": min(len(items), news_limit),
+        "topics": min(len(items), total_limit),
         "matched": sum(1 for c in news_clusters if c["source_count"] >= 2),
-        "search": min(len(sc_items), search_limit),
+        "search": min(len(sc_items), total_limit),
         "images": image_count,
         "contents": content_count,
         "summaries": summary_count,
@@ -7001,6 +7115,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
             "limit": breaking_limit,
             "interval": breaking_interval,
         },
+        "categoryLimits": category_limits,
         "crawlCategories": [
             key for key in CATEGORY_KEYS if key in selected_categories
         ],
@@ -7056,48 +7171,120 @@ def _clamp_inventory_limit(value: object, default: int) -> int:
     return max(INVENTORY_MIN, min(INVENTORY_MAX, n))
 
 
-def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int, int]:
-    """운영툴 GUI에서 설정한 갯수를 현재 프로세스 수집 한도로 적용한다."""
-    global _RUNTIME_LIMITS
-    _RUNTIME_LIMITS = (
-        _clamp_inventory_limit(news_limit, DEFAULT_NEWS_LIMIT),
-        _clamp_inventory_limit(search_limit, DEFAULT_SEARCH_LIMIT),
-    )
-    return _RUNTIME_LIMITS
+def _clamp_category_limit(value: object, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(CATEGORY_LIMIT_MIN, min(CATEGORY_LIMIT_MAX, n))
 
 
-def get_inventory_limits() -> tuple[int, int]:
-    """운영툴이 저장한 app_settings(10~30)를 읽는다. 실패 시 기본 15/15."""
-    global _RUNTIME_LIMITS
-    if _RUNTIME_LIMITS is not None:
-        return _RUNTIME_LIMITS
-    news_limit = DEFAULT_NEWS_LIMIT
-    search_limit = DEFAULT_SEARCH_LIMIT
+def normalize_category_limits(
+    value: object, *, fallback: dict[str, int] | None = None
+) -> dict[str, int]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except Exception:
+            value = None
+    base = dict(fallback or DEFAULT_CATEGORY_LIMITS)
+    if not isinstance(value, dict):
+        return base
+    parsed: dict[str, int] = {}
+    for key in CATEGORY_KEYS:
+        if key in value:
+            parsed[key] = _clamp_category_limit(value.get(key), 0)
+        else:
+            parsed[key] = 0
+    remaining = INVENTORY_MAX
+    capped: dict[str, int] = {}
+    for key in CATEGORY_KEYS:
+        take = min(parsed[key], remaining)
+        capped[key] = take
+        remaining -= take
+    if sum(capped.values()) <= 0:
+        return base
+    return capped
+
+
+def set_category_limits(limits: object) -> dict[str, int]:
+    """운영툴 GUI에서 설정한 카테고리별 수집 갯수를 현재 프로세스에 적용한다."""
+    global _RUNTIME_CATEGORY_LIMITS, _RUNTIME_CRAWL_CATEGORIES
+    normalized = normalize_category_limits(limits)
+    _RUNTIME_CATEGORY_LIMITS = normalized
+    _RUNTIME_CRAWL_CATEGORIES = {
+        key for key, value in normalized.items() if value > 0
+    }
+    return dict(normalized)
+
+
+def get_category_limits() -> dict[str, int]:
+    """운영툴이 저장한 카테고리별 갯수(inventory_state.meta.categoryLimits)를 읽는다."""
+    global _RUNTIME_CATEGORY_LIMITS
+    if _RUNTIME_CATEGORY_LIMITS is not None:
+        return dict(_RUNTIME_CATEGORY_LIMITS)
+    limits = dict(DEFAULT_CATEGORY_LIMITS)
     url, key = _supabase_config()
     if url and key:
         try:
             rows = _supabase_request(
                 url,
                 key,
-                "/rest/v1/app_settings?id=eq.1&select=news_limit,search_limit",
+                "/rest/v1/inventory_state?id=eq.1&select=meta",
             )
             if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-                row = rows[0]
-                news_limit = _clamp_inventory_limit(
-                    row.get("news_limit"), DEFAULT_NEWS_LIMIT
-                )
-                search_limit = _clamp_inventory_limit(
-                    row.get("search_limit"), DEFAULT_SEARCH_LIMIT
-                )
+                meta = rows[0].get("meta")
+                if isinstance(meta, dict) and "categoryLimits" in meta:
+                    limits = normalize_category_limits(meta.get("categoryLimits"))
         except Exception as exc:
             print(
-                f"[supabase] settings read failed, using "
-                f"{DEFAULT_NEWS_LIMIT}/{DEFAULT_SEARCH_LIMIT}: {exc}",
+                f"[supabase] category limits read failed, using defaults: {exc}",
                 file=sys.stderr,
                 flush=True,
             )
-    _RUNTIME_LIMITS = (news_limit, search_limit)
-    return _RUNTIME_LIMITS
+    _RUNTIME_CATEGORY_LIMITS = limits
+    return dict(_RUNTIME_CATEGORY_LIMITS)
+
+
+def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int, int]:
+    """이전 총량 설정 호환용. 카테고리별 기본 비율로 총량을 분배한다."""
+    total = max(
+        _clamp_inventory_limit(news_limit, DEFAULT_NEWS_LIMIT),
+        _clamp_inventory_limit(search_limit, DEFAULT_SEARCH_LIMIT),
+    )
+    out = {key: 0 for key in CATEGORY_KEYS}
+    remaining = total
+    while remaining > 0:
+        progressed = False
+        for key in CATEGORY_KEYS:
+            if remaining <= 0:
+                break
+            target = max(1, DEFAULT_CATEGORY_LIMITS.get(key, 1))
+            if out[key] < min(CATEGORY_LIMIT_MAX, target):
+                out[key] += 1
+                remaining -= 1
+                progressed = True
+        if not progressed:
+            for key in CATEGORY_KEYS:
+                if remaining <= 0:
+                    break
+                if out[key] < CATEGORY_LIMIT_MAX:
+                    out[key] += 1
+                    remaining -= 1
+            break
+    set_category_limits(out)
+    return (
+        _clamp_inventory_limit(news_limit, DEFAULT_NEWS_LIMIT),
+        _clamp_inventory_limit(search_limit, DEFAULT_SEARCH_LIMIT),
+    )
+
+
+def get_inventory_limits() -> tuple[int, int]:
+    """이전 총량 API 호환용. 카테고리별 갯수 합계를 반환한다."""
+    total = min(INVENTORY_MAX, sum(get_category_limits().values()))
+    return (total, total)
 
 
 def normalize_crawl_categories(value: object) -> list[str]:
@@ -7122,27 +7309,10 @@ def set_crawl_categories(categories: object) -> list[str]:
 
 
 def get_crawl_categories() -> set[str]:
-    """운영툴에 저장된 크롤링 카테고리를 읽는다. 없으면 전체 카테고리."""
-    global _RUNTIME_CRAWL_CATEGORIES
-    if _RUNTIME_CRAWL_CATEGORIES is not None:
-        return set(_RUNTIME_CRAWL_CATEGORIES)
-    selected = list(CATEGORY_KEYS)
-    url, key = _supabase_config()
-    if url and key:
-        try:
-            rows = _supabase_request(
-                url,
-                key,
-                "/rest/v1/inventory_state?id=eq.1&select=meta",
-            )
-            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-                meta = rows[0].get("meta")
-                if isinstance(meta, dict) and "crawlCategories" in meta:
-                    selected = normalize_crawl_categories(meta.get("crawlCategories"))
-        except Exception:
-            pass
-    _RUNTIME_CRAWL_CATEGORIES = set(selected)
-    return set(_RUNTIME_CRAWL_CATEGORIES)
+    """카테고리별 수집 갯수가 1개 이상인 카테고리 집합."""
+    return {
+        key for key, value in get_category_limits().items() if value > 0
+    }
 
 
 def _supabase_request(
@@ -7256,11 +7426,11 @@ def _row_age_key(row: dict) -> tuple[str, str, int]:
 def plan_inventory_sync(
     existing_rows: list[dict],
     items: list[dict],
-    limit: int,
-    allowed_categories: set[str] | None = None,
+    category_limits: object,
 ) -> dict:
-    """기존 DB 항목을 우선 보존하고, 정원 초과 시 오래된 항목부터 정리해
-    새 항목을 빈 position에만 배치하는 계획을 만든다."""
+    """기존 DB 항목을 우선 보존하고 카테고리별 정원에 맞춰 새 항목을 배치한다."""
+    limits = normalize_category_limits(category_limits)
+    total_limit = min(INVENTORY_MAX, sum(limits.values()))
     all_rows = [
         row
         for row in (existing_rows or [])
@@ -7268,15 +7438,13 @@ def plan_inventory_sync(
     ]
     all_rows.sort(key=lambda row: int(row.get("position") or 0))
 
-    def row_allowed(row: dict) -> bool:
-        if allowed_categories is None:
-            return True
-        data = row.get("data") if isinstance(row.get("data"), dict) else {}
-        category = str(data.get("category") or "").strip()
-        return not category or category in allowed_categories
+    def item_category(obj: dict) -> str:
+        data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        raw = str((data or {}).get("category") or "etc").strip()
+        return raw if raw in CATEGORY_KEYS else "etc"
 
     def row_valid(row: dict) -> bool:
-        return _row_has_valid_summary(row) and row_allowed(row)
+        return _row_has_valid_summary(row)
 
     invalid_rows = [row for row in all_rows if not row_valid(row)]
     rows = [row for row in all_rows if row_valid(row)]
@@ -7292,6 +7460,9 @@ def plan_inventory_sync(
         keyword = str(item.get("keyword") or "").strip()
         if not keyword:
             continue
+        category = item_category(item)
+        if limits.get(category, 0) <= 0:
+            continue
         matched = False
         for row in rows:
             if candidate_matches_existing_row(item, row):
@@ -7299,10 +7470,6 @@ def plan_inventory_sync(
                 matched_row_ids.add(id(row))
         if matched:
             continue
-        if allowed_categories is not None:
-            item_category = str(item.get("category") or "").strip()
-            if item_category and item_category not in allowed_categories:
-                continue
         if not _has_valid_ai_summary(item):
             continue
         norm_keyword = re.sub(r"\s+", " ", keyword).strip().lower()
@@ -7320,30 +7487,59 @@ def plan_inventory_sync(
             accepted_tokens.append(tokens)
         new_candidates.append(item)
 
-    matched_rows = [row for row in rows if id(row) in matched_row_ids]
-    if len(matched_rows) > limit:
-        # 정원을 넘는 예외 상황에서도 가장 오래된 항목부터 정리한다.
-        for row in sorted(matched_rows, key=_row_age_key)[: len(matched_rows) - limit]:
-            matched_row_ids.discard(id(row))
-        matched_rows = [row for row in rows if id(row) in matched_row_ids]
+    # 카테고리별 정원을 넘는 매칭 행은 오래된(앞선) 것부터 제외한다.
+    matched_counts: dict[str, int] = defaultdict(int)
+    kept_matched_ids: set[int] = set()
+    for row in rows:
+        row_id = id(row)
+        if row_id not in matched_row_ids:
+            continue
+        category = item_category(row)
+        quota = limits.get(category, 0)
+        if matched_counts[category] >= quota:
+            continue
+        matched_counts[category] += 1
+        kept_matched_ids.add(row_id)
+    matched_row_ids = kept_matched_ids
+
+    chosen_new: list[dict] = []
+    chosen_counts: dict[str, int] = defaultdict(int, matched_counts)
+    for item in new_candidates:
+        category = item_category(item)
+        quota = limits.get(category, 0)
+        if chosen_counts[category] >= quota:
+            continue
+        chosen_new.append(item)
+        chosen_counts[category] += 1
 
     unmatched_rows = [row for row in rows if id(row) not in matched_row_ids]
-    max_new = max(0, limit - len(matched_rows))
-    chosen_new = new_candidates[:max_new]
+    unmatched_by_category: dict[str, list[dict]] = defaultdict(list)
+    for row in unmatched_rows:
+        unmatched_by_category[item_category(row)].append(row)
+    new_by_category: dict[str, int] = defaultdict(int)
+    for item in chosen_new:
+        new_by_category[item_category(item)] += 1
 
-    need_remove = max(0, len(rows) + len(chosen_new) - limit)
-    removed_ids: set[int] = set()
-    for row in sorted(unmatched_rows, key=_row_age_key):
-        if len(removed_ids) >= need_remove:
-            break
-        removed_ids.add(id(row))
+    removed_unmatched_ids: set[int] = set()
+    for category, rows_category in unmatched_by_category.items():
+        quota = limits.get(category, 0)
+        allowed_unmatched = max(
+            0,
+            quota
+            - matched_counts.get(category, 0)
+            - new_by_category.get(category, 0),
+        )
+        excess = max(0, len(rows_category) - allowed_unmatched)
+        for row in sorted(rows_category, key=_row_age_key)[:excess]:
+            removed_unmatched_ids.add(id(row))
 
     removed_rows = list(invalid_rows) + [
-        row for row in rows if id(row) in removed_ids
+        row for row in rows if id(row) in removed_unmatched_ids
     ]
-    kept_rows = [row for row in rows if id(row) not in removed_ids]
+    kept_rows = [
+        row for row in rows if id(row) not in removed_unmatched_ids
+    ]
 
-    # 비정상 position/중복 position은 정리한다.
     seen_positions: set[int] = set()
     safe_kept: list[dict] = []
     for row in sorted(
@@ -7357,18 +7553,19 @@ def plan_inventory_sync(
         except (TypeError, ValueError):
             pos = -1
         if id(row) in matched_row_ids:
-            # 기존 매칭 행은 어떤 경우에도 수정/삭제하지 않는다.
-            if 0 <= pos < limit:
+            if 0 <= pos < total_limit:
                 seen_positions.add(pos)
-            safe_kept.append(row)
-        elif 0 <= pos < limit and pos not in seen_positions:
+                safe_kept.append(row)
+            else:
+                removed_rows.append(row)
+        elif 0 <= pos < total_limit and pos not in seen_positions:
             seen_positions.add(pos)
             safe_kept.append(row)
         else:
             removed_rows.append(row)
     kept_rows = safe_kept
 
-    open_positions = [pos for pos in range(limit) if pos not in seen_positions]
+    open_positions = [pos for pos in range(total_limit) if pos not in seen_positions]
     removed_by_pos: dict[int, dict] = {}
     for row in removed_rows:
         try:
@@ -7394,7 +7591,7 @@ def _sync_inventory_mode(
     mode: str,
     items: list[dict],
     now_iso: str,
-    limit: int | None = None,
+    category_limits: object | None = None,
 ) -> tuple[int, int]:
     """한 모드 인벤토리를 동기화한다.
     기존 항목(같은 키워드/URL/유사 이슈)은 그대로 유지하고, 새 항목은 빈
@@ -7408,13 +7605,9 @@ def _sync_inventory_mode(
     if not isinstance(existing_rows, list):
         existing_rows = []
 
-    if limit is None:
-        news_limit, search_limit = get_inventory_limits()
-        limit = news_limit if mode == "news" else search_limit
-
-    plan = plan_inventory_sync(
-        existing_rows, items, limit, allowed_categories=get_crawl_categories()
-    )
+    if category_limits is None:
+        category_limits = get_category_limits()
+    plan = plan_inventory_sync(existing_rows, items, category_limits)
     upserts: list[dict] = []
     replacements = 0
     used_occupants: set[int] = set()
@@ -7584,12 +7777,16 @@ def sync_to_supabase(data: dict) -> dict:
             else None
         ) or data.get("updatedAt")
 
-        news_limit, search_limit = get_inventory_limits()
+        category_limits = (
+            normalize_category_limits(data.get("categoryLimits"))
+            if data.get("categoryLimits") is not None
+            else get_category_limits()
+        )
         news_upserts, news_removed = _sync_inventory_mode(
-            url, key, "news", news_items, now_iso, news_limit
+            url, key, "news", news_items, now_iso, category_limits
         )
         search_upserts, search_removed = _sync_inventory_mode(
-            url, key, "search", search_items, now_iso, search_limit
+            url, key, "search", search_items, now_iso, category_limits
         )
 
         include_breaking = "breaking" in data
@@ -7658,7 +7855,12 @@ def sync_to_supabase(data: dict) -> dict:
             "breaking": breaking_items,
             "breakingUpdatedAt": breaking_updated_at,
             "breakingSettings": breaking_settings,
-            "crawlCategories": normalize_crawl_categories(crawl_categories),
+            "categoryLimits": category_limits,
+            "crawlCategories": [
+                key
+                for key in CATEGORY_KEYS
+                if category_limits.get(key, 0) > 0
+            ],
             "stats": stats,
             "sourceStatus": source_status,
             "errors": data.get("errors"),

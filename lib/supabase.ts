@@ -52,6 +52,27 @@ export async function supabaseGet<T>(
   return (await res.json()) as T;
 }
 
+export async function supabasePatch(
+  config: SupabaseConfig,
+  pathAndQuery: string,
+  payload: unknown
+): Promise<void> {
+  const res = await fetch(`${config.url}${pathAndQuery}`, {
+    method: "PATCH",
+    headers: {
+      ...authHeaders(config),
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Supabase HTTP ${res.status} ${body.slice(0, 200)}`);
+  }
+}
+
 export async function supabaseUpsert(
   config: SupabaseConfig,
   pathAndQuery: string,

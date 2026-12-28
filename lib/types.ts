@@ -20,6 +20,8 @@ export interface ArticleVideo {
 
 export interface Item {
   keyword: string;
+  /** 목록에서 어느 수집 소스(핫뉴스/실검)에서 왔는지 나타낸다. */
+  mode?: Mode;
   articleId?: string;
   rank: number;
   title?: string;
@@ -72,6 +74,7 @@ export interface AppData {
   foldDurationMs?: number;
   newsLimit?: number;
   searchLimit?: number;
+  categoryLimits?: Record<string, number>;
   source?: string;
   items: Item[];
   breaking?: BreakingNewsItem[];
@@ -85,7 +88,11 @@ export interface AppData {
 
 export function getModeItems(data: AppData, mode: Mode): Item[] {
   if (mode === "search") {
-    return (data.searchCombined ?? data.search)?.items ?? [];
+    return ((data.searchCombined ?? data.search)?.items ?? []).map((item) =>
+      item.mode ? item : { ...item, mode: "search" }
+    );
   }
-  return data.items ?? [];
+  return (data.items ?? []).map((item) =>
+    item.mode ? item : { ...item, mode: "news" }
+  );
 }

@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { layoutBentoRects } from "@/lib/layout";
-import { DEFAULT_SETTINGS } from "@/lib/inventory-limits";
+import { DEFAULT_SLOT_COUNT } from "@/lib/inventory-limits";
 
 const useBrowserLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -14,7 +14,7 @@ interface TileLoadingGridProps {
 }
 
 export default function TileLoadingGrid({
-  slotCount = DEFAULT_SETTINGS.newsLimit,
+  slotCount = DEFAULT_SLOT_COUNT,
 }: TileLoadingGridProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });

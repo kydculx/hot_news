@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 
 import {
+  CATEGORY_LIMIT_MAX,
+  CATEGORY_LIMIT_MIN,
   FOLD_DURATION_MIN,
   INVENTORY_MAX,
-  INVENTORY_MIN,
   REFRESH_INTERVAL_MAX,
   REFRESH_INTERVAL_MIN,
   normalizeSettings,
@@ -19,8 +20,9 @@ export async function GET() {
     {
       ok: true,
       settings,
-      min: INVENTORY_MIN,
-      max: INVENTORY_MAX,
+      categoryLimitMin: CATEGORY_LIMIT_MIN,
+      categoryLimitMax: CATEGORY_LIMIT_MAX,
+      totalLimitMax: INVENTORY_MAX,
       refreshIntervalMin: REFRESH_INTERVAL_MIN,
       refreshIntervalMax: REFRESH_INTERVAL_MAX,
       foldDurationMin: FOLD_DURATION_MIN,
@@ -41,7 +43,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: false,
-          error: `설정값이 올바르지 않습니다. 갯수는 ${INVENTORY_MIN}~${INVENTORY_MAX}, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}초 이상이어야 합니다.`,
+          error: `설정값이 올바르지 않습니다. 카테고리별 갯수는 ${CATEGORY_LIMIT_MIN}~${CATEGORY_LIMIT_MAX}, 합계는 1~${INVENTORY_MAX}, 주기는 ${REFRESH_INTERVAL_MIN}~${REFRESH_INTERVAL_MAX}초, 접힘 시간은 ${FOLD_DURATION_MIN}초 이상이어야 합니다.`,
         },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );

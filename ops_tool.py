@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 import urllib.parse
 import webbrowser
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -52,36 +52,54 @@ def _format_seconds(seconds: float) -> str:
     return f"{seconds:.3f}".rstrip("0").rstrip(".")
 
 
-def _category_log_text(categories: tuple[str, ...] | list[str]) -> str:
-    selected = set(categories)
-    if selected == set(fetch.CATEGORY_KEYS):
-        return "전체"
-    labels = [
-        fetch.CATEGORY_LABELS.get(key, key)
+def _category_limit_log_text(limits: dict[str, int]) -> str:
+    parts = [
+        f"{fetch.CATEGORY_LABELS.get(key, key)} {int(limits.get(key, 0))}"
         for key in fetch.CATEGORY_KEYS
-        if key in selected
+        if int(limits.get(key, 0) or 0) > 0
     ]
-    return ", ".join(labels) if labels else "없음"
+    return ", ".join(parts) if parts else "없음"
 
 
 @dataclass
 class Settings:
-    news_limit: int = 18
-    search_limit: int = 18
+    category_limits: dict[str, int] = field(
+        default_factory=lambda: dict(fetch.DEFAULT_CATEGORY_LIMITS)
+    )
     refresh_interval: int = 60
     fold_duration_sec: float = DEFAULT_FOLD_SEC
     breaking_limit: int = DEFAULT_BREAKING_LIMIT
     breaking_interval: int = DEFAULT_BREAKING_INTERVAL
-    crawl_categories: tuple[str, ...] = tuple(fetch.CATEGORY_KEYS)
 
     def validate(self) -> None:
-        if not (INVENTORY_MIN <= self.news_limit <= INVENTORY_MAX):
+        if not isinstance(self.category_limits, dict):
+            raise ValueError("카테고리별 수집 갯수가 올바르지 않습니다.")
+        unknown_categories = [
+            key for key in self.category_limits if key not in fetch.CATEGORY_KEYS
+        ]
+        if unknown_categories:
             raise ValueError(
-                f"핫뉴스 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+                "알 수 없는 카테고리가 포함되어 있습니다: "
+                + ", ".join(map(str, unknown_categories))
             )
-        if not (INVENTORY_MIN <= self.search_limit <= INVENTORY_MAX):
+        total = 0
+        for key in fetch.CATEGORY_KEYS:
+            value = self.category_limits.get(key, 0)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(
+                    f"{fetch.CATEGORY_LABELS.get(key, key)} 갯수는 숫자로 입력해야 합니다."
+                )
+            if not (fetch.CATEGORY_LIMIT_MIN <= value <= fetch.CATEGORY_LIMIT_MAX):
+                raise ValueError(
+                    f"{fetch.CATEGORY_LABELS.get(key, key)} 갯수는 "
+                    f"{fetch.CATEGORY_LIMIT_MIN}~{fetch.CATEGORY_LIMIT_MAX} 사이여야 합니다."
+                )
+            total += value
+        if total < 1:
+            raise ValueError("카테고리별 수집 갯수를 하나 이상 1개 이상으로 설정하세요.")
+        if total > INVENTORY_MAX:
             raise ValueError(
-                f"실시간 검색 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+                f"카테고리별 수집 갯수 합계는 {INVENTORY_MAX}개 이하여야 합니다. (현재 {total}개)"
             )
         if not (BREAKING_LIMIT_MIN <= self.breaking_limit <= BREAKING_LIMIT_MAX):
             raise ValueError(
@@ -98,16 +116,6 @@ class Settings:
         if self.fold_duration_sec < FOLD_SEC_MIN:
             raise ValueError(
                 f"접힘 시간은 {FOLD_SEC_MIN:g}초 이상이어야 합니다."
-            )
-        if not self.crawl_categories:
-            raise ValueError("크롤링할 카테고리를 하나 이상 선택하세요.")
-        unknown_categories = [
-            key for key in self.crawl_categories if key not in fetch.CATEGORY_KEYS
-        ]
-        if unknown_categories:
-            raise ValueError(
-                "알 수 없는 카테고리가 포함되어 있습니다: "
-                + ", ".join(map(str, unknown_categories))
             )
 
 
@@ -200,16 +208,14 @@ def load_settings() -> Settings:
                     )
     except Exception:
         pass
-    crawl_categories = tuple(
-        fetch.normalize_crawl_categories(meta.get("crawlCategories"))
+    raw_limits = meta.get("categoryLimits")
+    category_limits = (
+        fetch.normalize_category_limits(raw_limits)
+        if isinstance(raw_limits, dict)
+        else dict(fetch.DEFAULT_CATEGORY_LIMITS)
     )
     return Settings(
-        news_limit=_clamp_int(
-            row.get("news_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
-        ),
-        search_limit=_clamp_int(
-            row.get("search_limit"), 18, INVENTORY_MIN, INVENTORY_MAX
-        ),
+        category_limits=category_limits,
         refresh_interval=_clamp_int(
             row.get("refresh_interval"), 60, INTERVAL_MIN, INTERVAL_MAX
         ),
@@ -225,17 +231,18 @@ def load_settings() -> Settings:
         ),
         breaking_limit=breaking_limit,
         breaking_interval=breaking_interval,
-        crawl_categories=crawl_categories,
     )
 
 
 def save_settings(settings: Settings) -> None:
     settings.validate()
+    total_limit = sum(settings.category_limits.values())
+    legacy_limit = max(INVENTORY_MIN, min(INVENTORY_MAX, total_limit))
     payload = [
         {
             "id": 1,
-            "news_limit": settings.news_limit,
-            "search_limit": settings.search_limit,
+            "news_limit": legacy_limit,
+            "search_limit": legacy_limit,
             "refresh_interval": settings.refresh_interval,
             "fold_duration_ms": int(round(settings.fold_duration_sec * 1000)),
             "updated_at": datetime.datetime.now(
@@ -257,11 +264,16 @@ def save_settings(settings: Settings) -> None:
         existing = state_rows[0].get("meta")
         if isinstance(existing, dict):
             meta = dict(existing)
+    meta["categoryLimits"] = dict(settings.category_limits)
+    meta["crawlCategories"] = [
+        key
+        for key in fetch.CATEGORY_KEYS
+        if int(settings.category_limits.get(key, 0)) > 0
+    ]
     meta["breakingSettings"] = {
         "limit": settings.breaking_limit,
         "interval": settings.breaking_interval,
     }
-    meta["crawlCategories"] = list(settings.crawl_categories)
     _db_request(
         "/rest/v1/inventory_state?id=eq.1",
         method="PATCH",
@@ -405,8 +417,10 @@ class OpsToolApp:
         self.blog_initial_sync_done = False
         self.blog_pending_count = naver_blog.pending_count()
 
-        self.var_news_limit = tk.StringVar(value="18")
-        self.var_search_limit = tk.StringVar(value="18")
+        self.var_category_limits: dict[str, tk.StringVar] = {
+            key: tk.StringVar(value=str(fetch.DEFAULT_CATEGORY_LIMITS.get(key, 0)))
+            for key in fetch.CATEGORY_KEYS
+        }
         self.var_breaking_limit = tk.StringVar(value=str(DEFAULT_BREAKING_LIMIT))
         self.var_interval = tk.StringVar(value="60")
         self.var_breaking_interval = tk.StringVar(
@@ -452,9 +466,6 @@ class OpsToolApp:
         self.var_blog_status = tk.StringVar(value="상태: 확인 중…")
         self.var_blog_queue = tk.StringVar(value="대기 0개")
         self.var_blog_last = tk.StringVar(value="마지막 게시: 없음")
-        self.var_crawl_categories: dict[str, tk.BooleanVar] = {
-            key: tk.BooleanVar(value=True) for key in fetch.CATEGORY_KEYS
-        }
 
         self._configure_style()
         self._build_ui()
@@ -784,14 +795,6 @@ class OpsToolApp:
         fields = ttk.Frame(settings_panel, style="Panel.TFrame")
         fields.grid(row=1, column=0, columnspan=3, sticky="ew")
         field_defs = [
-            ("핫뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
-            (
-                "실시간 검색 갯수",
-                self.var_search_limit,
-                INVENTORY_MIN,
-                INVENTORY_MAX,
-                1,
-            ),
             (
                 "속보 갯수",
                 self.var_breaking_limit,
@@ -874,33 +877,42 @@ class OpsToolApp:
         cat_frame = ttk.Frame(settings_panel, style="Panel.TFrame")
         cat_frame.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(12, 0))
         cat_header = ttk.Frame(cat_frame, style="Panel.TFrame")
-        cat_header.grid(row=0, column=0, columnspan=4, sticky="ew")
+        cat_header.grid(row=0, column=0, columnspan=5, sticky="ew")
         cat_header.columnconfigure(0, weight=1)
         ttk.Label(
-            cat_header, text="크롤링 카테고리", style="Muted.TLabel"
+            cat_header,
+            text="카테고리별 수집 갯수 (0=제외 · 합계 최대 30)",
+            style="Muted.TLabel",
         ).grid(row=0, column=0, sticky="w")
-        ttk.Button(
-            cat_header,
-            text="전체 선택",
-            command=lambda: self._set_all_crawl_categories(True),
-        ).grid(row=0, column=1, sticky="e", padx=(6, 4))
-        ttk.Button(
-            cat_header,
-            text="전체 해제",
-            command=lambda: self._set_all_crawl_categories(False),
-        ).grid(row=0, column=2, sticky="e")
         for idx, key in enumerate(fetch.CATEGORY_KEYS):
-            ttk.Checkbutton(
+            col = idx % 5
+            row_base = 1 + (idx // 5) * 2
+            ttk.Label(
                 cat_frame,
                 text=fetch.CATEGORY_LABELS.get(key, key),
-                variable=self.var_crawl_categories[key],
-            ).grid(
-                row=1 + idx // 4,
-                column=idx % 4,
+                style="Muted.TLabel",
+            ).grid(row=row_base, column=col, sticky="w", padx=(0, 8), pady=(6, 0))
+            spin = ttk.Spinbox(
+                cat_frame,
+                from_=fetch.CATEGORY_LIMIT_MIN,
+                to=fetch.CATEGORY_LIMIT_MAX,
+                increment=1,
+                textvariable=self.var_category_limits[key],
+                width=5,
+                justify="center",
+            )
+            spin.grid(
+                row=row_base + 1,
+                column=col,
                 sticky="w",
                 padx=(0, 8),
-                pady=(4, 0),
+                pady=(2, 0),
             )
+            spin.configure(validate="key")
+            spin.configure(
+                validatecommand=(digits_cmd, "%P"),
+            )
+            self.spinboxes.append(spin)
 
         actions = ttk.Frame(settings_panel, style="Panel.TFrame")
         actions.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(12, 0))
@@ -1604,32 +1616,23 @@ class OpsToolApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _set_all_crawl_categories(self, value: bool) -> None:
-        for var in self.var_crawl_categories.values():
-            var.set(bool(value))
-
     def _apply_loaded_settings(self, settings: Settings) -> None:
         self.settings = settings
-        self.var_news_limit.set(str(settings.news_limit))
-        self.var_search_limit.set(str(settings.search_limit))
+        for key, var in self.var_category_limits.items():
+            var.set(str(settings.category_limits.get(key, 0)))
         self.var_breaking_limit.set(str(settings.breaking_limit))
         self.var_interval.set(str(settings.refresh_interval))
         self.var_breaking_interval.set(str(settings.breaking_interval))
         self.var_fold_duration.set(_format_seconds(settings.fold_duration_sec))
-        selected_categories = set(settings.crawl_categories)
-        for key, var in self.var_crawl_categories.items():
-            var.set(key in selected_categories)
-        fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
+        fetch.set_category_limits(settings.category_limits)
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
-        fetch.set_crawl_categories(settings.crawl_categories)
         self._set_connection(True)
         self._log(
             "success",
-            f"설정 로드: 핫뉴스 {settings.news_limit} / 실시간 검색 "
-            f"{settings.search_limit} / 속보 {settings.breaking_limit}개 "
+            f"설정 로드: 속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
-            f"카테고리 {_category_log_text(settings.crawl_categories)}",
+            f"카테고리 {_category_limit_log_text(settings.category_limits)}",
         )
 
     def _apply_inventory(
@@ -1830,8 +1833,10 @@ class OpsToolApp:
     # ------------------------------------------------------------ actions
     def _read_form_settings(self) -> Settings | None:
         try:
-            news = int(self.var_news_limit.get().strip())
-            search = int(self.var_search_limit.get().strip())
+            category_limits = {
+                key: int(self.var_category_limits[key].get().strip())
+                for key in fetch.CATEGORY_KEYS
+            }
             breaking_limit = int(self.var_breaking_limit.get().strip())
             interval = int(self.var_interval.get().strip())
             breaking_interval = int(self.var_breaking_interval.get().strip())
@@ -1839,23 +1844,16 @@ class OpsToolApp:
         except ValueError:
             messagebox.showerror(
                 "입력 오류",
-                "갯수, 주기, 접힘 시간은 숫자로 입력해야 합니다.",
+                "카테고리별 갯수, 주기, 접힘 시간은 숫자로 입력해야 합니다.",
                 parent=self.root,
             )
             return None
-        crawl_categories = tuple(
-            key
-            for key in fetch.CATEGORY_KEYS
-            if self.var_crawl_categories[key].get()
-        )
         settings = Settings(
-            news_limit=news,
-            search_limit=search,
+            category_limits=category_limits,
             refresh_interval=interval,
             fold_duration_sec=fold_sec,
             breaking_limit=breaking_limit,
             breaking_interval=breaking_interval,
-            crawl_categories=crawl_categories,
         )
         try:
             settings.validate()
@@ -1900,16 +1898,14 @@ class OpsToolApp:
 
     def _settings_saved(self, settings: Settings, apply_now: bool) -> None:
         self.settings = settings
-        fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
+        fetch.set_category_limits(settings.category_limits)
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
-        fetch.set_crawl_categories(settings.crawl_categories)
         self._log(
             "success",
-            f"설정 적용: 핫뉴스 {settings.news_limit} / 실시간 검색 "
-            f"{settings.search_limit} / 속보 {settings.breaking_limit}개 "
+            f"설정 적용: 속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
-            f"카테고리 {_category_log_text(settings.crawl_categories)}",
+            f"카테고리 {_category_limit_log_text(settings.category_limits)}",
         )
         if self.auto_enabled and not self.crawling:
             self.next_run_at = time.time() + settings.refresh_interval
@@ -2486,8 +2482,7 @@ class OpsToolApp:
         started = time.time()
         self.queue.put(("crawl_started", trigger))
         try:
-            fetch.set_inventory_limits(settings.news_limit, settings.search_limit)
-            fetch.set_crawl_categories(settings.crawl_categories)
+            fetch.set_category_limits(settings.category_limits)
             with contextlib.redirect_stdout(
                 out_stream
             ), contextlib.redirect_stderr(err_stream):

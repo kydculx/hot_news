@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-import { DEFAULT_SETTINGS } from "@/lib/inventory-limits";
+import { DEFAULT_SLOT_COUNT } from "@/lib/inventory-limits";
 import { SITE_NAME } from "@/lib/site";
 
 /*
@@ -83,10 +83,10 @@ function loadingLayoutScript(n: number): string {
 }
 
 export default function Loading() {
-  const slotCount = DEFAULT_SETTINGS.newsLimit;
+  const slotCount = DEFAULT_SLOT_COUNT;
   return (
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
-      <header className="app-header shrink-0 bg-[#0b0f16] px-5 pb-3 pt-3 max-[860px]:px-3 max-[860px]:pb-2.5 max-[860px]:pt-2.5">
+      <header className="app-header shrink-0 bg-[#0b0f16] px-5 pb-1.5 pt-3 max-[860px]:px-3 max-[860px]:pb-1 max-[860px]:pt-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
             <img
@@ -100,17 +100,21 @@ export default function Loading() {
             <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
               {SITE_NAME}
             </h1>
-            <span
-              aria-hidden="true"
-              className="h-[19px] w-[66px] shrink-0 rounded-full border border-[#1c2838] bg-[#0f1520] max-[860px]:h-[16px] max-[860px]:w-[58px]"
-            />
           </div>
-          <div
+          <span
             aria-hidden="true"
-            className="h-[34px] w-[150px] shrink-0 rounded-full border border-[#263244] bg-[#0f1520] max-[860px]:h-[28px] max-[860px]:w-[124px]"
+            className="h-[19px] w-[66px] shrink-0 rounded-full border border-[#1c2838] bg-[#0f1520] max-[860px]:h-[16px] max-[860px]:w-[58px]"
           />
         </div>
       </header>
+      <div
+        aria-hidden="true"
+        className="loading-category-tabs shrink-0"
+      >
+        {Array.from({ length: 7 }).map((_, index) => (
+          <span key={index} className="loading-category-tab" />
+        ))}
+      </div>
       <main className="relative min-h-0 flex-1">
         <div
           className="loading-tiles"
