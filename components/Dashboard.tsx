@@ -40,6 +40,7 @@ const DIFF_FIELDS: DiffField[] = ["title", "image"];
 const EMPTY_ITEMS: Item[] = [];
 const LIVE_POLL_MS = 60_000;
 const FOCUS_REFRESH_MIN_GAP_MS = 15_000;
+const PULL_REFRESH_THRESHOLD = 56;
 
 const useBrowserLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -267,6 +268,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
   const activeTouchIdRef = useRef<number | null>(null);
   const swipeAxisRef = useRef<"horizontal" | "vertical" | null>(null);
+  const pullCandidateRef = useRef(false);
+  const pullModeRef = useRef(false);
+  const pullDistanceRef = useRef(0);
+  const pullIndicatorRef = useRef<HTMLDivElement | null>(null);
+  const pullTextRef = useRef<HTMLSpanElement | null>(null);
+  const pullRefreshActiveRef = useRef(false);
   const swipeWidthRef = useRef(0);
   const swipeAnimatingRef = useRef(false);
   const selectTabRef = useRef<
@@ -767,6 +774,20 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!pullRefreshActiveRef.current || refreshing) return;
+    pullRefreshActiveRef.current = false;
+    const indicator = pullIndicatorRef.current;
+    if (indicator) {
+      indicator.style.transition = "height 180ms ease";
+      indicator.style.height = "0px";
+      indicator.classList.remove("is-loading");
+    }
+    if (pullTextRef.current) {
+      pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+    }
+  }, [refreshing]);
 
   useEffect(() => {
     if (detailOpen) return;
@@ -1503,6 +1524,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       lastTouchPosRef.current = { x: touch.clientX, y: touch.clientY };
       swipeWidthRef.current = stage.clientWidth || window.innerWidth;
       swipeAxisRef.current = null;
+      pullModeRef.current = false;
+      pullDistanceRef.current = 0;
+      pullCandidateRef.current =
+        !desktopPlatformRef.current &&
+        !pullRefreshActiveRef.current &&
+        (mapRef.current?.scrollTop ?? 0) <= 0;
       suppressClickRef.current = false;
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
@@ -1525,6 +1552,35 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
         suppressClickRef.current = true;
         setTouchHover(null);
+        if (
+          swipeAxisRef.current === "vertical" &&
+          dy > 0 &&
+          pullCandidateRef.current &&
+          (mapRef.current?.scrollTop ?? 0) <= 0
+        ) {
+          pullModeRef.current = true;
+        }
+      }
+      if (pullModeRef.current) {
+        if (event.cancelable) event.preventDefault();
+        const distance = Math.min(
+          96,
+          Math.max(0, dy * 0.55)
+        );
+        pullDistanceRef.current = distance;
+        const indicator = pullIndicatorRef.current;
+        if (indicator) {
+          indicator.style.transition = "none";
+          indicator.style.height = `${distance.toFixed(1)}px`;
+          indicator.classList.remove("is-loading");
+        }
+        if (pullTextRef.current) {
+          pullTextRef.current.textContent =
+            distance >= PULL_REFRESH_THRESHOLD
+              ? "놓으면 현재 탭 새로고침"
+              : "당겨서 현재 탭 새로고침";
+        }
+        return;
       }
       if (swipeAxisRef.current !== "horizontal") return;
       if (event.cancelable) event.preventDefault();
@@ -1567,7 +1623,42 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       lastTouchPosRef.current = null;
       touchTileKeyRef.current = null;
       swipeAxisRef.current = null;
+      pullCandidateRef.current = false;
       setTouchHover(null);
+
+      if (pullModeRef.current) {
+        const distance = pullDistanceRef.current;
+        pullModeRef.current = false;
+        pullDistanceRef.current = 0;
+        const shouldRefresh =
+          !cancelled && distance >= PULL_REFRESH_THRESHOLD;
+        const indicator = pullIndicatorRef.current;
+        if (shouldRefresh) {
+          pullRefreshActiveRef.current = true;
+          if (indicator) {
+            indicator.style.transition = "height 140ms ease";
+            indicator.style.height = "44px";
+            indicator.classList.add("is-loading");
+          }
+          if (pullTextRef.current) {
+            pullTextRef.current.textContent = "현재 탭 새로고침 중…";
+          }
+          fetchLiveRef.current(true);
+        } else {
+          if (indicator) {
+            indicator.style.transition = "height 180ms ease";
+            indicator.style.height = "0px";
+            indicator.classList.remove("is-loading");
+          }
+          if (pullTextRef.current) {
+            pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+          }
+        }
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+        return;
+      }
 
       if (shouldSwitch) {
         const nextTab = visibleTabsRef.current[nextIndex].id;
@@ -1809,6 +1900,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     page.items.length === 0 ? (
                       <div className="flex h-full w-full items-center justify-center px-5 text-[13px] font-semibold text-[#94a3b8]">
                         {pageLabel} 카테고리에 표시할 토픽이 없습니다.
+                      </div>
+                    ) : null}
+
+                    {isActive ? (
+                      <div
+                        ref={pullIndicatorRef}
+                        className="pull-refresh"
+                        aria-hidden="true"
+                      >
+                        <span className="pull-refresh-spinner" />
+                        <span ref={pullTextRef}>
+                          당겨서 현재 탭 새로고침
+                        </span>
                       </div>
                     ) : null}
 

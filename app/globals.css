@@ -3044,3 +3044,46 @@ body.folding .tile:hover .tile-photo img {
     transition: none;
   }
 }
+
+/* 모바일 카테고리 최상단 당겨서 현재 탭 새로고침 */
+.pull-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 0;
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  background: #0b0f16;
+  transition: height 180ms ease;
+}
+
+.pull-refresh-spinner {
+  display: none;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid rgba(125, 211, 252, 0.25);
+  border-top-color: #7dd3fc;
+  border-radius: 50%;
+  animation: pullRefreshSpin 0.7s linear infinite;
+}
+
+.pull-refresh.is-loading .pull-refresh-spinner {
+  display: inline-block;
+}
+
+@keyframes pullRefreshSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh-spinner {
+    animation: none;
+  }
+}
