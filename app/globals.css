@@ -14,7 +14,7 @@
 
 @media (max-width: 860px) {
   :root {
-    /* 모바일 2열 3:4 타일은 커졌으므로 제목을 30% 줄여 과하게 커 보이지 않게 한다 */
+    /* 모바일 2열 4:3 타일은 커졌으므로 제목을 30% 줄여 과하게 커 보이지 않게 한다 */
     --tile-font-scale: 0.7;
   }
 }
@@ -76,9 +76,17 @@ body {
 /* ---------- tiles ---------- */
 .map {
   touch-action: none;
-  overscroll-behavior: none;
+  overscroll-behavior: contain;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.map::-webkit-scrollbar {
+  display: none;
 }
 .tile {
   position: absolute;
@@ -1917,16 +1925,7 @@ body.folding .tile:hover .tile-photo img {
   }
 
   .map {
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
     touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .map::-webkit-scrollbar {
-    display: none;
   }
 
   .tile {

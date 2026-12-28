@@ -17,7 +17,7 @@ import { heatValue, movementDir } from "@/lib/display";
 import { DEFAULT_SETTINGS, DEFAULT_SLOT_COUNT, FOLD_DURATION_MIN } from "@/lib/inventory-limits";
 import {
   MOBILE_BREAKPOINT,
-  layoutBentoRects,
+  layoutDesktopGrid,
   layoutMobileGrid,
 } from "@/lib/layout";
 import type { Rect } from "@/lib/layout";
@@ -167,20 +167,20 @@ function layoutPageItems(
     );
     return {
       rects: mobile.rects,
-      contentHeight: mobile.height,
+      contentHeight: Math.max(mobile.height, height),
       mobile: true,
     };
   }
   if (!items.length || width <= 0 || height <= 0) {
     return { rects: {}, contentHeight: height, mobile: false };
   }
+  const desktop = layoutDesktopGrid(
+    items.map((item) => ({ key: item.keyword })),
+    width
+  );
   return {
-    rects: layoutBentoRects(
-      items.map((item) => ({ key: item.keyword })),
-      width,
-      height
-    ),
-    contentHeight: height,
+    rects: desktop.rects,
+    contentHeight: Math.max(desktop.height, height),
     mobile: false,
   };
 }
@@ -881,7 +881,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     [data, activeTab]
   );
   listRef.current = list;
-  const isMobileLayout = size.w > 0 && size.w < MOBILE_BREAKPOINT;
   const activeLayout = useMemo(
     () => layoutPageItems(list, size.w, size.h),
     [list, size.w, size.h]
@@ -1757,9 +1756,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                     <div
                       className="map-canvas"
                       style={{
-                        height: isMobileLayout
-                          ? `${page.contentHeight}px`
-                          : "100%",
+                        height:
+                          page.contentHeight > 0
+                            ? `${page.contentHeight}px`
+                            : "100%",
                       }}
                     >
                     {data
