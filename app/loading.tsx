@@ -33,19 +33,13 @@ function loadingLayoutScript(n: number): string {
         var cols = 4;
         var cell = 200;
         var rows = Math.ceil(n / cols);
-        var basePerRow = Math.floor(n / rows);
-        var extraRows = n % rows;
-        var blockWidth = 0;
-        for (row = 0; row < rows; row++) {
-          var rowCount = basePerRow + (row < extraRows ? 1 : 0);
-          var rowWidth = rowCount * cell + (rowCount - 1) * gap;
-          if (rowWidth > blockWidth) blockWidth = rowWidth;
-        }
+        var blockWidth = cols * cell + (cols - 1) * gap;
+        if (n < cols) blockWidth = n * cell + Math.max(0, n - 1) * gap;
         var containerWidth = Math.max(width, blockWidth);
         var shiftX = (containerWidth - 1280) / 2;
         for (row = 0; row < rows; row++) {
-          var count = basePerRow + (row < extraRows ? 1 : 0);
-          var widthRow = count * cell + (count - 1) * gap;
+          var count = Math.min(cols, n - row * cols);
+          var widthRow = count * cell + Math.max(0, count - 1) * gap;
           var startX = (1280 - widthRow) / 2 + shiftX;
           for (col = 0; col < count; col++) {
             var tile = tiles[index];

@@ -211,7 +211,7 @@ export const DESKTOP_TILE_MAX_WIDTH = 200;
 export const DESKTOP_TILE_AREA_WIDTH = 1280;
 export const DESKTOP_TILE_MAX_COLUMNS = 4;
 
-/** 데스크톱: 타일 비율 1:1 유지, 타일 최대 폭 200px, 행별 가운데 정렬. */
+/** 데스크톱: 타일 비율 1:1 유지, 타일 최대 폭 200px, 가로 4열 고정, 마지막 행만 남은 갯수로 가운데 정렬. */
 export function layoutDesktopGrid(
   entries: { key: string }[],
   width: number
@@ -229,14 +229,12 @@ export function layoutDesktopGrid(
   if (cellW <= 0) return { rects, height: 0, width: 0 };
   const cellH = cellW / MOBILE_TILE_ASPECT;
   const rows = Math.ceil(entries.length / cols);
-  const basePerRow = Math.floor(entries.length / rows);
-  const extraRows = entries.length % rows;
   const height =
     GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
   let index = 0;
   let blockWidth = 0;
   for (let row = 0; row < rows; row += 1) {
-    const rowCount = basePerRow + (row < extraRows ? 1 : 0);
+    const rowCount = Math.min(cols, entries.length - row * cols);
     const rowWidth = rowCount * cellW + (rowCount - 1) * GRID_GAP;
     blockWidth = Math.max(blockWidth, rowWidth);
     const startX = (width - rowWidth) / 2;
