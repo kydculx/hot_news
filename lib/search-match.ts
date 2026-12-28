@@ -13,13 +13,19 @@ export function searchTokens(query: string): string[] {
   return normalizeSearchText(query).split(" ").filter(Boolean);
 }
 
+/** PostgREST 필터와 랭킹이 동일한 토큰을 쓰도록 예약 문자를 제거한다. */
+export function sanitizeSearchToken(token: string): string {
+  return token.replace(/[,()*%"'\\]/g, "").trim();
+}
+
 function searchHaystack(item: Item): string {
   return normalizeSearchText(
     [
       item.keyword,
       item.title,
       item.aiTitle,
-      item.mode === "search" ? "키워드" : item.categoryLabel,
+      item.categoryLabel,
+      item.mode === "search" ? "키워드" : "",
     ].join(" ")
   );
 }
@@ -40,10 +46,9 @@ export function scoreSearchItem(
   const title = normalizeSearchText(
     `${item.aiTitle ?? ""} ${item.title ?? ""}`
   );
-  const category =
-    item.mode === "search"
-      ? "키워드"
-      : normalizeSearchText(item.categoryLabel);
+  const category = normalizeSearchText(
+    `${item.categoryLabel ?? ""} ${item.mode === "search" ? "키워드" : ""}`
+  );
   let score = 0;
   if (keyword === normalizedQuery) score += 100;
   else if (keyword.startsWith(normalizedQuery)) score += 70;

@@ -25,11 +25,14 @@ export async function GET(request: Request) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
+    console.error(
+      "[api/search] search failed:",
+      error instanceof Error ? error.message : String(error)
+    );
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error ? error.message : "검색에 실패했습니다.",
+        error: "검색 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );

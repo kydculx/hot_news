@@ -19,56 +19,72 @@ function loadingLayoutScript(n: number): string {
       var width = root.clientWidth;
       var height = root.clientHeight;
       if (!width || !height) return;
-      var iw = width - pad * 2;
-      var ih = height - pad * 2;
-      if (iw <= 0 || ih <= 0) return;
-      var desktop = width >= 1000;
-      var targetAspect = desktop ? 1.35 : 1.05;
-      var minCols = desktop ? 3 : 2;
-      var maxCols = desktop ? 8 : 5;
-      var bestCols = desktop ? 5 : 3;
-      var bestScore = Infinity;
-      var exactBestCols = 0;
-      var exactBestScore = Infinity;
-      for (var cols = minCols; cols <= maxCols; cols++) {
-        var rows = Math.ceil(n / cols);
-        if (rows < 1) continue;
-        if (Math.ceil(n / rows) !== cols) continue;
-        var cellW = (iw - gap * (cols - 1)) / cols;
-        var cellH = (ih - gap * (rows - 1)) / rows;
-        if (cellW <= 0 || cellH <= 0) continue;
-        var aspect = cellW / cellH;
-        var aspectScore = Math.abs(Math.log(aspect / targetAspect));
-        var leftover = cols * rows - n;
-        if (leftover === 0) {
-          if (aspectScore < exactBestScore) { exactBestScore = aspectScore; exactBestCols = cols; }
-          continue;
-        }
-        var score = aspectScore * 2 + (leftover / cols) * 0.3;
-        if (score < bestScore) { bestScore = score; bestCols = cols; }
-      }
-      var cols = exactBestCols || bestCols;
-      var rows = Math.ceil(n / cols);
-      var cellW = (iw - gap * (cols - 1)) / cols;
-      var cellH = (ih - gap * (rows - 1)) / rows;
       var tiles = root.querySelectorAll(".loading-tile");
-      var basePerRow = Math.floor(n / rows);
-      var extraRows = n % rows;
+      var vw = window.innerWidth;
+      var vh = window.innerHeight;
+      var desktop = window.matchMedia
+        ? window.matchMedia("(hover: hover) and (pointer: fine)").matches
+        : width >= 860;
+      var mode = desktop ? "desktop" : (Math.min(vw, vh) >= 500 ? "tablet" : "mobile");
       var index = 0;
-      for (var row = 0; row < rows; row++) {
-        var rowCount = basePerRow + (row < extraRows ? 1 : 0);
-        var rowWidth = rowCount * cellW + (rowCount - 1) * gap;
-        var startX = pad + (iw - rowWidth) / 2;
-        var y = pad + row * (cellH + gap);
-        for (var col = 0; col < rowCount; col++) {
-          var tile = tiles[index];
-          if (tile) {
-            tile.style.left = (startX + col * (cellW + gap)) + "px";
-            tile.style.top = y + "px";
-            tile.style.width = cellW + "px";
-            tile.style.height = cellH + "px";
+      var col = 0;
+      var row = 0;
+      if (mode === "desktop") {
+        var cols = 4;
+        var cell = 200;
+        var rows = Math.ceil(n / cols);
+        var basePerRow = Math.floor(n / rows);
+        var extraRows = n % rows;
+        var blockWidth = 0;
+        for (row = 0; row < rows; row++) {
+          var rowCount = basePerRow + (row < extraRows ? 1 : 0);
+          var rowWidth = rowCount * cell + (rowCount - 1) * gap;
+          if (rowWidth > blockWidth) blockWidth = rowWidth;
+        }
+        var containerWidth = Math.max(width, blockWidth);
+        var shiftX = (containerWidth - 1280) / 2;
+        for (row = 0; row < rows; row++) {
+          var count = basePerRow + (row < extraRows ? 1 : 0);
+          var widthRow = count * cell + (count - 1) * gap;
+          var startX = (1280 - widthRow) / 2 + shiftX;
+          for (col = 0; col < count; col++) {
+            var tile = tiles[index];
+            if (tile) {
+              tile.style.left = (startX + col * (cell + gap)) + "px";
+              tile.style.top = (pad + row * (cell + gap)) + "px";
+              tile.style.width = cell + "px";
+              tile.style.height = cell + "px";
+            }
+            index += 1;
           }
-          index += 1;
+        }
+      } else {
+        var gridCols = mode === "tablet" ? 4 : 2;
+        var usable = width - pad * 2;
+        var cellW = Math.min(
+          (usable - gap * (gridCols - 1)) / gridCols,
+          200
+        );
+        if (cellW <= 0) return;
+        var cellH = cellW;
+        var gridWidth = gridCols * cellW + (gridCols - 1) * gap;
+        var mobileStartX = (width - gridWidth) / 2;
+        var totalRows = Math.ceil(n / gridCols);
+        for (row = 0; row < totalRows; row++) {
+          var rowTiles = Math.min(gridCols, n - row * gridCols);
+          var tabletRowWidth = rowTiles * cellW + (rowTiles - 1) * gap;
+          var rowStartX =
+            mode === "tablet" ? (width - tabletRowWidth) / 2 : mobileStartX;
+          for (col = 0; col < rowTiles; col++) {
+            var item = tiles[index];
+            if (item) {
+              item.style.left = (rowStartX + col * (cellW + gap)) + "px";
+              item.style.top = (pad + row * (cellH + gap)) + "px";
+              item.style.width = cellW + "px";
+              item.style.height = cellH + "px";
+            }
+            index += 1;
+          }
         }
       }
       root.classList.add("is-measured");

@@ -3,7 +3,13 @@
 import type { CSSProperties } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { layoutBentoRects } from "@/lib/layout";
+import {
+  DESKTOP_TILE_AREA_WIDTH,
+  layoutDesktopGrid,
+  layoutMobileGrid,
+  layoutTabletGrid,
+  resolveTileLayoutMode,
+} from "@/lib/layout";
 import { DEFAULT_SLOT_COUNT } from "@/lib/inventory-limits";
 
 const useBrowserLayoutEffect =
@@ -17,7 +23,13 @@ export default function TileLoadingGrid({
   slotCount = DEFAULT_SLOT_COUNT,
 }: TileLoadingGridProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState({
+    w: 0,
+    h: 0,
+    vw: 0,
+    vh: 0,
+    desktop: false,
+  });
 
   useBrowserLayoutEffect(() => {
     const el = rootRef.current;
@@ -25,7 +37,21 @@ export default function TileLoadingGrid({
     const measure = () => {
       const w = el.clientWidth;
       const h = el.clientHeight;
-      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const desktop =
+        typeof window.matchMedia === "function"
+          ? window.matchMedia("(hover: hover) and (pointer: fine)").matches
+          : w >= 860;
+      setSize((prev) =>
+        prev.w === w &&
+        prev.h === h &&
+        prev.vw === vw &&
+        prev.vh === vh &&
+        prev.desktop === desktop
+          ? prev
+          : { w, h, vw, vh, desktop }
+      );
     };
     measure();
     const observer =
@@ -48,10 +74,26 @@ export default function TileLoadingGrid({
     [slotCount]
   );
   const measured = size.w > 0 && size.h > 0;
-  const rects = useMemo(
-    () => (measured ? layoutBentoRects(slots, size.w, size.h) : {}),
-    [measured, slots, size.w, size.h]
-  );
+  const rects = useMemo(() => {
+    if (!measured) return {};
+    const mode = resolveTileLayoutMode(size.desktop, size.vw, size.vh);
+    if (mode === "mobile") {
+      return layoutMobileGrid(slots, size.w).rects;
+    }
+    if (mode === "tablet") {
+      return layoutTabletGrid(slots, size.w).rects;
+    }
+    const desktop = layoutDesktopGrid(slots, DESKTOP_TILE_AREA_WIDTH);
+    const blockWidth = desktop.width || DESKTOP_TILE_AREA_WIDTH;
+    const containerWidth = Math.max(size.w, blockWidth);
+    const shiftX = (containerWidth - DESKTOP_TILE_AREA_WIDTH) / 2;
+    if (shiftX !== 0) {
+      for (const rect of Object.values(desktop.rects)) {
+        rect.x += shiftX;
+      }
+    }
+    return desktop.rects;
+  }, [measured, size.desktop, size.h, size.vh, size.vw, size.w, slots]);
 
   return (
     <div

@@ -106,6 +106,7 @@ export default function SearchOverlay({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [results, setResults] = useState<Item[]>([]);
+  const [resultsQuery, setResultsQuery] = useState("");
   const [total, setTotal] = useState(0);
   const [searching, setSearching] = useState(false);
   const [pending, setPending] = useState(false);
@@ -150,6 +151,13 @@ export default function SearchOverlay({
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose, suspended]);
+
+  useEffect(() => {
+    if (!suspended) return;
+    composingRef.current = false;
+    setPending(false);
+    setSearching(false);
+  }, [suspended]);
 
   const handleClose = () => {
     restoreFocusRef.current = true;
@@ -200,6 +208,7 @@ export default function SearchOverlay({
     }
     if (!normalizedQuery) {
       setResults([]);
+      setResultsQuery("");
       setTotal(0);
       setSearching(false);
       setPending(false);
@@ -209,6 +218,7 @@ export default function SearchOverlay({
     const cached = readClientSearchCache(normalizedQuery);
     if (cached) {
       setResults(cached.items);
+      setResultsQuery(normalizedQuery);
       setTotal(cached.total);
       setSearching(false);
       setPending(false);
@@ -218,6 +228,9 @@ export default function SearchOverlay({
     setPending(true);
     setSearching(false);
     setSearchError(false);
+    setResults([]);
+    setResultsQuery("");
+    setTotal(0);
     const controller = new AbortController();
     const immediate = immediateRetryRef.current;
     immediateRetryRef.current = false;
@@ -248,6 +261,7 @@ export default function SearchOverlay({
             if (requestIdRef.current !== requestId) return;
             writeClientSearchCache(normalizedQuery, nextItems, nextTotal);
             setResults(nextItems);
+            setResultsQuery(normalizedQuery);
             setTotal(nextTotal);
             setSearching(false);
             setSearchError(false);
@@ -259,6 +273,9 @@ export default function SearchOverlay({
               return;
             }
             console.warn("search failed:", error);
+            setResults([]);
+            setResultsQuery("");
+            setTotal(0);
             setSearching(false);
             setSearchError(true);
           }
@@ -276,30 +293,34 @@ export default function SearchOverlay({
     setActiveIndex(0);
   }, [normalizedQuery]);
 
+  const resultsMatch = resultsQuery === normalizedQuery;
+  const viewResults = resultsMatch ? results : [];
+  const viewTotal = resultsMatch ? total : 0;
+
   useEffect(() => {
-    if (!normalizedQuery || !results.length) return;
+    if (!normalizedQuery || !viewResults.length) return;
     const node = resultRefs.current[activeIndex];
     node?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, normalizedQuery, results]);
+  }, [activeIndex, normalizedQuery, viewResults]);
 
   const handleInputKeyDown = (
     event: ReactKeyboardEvent<HTMLInputElement>
   ) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") {
-      if (!results.length) return;
+      if (!viewResults.length) return;
       event.preventDefault();
-      setActiveIndex((prev) => Math.min(results.length - 1, prev + 1));
+      setActiveIndex((prev) => Math.min(viewResults.length - 1, prev + 1));
       return;
     }
     if (event.key === "ArrowUp") {
-      if (!results.length) return;
+      if (!viewResults.length) return;
       event.preventDefault();
       setActiveIndex((prev) => Math.max(0, prev - 1));
       return;
     }
     if (event.key === "Enter") {
-      const picked = results[activeIndex];
+      const picked = viewResults[activeIndex];
       if (!picked) return;
       event.preventDefault();
       handleSelect(picked);
@@ -376,6 +397,9 @@ export default function SearchOverlay({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onBlur={() => {
+                composingRef.current = false;
+              }}
               onCompositionStart={() => {
                 composingRef.current = true;
               }}
@@ -496,7 +520,7 @@ export default function SearchOverlay({
                 다시 시도
               </button>
             </div>
-          ) : searching && !results.length ? (
+          ) : searching && !viewResults.length ? (
             <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-14 text-center">
               <span
                 aria-hidden="true"
@@ -506,20 +530,20 @@ export default function SearchOverlay({
                 검색 중…
               </div>
             </div>
-          ) : pending && !results.length ? (
+          ) : pending && !viewResults.length ? (
             <div className="min-h-[140px]" aria-hidden="true" />
-          ) : results.length ? (
+          ) : viewResults.length ? (
             <>
               <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11.5px] font-bold text-[#8293a8]">
-                <span>검색 결과 {total}개</span>
-                {total > results.length ? (
+                <span>검색 결과 {viewTotal}개</span>
+                {viewTotal > viewResults.length ? (
                   <span className="font-semibold text-[#66758a]">
-                    상위 {results.length}개 표시
+                    상위 {viewResults.length}개 표시
                   </span>
                 ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
-                {results.map((item, index) => {
+                {viewResults.map((item, index) => {
                   const mode = item.mode ?? "news";
                   const badge =
                     mode === "search"

@@ -4,7 +4,11 @@ import path from "path";
 import { articleId } from "./articles";
 import { CATEGORY_LABELS, normalizeCategoryKey } from "./categories";
 import { parseCategoryLimits } from "./inventory-limits";
-import { rankSearchItems, searchTokens } from "./search-match";
+import {
+  rankSearchItems,
+  sanitizeSearchToken,
+  searchTokens,
+} from "./search-match";
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
 import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
@@ -463,10 +467,6 @@ interface ArticleSearchRow {
   sources?: unknown;
 }
 
-function sanitizePostgrestToken(token: string): string {
-  return token.replace(/[,()*%"'\\]/g, "").trim();
-}
-
 function buildSearchPostgrestFilter(tokens: string[]): {
   key: "or" | "and";
   value: string;
@@ -619,7 +619,7 @@ async function searchSupabaseAll(query: string): Promise<Item[]> {
   const config = getSupabaseConfig();
   if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
   const safeTokens = searchTokens(query)
-    .map(sanitizePostgrestToken)
+    .map(sanitizeSearchToken)
     .filter(Boolean)
     .slice(0, 5);
   if (!safeTokens.length) return [];
@@ -665,9 +665,13 @@ export async function searchInventoryItems(
   rawQuery: string
 ): Promise<InventorySearchResult> {
   const query = String(rawQuery || "").trim().slice(0, 80);
-  const tokens = searchTokens(query);
-  if (!tokens.length) return { items: [], total: 0 };
-  const cacheKey = tokens.join(" ");
+  const safeTokens = searchTokens(query)
+    .map(sanitizeSearchToken)
+    .filter(Boolean)
+    .slice(0, 5);
+  if (!safeTokens.length) return { items: [], total: 0 };
+  const rankQuery = safeTokens.join(" ");
+  const cacheKey = rankQuery;
   const cached = searchResultCache.get(cacheKey);
   if (cached) {
     if (cached.expiresAt > Date.now()) return cached.result;
@@ -675,10 +679,11 @@ export async function searchInventoryItems(
   }
 
   let result: InventorySearchResult | null = null;
+  let usedFallback = false;
   if (getSupabaseConfig()) {
     try {
-      const candidates = await searchSupabaseAll(query);
-      result = rankSearchItems(candidates, query);
+      const candidates = await searchSupabaseAll(rankQuery);
+      result = rankSearchItems(candidates, rankQuery);
     } catch (error) {
       console.warn(
         "[supabase] search query failed, falling back to list filter:",
@@ -689,11 +694,15 @@ export async function searchInventoryItems(
 
   if (!result) {
     const data = await readHomeListData(20).catch(() => null);
+    if (!data) {
+      throw new Error("검색 데이터를 불러오지 못했습니다.");
+    }
+    usedFallback = true;
     const all: Item[] = [];
     const seen = new Set<string>();
     const sources: Item[][] = [
-      data?.items ?? [],
-      data?.searchCombined?.items ?? data?.search?.items ?? [],
+      data.items ?? [],
+      data.searchCombined?.items ?? data.search?.items ?? [],
     ];
     for (const source of sources) {
       for (const item of source) {
@@ -704,16 +713,18 @@ export async function searchInventoryItems(
         all.push(mode === item.mode ? item : { ...item, mode });
       }
     }
-    result = rankSearchItems(all, query);
+    result = rankSearchItems(all, rankQuery);
   }
 
-  searchResultCache.set(cacheKey, {
-    result,
-    expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
-  });
-  if (searchResultCache.size > SEARCH_CACHE_LIMIT) {
-    const oldest = searchResultCache.keys().next().value;
-    if (oldest !== undefined) searchResultCache.delete(oldest);
+  if (!usedFallback) {
+    searchResultCache.set(cacheKey, {
+      result,
+      expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+    });
+    if (searchResultCache.size > SEARCH_CACHE_LIMIT) {
+      const oldest = searchResultCache.keys().next().value;
+      if (oldest !== undefined) searchResultCache.delete(oldest);
+    }
   }
   return result;
 }

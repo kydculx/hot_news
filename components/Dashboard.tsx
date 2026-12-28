@@ -1161,11 +1161,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const map = mapRef.current;
       if (map) {
         const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
-        mapScrollStateRef.current.lastTop = Math.max(
-          0,
-          Math.min(maxScroll, map.scrollTop)
-        );
+        const clamped = Math.max(0, Math.min(maxScroll, map.scrollTop));
+        mapScrollStateRef.current.lastTop = clamped;
         mapScrollStateRef.current.accumulated = 0;
+        // 접힘으로 최대 스크롤이 줄어 맨 위로 보정된 경우 바를 다시 표시한다.
+        if (clamped <= 4 && tabsHidden) {
+          setTabsHidden(false);
+          return;
+        }
       }
       window.dispatchEvent(new Event("resize"));
     }, 340);
@@ -1996,7 +1999,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const loading = !data;
 
   return (
-    <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
+    <div
+      className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]"
+      data-layout={layoutMode}
+    >
       <header
         className="app-header shrink-0 bg-[#0b0f16] px-5 pb-1.5 pt-3 max-[860px]:px-3 max-[860px]:pb-1 max-[860px]:pt-2.5"
         inert={overlayOpen || undefined}

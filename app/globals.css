@@ -35,6 +35,18 @@
   }
 }
 
+/* JS가 판별한 실제 레이아웃 모드와 글자 크기·라운드를 일치시킨다 */
+[data-layout="mobile"] {
+  --tile-font-scale: 0.7;
+  --tile-radius: 18px;
+}
+
+[data-layout="tablet"],
+[data-layout="desktop"] {
+  --tile-font-scale: 0.8;
+  --tile-radius: 22px;
+}
+
 * {
   box-sizing: border-box;
 }
