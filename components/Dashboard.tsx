@@ -243,6 +243,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const tabIndicatorRef = useRef<HTMLSpanElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sizeRef = useRef({ w: 0, h: 0 });
+  const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
   const [shimmerTiles, setShimmerTiles] = useState<Map<string, TileShimmer>>(
@@ -314,6 +315,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const h = el.clientHeight;
       if (sizeRef.current.w === w && sizeRef.current.h === h) return;
       sizeRef.current = { w, h };
+      // 창 크기 변경 중에는 타일 위치 전환(0.7초)을 끄고 즉시 중앙 정렬한다.
+      document.body.classList.add("resizing");
+      if (resizeClassTimerRef.current !== null) {
+        window.clearTimeout(resizeClassTimerRef.current);
+      }
+      resizeClassTimerRef.current = window.setTimeout(() => {
+        resizeClassTimerRef.current = null;
+        document.body.classList.remove("resizing");
+      }, 160);
       setSize({ w, h });
     };
     applyPlatform();
@@ -334,6 +344,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       observer?.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("orientationchange", measure);
+      if (resizeClassTimerRef.current !== null) {
+        window.clearTimeout(resizeClassTimerRef.current);
+        resizeClassTimerRef.current = null;
+      }
+      document.body.classList.remove("resizing");
       if (pointerQuery) {
         if (typeof pointerQuery.removeEventListener === "function") {
           pointerQuery.removeEventListener("change", applyPlatform);

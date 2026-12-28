@@ -458,6 +458,11 @@ body.folding .tile-glass-reflection {
   opacity: 0 !important;
 }
 
+/* 창 크기 변경 중에는 타일 위치가 늦게 따라오지 않도록 즉시 반영 */
+body.resizing .tile {
+  transition: none !important;
+}
+
 /* hover: scale out to fill the 6px gutters */
 .tile:hover {
   z-index: 5;
