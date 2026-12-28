@@ -8,11 +8,12 @@ export const dynamic = "force-dynamic";
 const CACHE_HEADER =
   "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
   try {
-    const data = await readHomeListData();
+    const data = await readHomeListData(fresh ? 0 : 60, { fresh });
     return NextResponse.json(data, {
-      headers: { "Cache-Control": CACHE_HEADER },
+      headers: { "Cache-Control": fresh ? "no-store" : CACHE_HEADER },
     });
   } catch (error) {
     return NextResponse.json(

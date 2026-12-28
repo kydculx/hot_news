@@ -239,7 +239,10 @@ async function readSupabaseData(revalidate = 60): Promise<AppData | null> {
   return buildSupabaseData(states[0], news, search);
 }
 
-async function readSupabaseListData(revalidate = 60): Promise<AppData | null> {
+async function readSupabaseListData(
+  revalidate = 60,
+  fresh = false
+): Promise<AppData | null> {
   const config = getSupabaseConfig();
   if (!config) return null;
 
@@ -255,8 +258,9 @@ async function readSupabaseListData(revalidate = 60): Promise<AppData | null> {
   const [states, rows] = await Promise.all([
     supabaseGet<InventoryStateRow[]>(config, INVENTORY_STATE_QUERY, {
       revalidate,
+      fresh,
     }),
-    supabaseGet<InventoryListRow[]>(config, listQuery, { revalidate }),
+    supabaseGet<InventoryListRow[]>(config, listQuery, { revalidate, fresh }),
   ]);
 
   const news = uniqueByPosition(
@@ -343,10 +347,14 @@ export function toHomeListData(data: AppData): AppData {
   };
 }
 
-export async function readHomeListData(revalidate = 60): Promise<AppData> {
+export async function readHomeListData(
+  revalidate = 60,
+  options?: { fresh?: boolean }
+): Promise<AppData> {
+  const fresh = options?.fresh === true;
   let data: AppData;
   try {
-    const remote = await readSupabaseListData(revalidate);
+    const remote = await readSupabaseListData(revalidate, fresh);
     data = remote ?? filterSummarizedData(await readLocalData());
   } catch (error) {
     console.warn(
@@ -355,7 +363,7 @@ export async function readHomeListData(revalidate = 60): Promise<AppData> {
     );
     data = filterSummarizedData(await readLocalData());
   }
-  const settings = await readAppSettings(revalidate);
+  const settings = await readAppSettings(revalidate, fresh);
   return toHomeListData(
     attachArticleIds({
       ...data,

@@ -228,6 +228,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [focusOrigin, setFocusOrigin] = useState<FocusOrigin | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshDone, setRefreshDone] = useState(false);
   const [nowTick, setNowTick] = useState(0);
   const pushedRef = useRef(false);
 
@@ -253,6 +254,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [fxGlow, setFxGlow] = useState<Set<string>>(() => new Set());
   const [folding, setFolding] = useState(false);
   const inFlightRef = useRef(false);
+  const manualQueuedRef = useRef(false);
+  const fetchLiveRef = useRef<(manual?: boolean) => void>(() => {});
+  const refreshDoneTimerRef = useRef<number | null>(null);
   const liveFetchedAtRef = useRef(0);
   const dataSigRef = useRef(initialData ? JSON.stringify(initialData) : "");
   const foldRunRef = useRef(0);
@@ -729,17 +733,40 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFolding(false);
   }, []);
 
-  /* DB 변경 자동 감지: 60초마다 /api/data 확인, 탭 활성화 시 짧은 간격으로 제한해 즉시 확인 */
+  /* DB 변경 자동 감지: 60초마다 /api/data 확인, 탭 활성화 시 짧은 간격으로 제한해 즉시 확인
+     수동 새로고침은 CDN·브라우저·Next 데이터 캐시를 모두 건너뛰고 Supabase에서 새로 읽는다. */
   const fetchLive = useCallback(async (manual = false) => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      if (manual) {
+        manualQueuedRef.current = true;
+        setRefreshing(true);
+      }
+      return;
+    }
     inFlightRef.current = true;
     liveFetchedAtRef.current = Date.now();
-    if (manual) setRefreshing(true);
+    if (manual) {
+      setRefreshing(true);
+      setRefreshDone(false);
+      if (refreshDoneTimerRef.current !== null) {
+        window.clearTimeout(refreshDoneTimerRef.current);
+        refreshDoneTimerRef.current = null;
+      }
+    }
     try {
-      const res = await fetch("/api/data");
+      const res = manual
+        ? await fetch(`/api/data?fresh=1&t=${Date.now()}`, { cache: "no-store" })
+        : await fetch("/api/data");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as AppData;
       setFetchError(false);
+      if (manual) {
+        setRefreshDone(true);
+        refreshDoneTimerRef.current = window.setTimeout(() => {
+          refreshDoneTimerRef.current = null;
+          setRefreshDone(false);
+        }, 1600);
+      }
       const signature = JSON.stringify(next);
       if (signature === dataSigRef.current) return;
       if (detailOpenRef.current) {
@@ -754,9 +781,25 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setFetchError(true);
     } finally {
       inFlightRef.current = false;
-      if (manual) setRefreshing(false);
+      if (manualQueuedRef.current) {
+        manualQueuedRef.current = false;
+        fetchLiveRef.current(true);
+      } else if (manual) {
+        setRefreshing(false);
+      }
     }
   }, [applyData]);
+  fetchLiveRef.current = (manual = false) => {
+    void fetchLive(manual);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (refreshDoneTimerRef.current !== null) {
+        window.clearTimeout(refreshDoneTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (detailOpen) return;
@@ -1616,29 +1659,64 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               type="button"
               onClick={() => void fetchLive(true)}
               disabled={refreshing}
-              aria-label={`업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`}
-              title={`${when} · 새로고침`}
+              aria-busy={refreshing}
+              aria-label={
+                refreshing
+                  ? "업데이트 확인 중"
+                  : refreshDone
+                    ? "최신 상태 확인됨"
+                    : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
+              }
+              title={
+                refreshing
+                  ? "최신 데이터 확인 중"
+                  : refreshDone
+                    ? "최신 상태"
+                    : `${when} · 새로고침`
+              }
               className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px]"
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                className={`h-[11px] w-[11px] shrink-0 text-[#7dd3fc] ${refreshing ? "animate-spin" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              {refreshDone ? (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-[11px] w-[11px] shrink-0 text-[#7dd3fc]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m5 12.5 4.2 4.2L19 7" />
+                </svg>
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className={`h-[11px] w-[11px] shrink-0 text-[#7dd3fc] ${refreshing ? "animate-spin" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M20 11a8 8 0 0 0-14.8-3.2" />
+                  <path d="M4 4v4h4" />
+                  <path d="M4 13a8 8 0 0 0 14.8 3.2" />
+                  <path d="M20 20v-4h-4" />
+                </svg>
+              )}
+              <span
+                aria-live="polite"
+                className={`font-semibold ${refreshDone ? "text-[#7dd3fc]" : "text-[#94a3b8]"}`}
               >
-                <path d="M20 11a8 8 0 0 0-14.8-3.2" />
-                <path d="M4 4v4h4" />
-                <path d="M4 13a8 8 0 0 0 14.8 3.2" />
-                <path d="M20 20v-4h-4" />
-              </svg>
-              <span className="font-semibold text-[#94a3b8]">업데이트</span>
-              <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
-                {relativeWhen || when}
+                {refreshDone ? "최신" : "업데이트"}
               </span>
+              {!refreshDone ? (
+                <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
+                  {relativeWhen || when}
+                </span>
+              ) : null}
             </button>
           </div>
 

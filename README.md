@@ -15,7 +15,7 @@
 
 ### 데이터·모드 전환
 - `/api/data`를 60초마다 확인하고 탭 활성화·포커스 시 즉시 갱신(최소 15초 간격)
-- 업데이트 pill에 새로고침 아이콘을 표시하고, 누르면 즉시 `/api/data`를 다시 확인
+- 업데이트 pill에 새로고침 아이콘을 표시하고, 누르면 CDN·브라우저·Next 데이터 캐시를 건너뛰어 Supabase에서 최신 목록을 다시 읽음 (완료 시 잠시 체크 표시와 `최신` 표시)
 - 핫뉴스 ↔ 실검은 상단 스위치 버튼 또는 **모바일 좌우 스와이프**로 전환
   - 핫뉴스 페이지(왼쪽)와 실검 페이지(오른쪽)를 미리 렌더링한 2페이지 트랙
   - 스와이프 중 두 페이지가 손가락을 따라 움직이고, 놓으면 가까운 페이지로 안착
@@ -142,6 +142,8 @@
 ### 캐시 헤더·ISR
 - `GET /api/data`:
   `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`
+- `GET /api/data?fresh=1` (수동 새로고침):
+  `Cache-Control: no-store`, Supabase 조회도 캐시 없이 새로 읽음
 - `GET /api/settings`:
   `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`
 - `GET /api/articles/[id]`:
