@@ -266,6 +266,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     direction: "next" | "prev";
     offset: number;
     jump?: boolean;
+    instant?: boolean;
   } | null>(null);
   const tabsTrackRef = useRef<HTMLDivElement | null>(null);
   const tabIndicatorRef = useRef<HTMLSpanElement | null>(null);
@@ -309,10 +310,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const pullRefreshActiveRef = useRef(false);
   const swipeWidthRef = useRef(0);
   const swipeAnimatingRef = useRef(false);
+  const swipeVelocityRef = useRef(0);
+  const swipeLastMoveRef = useRef<{ x: number; time: number } | null>(null);
+  const swipeAppliedOffsetRef = useRef(0);
+  const swipeCancelRef = useRef<(() => void) | null>(null);
   const selectTabRef = useRef<
     (
       tab: TabId,
-      pending?: { direction: "next" | "prev"; offset: number; jump?: boolean }
+      pending?: {
+        direction: "next" | "prev";
+        offset: number;
+        jump?: boolean;
+        instant?: boolean;
+      }
     ) => void
   >(() => {});
   const lastTouchActivateRef = useRef(0);
@@ -1402,7 +1412,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const selectTab = (
     next: TabId,
-    pending?: { direction: "next" | "prev"; offset: number; jump?: boolean }
+    pending?: {
+      direction: "next" | "prev";
+      offset: number;
+      jump?: boolean;
+      instant?: boolean;
+    }
   ) => {
     if (next === activeTabRef.current) return;
     const visible = visibleTabsRef.current;
@@ -1442,10 +1457,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const target = `translate3d(${-width}px, 0, 0)`;
     const pending = pendingTabAnimRef.current;
     pendingTabAnimRef.current = null;
+    swipeCancelRef.current?.();
+    swipeCancelRef.current = null;
     track.getAnimations().forEach((animation) => animation.cancel());
     track.style.transition = "none";
     track.style.transform = target;
-    if (!pending) {
+    if (!pending || pending.instant) {
       swipeAnimatingRef.current = false;
       return;
     }
@@ -1754,27 +1771,98 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       track.style.transform = `translate3d(${(-width + altOffset).toFixed(1)}px, 0, 0)`;
     };
 
-    const snapTrackBack = () => {
+    const previewActiveTab = (tabId: string) => {
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(".category-tab")
+      );
+      for (const btn of buttons) {
+        const active = btn.dataset.tab === tabId;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      }
+      const indicator = tabIndicatorRef.current;
+      const targetBtn = buttons.find((btn) => btn.dataset.tab === tabId);
+      if (indicator && targetBtn) {
+        indicator.style.width = `${targetBtn.offsetWidth}px`;
+        indicator.style.height = `${targetBtn.offsetHeight}px`;
+        indicator.style.transform = `translate3d(${targetBtn.offsetLeft}px, ${targetBtn.offsetTop}px, 0)`;
+        indicator.style.opacity = "1";
+      }
+    };
+
+    /* 손가락 속도를 이어받는 임계 감쇠 스프링으로 트랙을 이동한다.
+       React 상태 변경 없이 기존 3페이지 트랙을 그대로 미끄러뜨려
+       손을 뗀 순간의 DOM 재정렬·재렌더링으로 인한 끊김을 없앤다. */
+    const animateTrackSpring = (
+      fromX: number,
+      toX: number,
+      initialVelocity: number,
+      onDone?: () => void
+    ) => {
       const track = trackRef.current;
-      if (!track) return;
-      const width =
-        swipeWidthRef.current || stage.clientWidth || window.innerWidth;
+      if (!track) {
+        onDone?.();
+        return;
+      }
+      swipeCancelRef.current?.();
+      swipeCancelRef.current = null;
       const reduceMotion =
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduceMotion) {
+      if (reduceMotion || Math.abs(toX - fromX) < 0.5) {
         track.style.transition = "none";
-        track.style.transform = `translate3d(${-width}px, 0, 0)`;
+        track.style.transform = `translate3d(${toX.toFixed(2)}px, 0, 0)`;
+        swipeAnimatingRef.current = false;
+        onDone?.();
         return;
       }
-      track.style.transition =
-        "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
-      track.style.transform = `translate3d(${-width}px, 0, 0)`;
-      window.setTimeout(() => {
-        if (trackRef.current === track) {
-          track.style.transition = "none";
+      const width =
+        swipeWidthRef.current || stage.clientWidth || window.innerWidth || 1;
+      const distance = Math.abs(toX - fromX);
+      const omega = 0.019 + 0.007 * Math.min(1, distance / width);
+      const dir = Math.sign(toX - fromX);
+      let v0 = dir * Math.min(Math.abs(initialVelocity) * 0.85, 3.2);
+      if (Math.sign(initialVelocity) !== dir) v0 = 0;
+      const A = fromX - toX;
+      const B = v0 + omega * A;
+      const startedAt = performance.now();
+      let raf = 0;
+      let cancelled = false;
+      let finished = false;
+      swipeAnimatingRef.current = true;
+      const cleanup = () => {
+        if (raf) window.cancelAnimationFrame(raf);
+        raf = 0;
+        swipeAnimatingRef.current = false;
+        if (swipeCancelRef.current === cancel) swipeCancelRef.current = null;
+      };
+      const cancel = () => {
+        if (cancelled || finished) return;
+        cancelled = true;
+        cleanup();
+      };
+      swipeCancelRef.current = cancel;
+      const step = (now: number) => {
+        if (cancelled) return;
+        const t = Math.max(0, now - startedAt);
+        const decay = Math.exp(-omega * t);
+        const pos = toX + (A + B * t) * decay;
+        const vel = (B - omega * (A + B * t)) * decay;
+        track.style.transition = "none";
+        track.style.transform = `translate3d(${pos.toFixed(2)}px, 0, 0)`;
+        if (
+          (Math.abs(pos - toX) < 0.7 && Math.abs(vel) < 0.22) ||
+          t > 520
+        ) {
+          finished = true;
+          track.style.transform = `translate3d(${toX.toFixed(2)}px, 0, 0)`;
+          cleanup();
+          onDone?.();
+          return;
         }
-      }, 250);
+        raf = window.requestAnimationFrame(step);
+      };
+      raf = window.requestAnimationFrame(step);
     };
 
     const onTouchStart = (event: TouchEvent) => {
@@ -1795,6 +1883,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       suppressClickRef.current = false;
       touchStartTimeRef.current =
         typeof performance !== "undefined" ? performance.now() : Date.now();
+      swipeVelocityRef.current = 0;
+      swipeLastMoveRef.current = {
+        x: touch.clientX,
+        time:
+          typeof performance !== "undefined" ? performance.now() : Date.now(),
+      };
+      swipeAppliedOffsetRef.current = 0;
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
     };
@@ -1846,7 +1941,18 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
       if (swipeAxisRef.current !== "horizontal") return;
       if (event.cancelable) event.preventDefault();
-      setTrackDrag(clampSwipeShift(dx));
+      const now =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      const lastMove = swipeLastMoveRef.current;
+      if (lastMove && now > lastMove.time + 1) {
+        const inst = (touch.clientX - lastMove.x) / (now - lastMove.time);
+        swipeVelocityRef.current =
+          swipeVelocityRef.current * 0.55 + inst * 0.45;
+      }
+      swipeLastMoveRef.current = { x: touch.clientX, time: now };
+      const offset = clampSwipeShift(dx);
+      swipeAppliedOffsetRef.current = offset;
+      setTrackDrag(offset);
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
@@ -1887,6 +1993,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         wasHorizontal &&
         canSwitch &&
         (swipeDistance >= Math.max(52, width * 0.16) || fastSwipe);
+      const nowMs =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      const lastMove = swipeLastMoveRef.current;
+      const releaseVelocity =
+        lastMove && nowMs - lastMove.time <= 120
+          ? swipeVelocityRef.current
+          : 0;
+      swipeLastMoveRef.current = null;
 
       activeTouchIdRef.current = null;
       touchStartRef.current = null;
@@ -1943,12 +2057,25 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       if (shouldSwitch) {
         const nextTab = visibleTabsRef.current[nextIndex].id;
-        selectTabRef.current(nextTab, {
-          direction: dx < 0 ? "next" : "prev",
-          offset: dx,
+        const applied = swipeAppliedOffsetRef.current;
+        const fromX = -width + applied;
+        const toX = dx < 0 ? -2 * width : 0;
+        previewActiveTab(nextTab);
+        const targetSection = document.querySelector<HTMLElement>(
+          `.mode-page[data-tab="${nextTab}"]`
+        );
+        const targetMap = targetSection?.querySelector<HTMLElement>(".map");
+        if (targetMap) targetMap.scrollTop = 0;
+        animateTrackSpring(fromX, toX, releaseVelocity, () => {
+          selectTabRef.current(nextTab, {
+            direction: dx < 0 ? "next" : "prev",
+            offset: applied,
+            instant: true,
+          });
         });
       } else if (wasHorizontal || cancelled) {
-        snapTrackBack();
+        const applied = swipeAppliedOffsetRef.current;
+        animateTrackSpring(-width + applied, -width, releaseVelocity);
       }
 
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
@@ -1977,6 +2104,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     stage.addEventListener("touchend", onTouchEnd, { passive: false });
     stage.addEventListener("touchcancel", onTouchCancel, { passive: false });
     return () => {
+      swipeCancelRef.current?.();
+      swipeCancelRef.current = null;
       stage.removeEventListener("touchstart", onTouchStart);
       stage.removeEventListener("touchmove", onTouchMove);
       stage.removeEventListener("touchend", onTouchEnd);
@@ -2198,6 +2327,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
               return (
                 <section
                   key={page.tab}
+                  data-tab={page.tab}
                   className="mode-page"
                   aria-hidden={isActive ? undefined : "true"}
                   inert={!isActive || undefined}
