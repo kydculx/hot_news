@@ -3167,6 +3167,8 @@ body.search-open {
 .search-overlay input {
   -webkit-appearance: none;
   appearance: none;
+  /* iOS Safari는 16px 미만 입력창에 포커스하면 화면을 확대해 레이아웃이 밀리므로 16px 유지 */
+  font-size: 16px;
 }
 
 .search-overlay input::-webkit-search-cancel-button,
@@ -3194,6 +3196,7 @@ body.search-open {
 }
 
 .search-results {
+  overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;

@@ -296,7 +296,7 @@ export default function SearchOverlay({
               autoCapitalize="off"
               spellCheck={false}
               enterKeyHint="search"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[15px] font-semibold text-white outline-none placeholder:font-medium placeholder:text-[#66758a] [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] font-semibold text-white outline-none placeholder:font-medium placeholder:text-[#66758a] [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button
@@ -463,7 +463,7 @@ export default function SearchOverlay({
                             </span>
                           ) : null}
                         </span>
-                        <span className="line-clamp-2 text-[14.5px] font-bold leading-[1.38] tracking-[-0.2px] text-[#f3f6fa] [word-break:keep-all]">
+                        <span className="line-clamp-2 text-[14.5px] font-bold leading-[1.38] tracking-[-0.2px] text-[#f3f6fa] [overflow-wrap:anywhere] [word-break:keep-all]">
                           <HighlightedText text={mainTitle} tokens={tokens} />
                         </span>
                       </span>
