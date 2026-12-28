@@ -39,6 +39,17 @@ export const TABS: { id: TabId; label: string }[] = [
   ...CATEGORY_KEYS.map((key) => ({ id: key, label: CATEGORY_LABELS[key] })),
 ];
 
+export function getVisibleTabs(
+  categoryLimits?: Record<string, number>
+): { id: TabId; label: string }[] {
+  return TABS.filter((tab) => {
+    if (!(CATEGORY_KEYS as string[]).includes(tab.id)) return true;
+    if (!categoryLimits) return true;
+    const value = categoryLimits[tab.id];
+    return value === undefined || Number(value) > 0;
+  });
+}
+
 export function isTabId(value: unknown): value is TabId {
   return (
     typeof value === "string" &&

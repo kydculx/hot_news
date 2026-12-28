@@ -9,6 +9,7 @@ import {
   buildTabUrl,
   getSourceItems,
   getTabItems,
+  getVisibleTabs,
   isTabId,
 } from "@/lib/categories";
 import type { TabId } from "@/lib/categories";
@@ -193,6 +194,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataRef = useRef<AppData | null>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const activeTabRef = useRef<TabId>(DEFAULT_TAB);
+  const visibleTabsRef = useRef<{ id: TabId; label: string }[]>(TABS);
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
@@ -849,6 +851,31 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     });
   }, [data]);
 
+  const visibleTabs = useMemo(
+    () => getVisibleTabs(data?.categoryLimits),
+    [data?.categoryLimits]
+  );
+  visibleTabsRef.current = visibleTabs;
+
+  /* 카테고리 수집 갯수가 0으로 바뀌어 현재 탭이 숨겨지면 기본 탭으로 이동 */
+  useEffect(() => {
+    if (visibleTabs.some((tab) => tab.id === activeTabRef.current)) return;
+    const fallback = DEFAULT_TAB;
+    activeTabRef.current = fallback;
+    pendingTabAnimRef.current = null;
+    setActiveTab(fallback);
+    setCovers([]);
+    setLockedKeys(new Set());
+    setFxNew(new Set());
+    setFxReveal(new Set());
+    setFxGlow(new Set());
+    setFolding(false);
+    setSelected(null);
+    setFocusOrigin(null);
+    pushedRef.current = false;
+    window.history.replaceState(null, "", buildHomeUrl(fallback, null));
+  }, [visibleTabs]);
+
   const list = useMemo(
     () => (data ? getTabItems(data, activeTab) : EMPTY_ITEMS),
     [data, activeTab]
@@ -861,12 +888,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   );
   const rects = activeLayout.rects;
 
-  const activeIndex = TABS.findIndex((tab) => tab.id === activeTab);
+  const activeIndex = visibleTabs.findIndex((tab) => tab.id === activeTab);
   const prevTabId =
-    activeIndex > 0 ? TABS[activeIndex - 1].id : null;
+    activeIndex > 0 ? visibleTabs[activeIndex - 1].id : null;
   const nextTabId =
-    activeIndex >= 0 && activeIndex < TABS.length - 1
-      ? TABS[activeIndex + 1].id
+    activeIndex >= 0 && activeIndex < visibleTabs.length - 1
+      ? visibleTabs[activeIndex + 1].id
       : null;
   const pageModels = useMemo(() => {
     const build = (tab: TabId | null) => {
@@ -899,6 +926,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     nextTabId,
     list,
     activeLayout,
+    visibleTabs,
     size.w,
     size.h,
   ]);
@@ -1110,10 +1138,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     pending?: { direction: "next" | "prev"; offset: number; jump?: boolean }
   ) => {
     if (next === activeTabRef.current) return;
-    const currentIndex = TABS.findIndex(
+    const visible = visibleTabsRef.current;
+    const currentIndex = visible.findIndex(
       (tab) => tab.id === activeTabRef.current
     );
-    const nextIndex = TABS.findIndex((tab) => tab.id === next);
+    const nextIndex = visible.findIndex((tab) => tab.id === next);
     pendingTabAnimRef.current = pending ?? {
       direction: nextIndex >= currentIndex ? "next" : "prev",
       offset: 0,
@@ -1358,12 +1387,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const clampSwipeShift = (dx: number): number => {
       const width =
         swipeWidthRef.current || stage.clientWidth || window.innerWidth;
-      const currentIndex = TABS.findIndex(
+      const visible = visibleTabsRef.current;
+      const currentIndex = visible.findIndex(
         (tab) => tab.id === activeTabRef.current
       );
       const atEdge =
         (currentIndex <= 0 && dx > 0) ||
-        (currentIndex >= TABS.length - 1 && dx < 0);
+        (currentIndex >= visible.length - 1 && dx < 0);
       const limit = width * 0.92;
       const shift = atEdge ? dx * 0.22 : dx;
       return Math.max(-limit, Math.min(limit, shift));
@@ -1457,7 +1487,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const moved = Math.hypot(dx, dy) > 8;
       const width =
         swipeWidthRef.current || stage.clientWidth || window.innerWidth;
-      const currentIndex = TABS.findIndex(
+      const visible = visibleTabsRef.current;
+      const currentIndex = visible.findIndex(
         (tab) => tab.id === activeTabRef.current
       );
       const direction = dx < 0 ? 1 : -1;
@@ -1465,7 +1496,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const canSwitch =
         currentIndex >= 0 &&
         nextIndex >= 0 &&
-        nextIndex < TABS.length &&
+        nextIndex < visible.length &&
         (dx < 0 || dx > 0);
       const shouldSwitch =
         !cancelled &&
@@ -1481,7 +1512,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       setTouchHover(null);
 
       if (shouldSwitch) {
-        const nextTab = TABS[nextIndex].id;
+        const nextTab = visibleTabsRef.current[nextIndex].id;
         selectTabRef.current(nextTab, {
           direction: dx < 0 ? "next" : "prev",
           offset: dx,
@@ -1626,7 +1657,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
             className="category-tab-indicator"
             aria-hidden="true"
           />
-          {TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const active = tab.id === activeTab;
             return (
               <button
@@ -1665,7 +1696,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         className="relative min-h-0 flex-1"
         inert={detailOpen || undefined}
         role="tabpanel"
-        aria-label={TABS.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
+        aria-label={visibleTabs.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
       >
         <div
           ref={stageRef}
