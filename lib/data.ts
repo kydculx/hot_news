@@ -9,6 +9,7 @@ import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
 interface InventoryStateRow {
   id: number;
   updated_at?: string;
+  synced_at?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -165,9 +166,14 @@ function buildSupabaseData(
     state.updated_at ??
     "";
   const searchUpdatedAt = metaString("searchUpdatedAt") ?? updatedAt;
+  const serverUpdatedAt =
+    typeof state.synced_at === "string" && state.synced_at.trim()
+      ? state.synced_at
+      : updatedAt;
 
   return {
     updatedAt,
+    serverUpdatedAt,
     source: metaString("source"),
     sourceNames:
       meta.sourceNames && typeof meta.sourceNames === "object"
@@ -194,7 +200,7 @@ function buildSupabaseData(
 }
 
 const INVENTORY_STATE_QUERY =
-  "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,meta";
+  "/rest/v1/inventory_state?id=eq.1&select=id,updated_at,synced_at,meta";
 
 // 홈 목록에는 긴 본문(aiSummary/content 등)을 가져오지 않고 타일에 필요한 필드만 요청한다.
 const INVENTORY_LIST_SELECT = [
@@ -337,6 +343,7 @@ export function toHomeListData(data: AppData): AppData {
     : undefined;
   return {
     updatedAt: data.updatedAt,
+    serverUpdatedAt: data.serverUpdatedAt,
     foldDurationMs: data.foldDurationMs,
     newsLimit: data.newsLimit,
     searchLimit: data.searchLimit,

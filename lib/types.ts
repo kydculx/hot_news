@@ -67,6 +67,8 @@ export interface BreakingNewsItem {
 
 export interface AppData {
   updatedAt: string;
+  /** 서버(DB 동기화) 기준 업데이트 시각. 모든 사용자에게 동일하게 내려준다. */
+  serverUpdatedAt?: string;
   foldDurationMs?: number;
   newsLimit?: number;
   searchLimit?: number;

@@ -144,17 +144,23 @@ function setToggleVisualProgress(
   }
 }
 
-function formatUpdateTime(value: string | number): string {
+function formatUpdateTime(value: string): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "--:--";
   let hours: number;
   let minutes: number;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return "--:--";
-    const kst = new Date(value + 9 * 60 * 60 * 1000);
+  // 오프셋이 있는 ISO 시각(예: DB synced_at UTC)은 한국 시간으로 변환하고,
+  // 오프셋이 없는 수집 시각 문자열은 이미 KST 벽시계 시각으로 본다.
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+  if (hasOffset && /T\d{2}:\d{2}/.test(raw)) {
+    const ms = Date.parse(raw);
+    if (!Number.isFinite(ms)) return "--:--";
+    const kst = new Date(ms + 9 * 60 * 60 * 1000);
     hours = kst.getUTCHours();
     minutes = kst.getUTCMinutes();
   } else {
-    const raw = String(value || "");
-    const match = /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw.trim());
+    const match =
+      /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw);
     if (!match) return "--:--";
     hours = Number(match[1]);
     minutes = Number(match[2]);
@@ -238,7 +244,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [fetchError, setFetchError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshDone, setRefreshDone] = useState(false);
-  const [lastCheckedAt, setLastCheckedAt] = useState(0);
   const [nowTick, setNowTick] = useState(0);
   const pushedRef = useRef(false);
 
@@ -770,7 +775,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as AppData;
       setFetchError(false);
-      setLastCheckedAt(Date.now());
       if (manual) {
         setRefreshDone(true);
         setRefreshing(false);
@@ -1074,18 +1078,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       ? searchData?.updatedAt || data.updatedAt
       : data.updatedAt
     : "";
-  // pill 시각은 서버에서 마지막으로 데이터를 확인한 시각을 표시하고,
-  // 아직 클라이언트 확인 전(초기 SSR)에는 데이터의 updatedAt을 표시한다.
-  const displayTimeValue =
-    lastCheckedAt > 0
-      ? new Date(lastCheckedAt).toISOString()
-      : String(dataUpdatedAt || "");
-  const when = formatUpdateTime(
-    lastCheckedAt > 0 ? lastCheckedAt : String(dataUpdatedAt || "")
-  );
+  // pill 시각은 서버가 공유하는 업데이트 시각(DB synced_at) 기준이라 모든 사용자에게 같다.
+  // 로컬 폴백처럼 서버 시각이 없을 때만 데이터의 updatedAt을 사용한다.
+  const serverUpdatedAt = data?.serverUpdatedAt || dataUpdatedAt;
+  const when = formatUpdateTime(String(serverUpdatedAt || ""));
   const dataWhen = formatUpdateTime(String(dataUpdatedAt || ""));
   const relativeWhen =
-    nowTick > 0 ? formatRelativeUpdate(displayTimeValue, nowTick) : "";
+    nowTick > 0 ? formatRelativeUpdate(String(serverUpdatedAt || ""), nowTick) : "";
 
   const selectedItem =
     mode === "news"
@@ -1685,13 +1684,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 refreshing
                   ? "업데이트 확인 중"
                   : refreshDone
-                    ? `데이터 확인 완료. 서버 확인 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
+                    ? `데이터 확인 완료. 서버 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
                     : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
               }
               title={
                 refreshing
                   ? "최신 데이터 확인 중"
-                  : `${when} 기준 확인 · 데이터 시각 ${dataWhen}`
+                  : `서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
               }
               className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
             >
