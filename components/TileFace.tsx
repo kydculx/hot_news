@@ -8,7 +8,6 @@ import {
   highlightKeywordSegments,
   movementDir,
   shortSearchKeyword,
-  sourceLabel,
   tileTextMetrics,
 } from "@/lib/display";
 import type { Item } from "@/lib/types";
@@ -118,12 +117,7 @@ export default function TileFace({
   const { fontSize, lines } = tileTextMetrics(width, height);
   const showText = width > 46 && height > 32;
   const categoryText = String(item.categoryLabel || "").trim();
-  const rawSource = sourceLabel(
-    item.urlSource || item.sources?.[0] || ""
-  );
-  const sourceText = rawSource && rawSource !== "기사" ? rawSource : "";
-  const showContext =
-    Boolean(categoryText || sourceText) && width >= 96 && height >= 72;
+  const showContext = Boolean(categoryText) && width >= 96 && height >= 72;
   const displayKeyword =
     variant === "search" ? shortSearchKeyword(item) : item.keyword;
   const keywordSegments = highlightKeywordSegments(displayKeyword);
@@ -184,16 +178,9 @@ export default function TileFace({
       </span>
       {showContext ? (
         <div className="tile-context" aria-hidden="true">
-          {categoryText ? (
-            <span className="tile-context-item tile-context-category">
-              {categoryText}
-            </span>
-          ) : null}
-          {sourceText ? (
-            <span className="tile-context-item tile-context-source">
-              {sourceText}
-            </span>
-          ) : null}
+          <span className="tile-context-item tile-context-category">
+            {categoryText}
+          </span>
         </div>
       ) : null}
       {showText ? (

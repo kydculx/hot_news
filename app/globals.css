@@ -314,7 +314,7 @@ body {
 }
 
 .tile-context-item {
-  max-width: 64%;
+  max-width: 100%;
   padding: 4px 7px;
   overflow: hidden;
   border-radius: 999px;
@@ -334,10 +334,6 @@ body {
   color: #bae6fd;
 }
 
-.tile-context-source {
-  margin-left: auto;
-  color: #cbd5e1;
-}
 
 .tile .tk,
 .tile-face .tk {
