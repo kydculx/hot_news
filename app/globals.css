@@ -9,12 +9,14 @@
   --accent: #7dd3fc;
   --turn-duration: 1.44s;
   --tile-font-scale: 1;
+  --tile-radius: 12px;
 }
 
 @media (min-width: 1000px) {
   :root {
     /* 데스크톱에서는 타일이 커져 Noto Sans KR 제목이 과하게 보이지 않도록 20% 줄인다 */
     --tile-font-scale: 0.8;
+    --tile-radius: 16px;
   }
 }
 
@@ -80,13 +82,13 @@ body {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--tile-radius);
   background: #0d131c;
-  color: #f5f3ef;
-  text-align: center;
+  color: #f8fafc;
+  text-align: left;
   text-decoration: none;
   cursor: pointer;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.055);
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -136,14 +138,15 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: center;
+  justify-content: flex-end;
+  align-items: flex-start;
   width: 100%;
   height: 100%;
-  padding: 5px 0;
+  padding: 0;
   overflow: hidden;
-  text-align: center;
-  color: #f5f3ef;
+  border-radius: var(--tile-radius);
+  text-align: left;
+  color: #f8fafc;
 }
 
 .tile > .tile-face {
@@ -226,7 +229,7 @@ body {
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  filter: brightness(0.68) saturate(0.9) contrast(1);
+  filter: brightness(0.86) saturate(1.02) contrast(1.02);
   transition: opacity 0.35s ease, filter 0.3s ease;
 }
 
@@ -240,9 +243,10 @@ body {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(4, 8, 14, 0.26),
-    rgba(4, 8, 14, 0.54) 55%,
-    rgba(4, 8, 14, 0.86)
+    rgba(4, 8, 14, 0.08) 0%,
+    rgba(4, 8, 14, 0.18) 34%,
+    rgba(4, 8, 14, 0.6) 68%,
+    rgba(4, 8, 14, 0.94) 100%
   );
 }
 
@@ -253,14 +257,16 @@ body {
   display: -webkit-box;
   width: 100%;
   max-width: 100%;
-  /* 타일 너비 기준 제목 좌우 패딩 15%씩 */
-  padding: 0 15%;
+  padding: 0 clamp(9px, 8%, 16px) clamp(9px, 8%, 16px);
   overflow: hidden;
-  color: inherit;
+  color: #f8fafc;
   font-weight: 700;
-  line-height: 1.18;
+  line-height: 1.24;
+  letter-spacing: -0.035em;
   text-wrap: balance;
-  text-shadow: none;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.88),
+    0 2px 12px rgba(0, 0, 0, 0.72);
   word-break: keep-all;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -269,18 +275,18 @@ body {
 
 .tile .tk-em,
 .tile-face .tk-em {
-  margin: 0 -0.12em;
-  padding: 0 0.12em;
-  border-radius: 0.22em;
-  font-size: 1.28em;
-  font-weight: 900;
-  line-height: 1.55;
-  letter-spacing: -0.045em;
-  color: #ffffff;
-  background-color: rgba(0, 0, 0, 0.8);
-  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.68);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: 1em;
+  font-weight: 800;
+  line-height: inherit;
+  letter-spacing: inherit;
+  color: #f6c453;
+  background-color: transparent;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.9),
+    0 2px 12px rgba(0, 0, 0, 0.78);
 }
 
 .tile .t-rank,
@@ -432,7 +438,7 @@ body.folding .tile-glass-reflection {
   }
 
   .tile:hover .tile-photo img {
-    filter: brightness(0.82) saturate(0.94) contrast(1);
+    filter: brightness(0.96) saturate(1.04) contrast(1.02);
   }
 }
 
@@ -445,7 +451,7 @@ body.folding .tile-glass-reflection {
 }
 
 .tile.touch-hover .tile-photo img {
-  filter: brightness(0.82) saturate(0.94) contrast(1);
+  filter: brightness(0.96) saturate(1.04) contrast(1.02);
 }
 
 .tile.touch-hover .tile-glass-reflection {
@@ -486,7 +492,7 @@ body.folding .tile.touch-hover {
 }
 
 body.folding .tile.touch-hover .tile-photo img {
-  filter: brightness(0.68) saturate(0.9) contrast(1) !important;
+  filter: brightness(0.86) saturate(1.02) contrast(1.02) !important;
   transition: none !important;
 }
 
@@ -499,7 +505,7 @@ body.folding .tile:hover {
 }
 
 body.folding .tile:hover .tile-photo img {
-  filter: brightness(0.68) saturate(0.9) contrast(1) !important;
+  filter: brightness(0.86) saturate(1.02) contrast(1.02) !important;
   transition: none !important;
 }
 
@@ -1154,6 +1160,7 @@ body.folding .tile:hover .tile-photo img {
   z-index: 30;
   pointer-events: none;
   --back-bg: #1b2433;
+  border-radius: var(--tile-radius);
 }
 
 .page-turn.settling {
@@ -1276,6 +1283,7 @@ body.folding .tile:hover .tile-photo img {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  border-radius: var(--tile-radius);
   background: var(--back-bg, #1b2433);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
@@ -1288,6 +1296,7 @@ body.folding .tile:hover .tile-photo img {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  border-radius: var(--tile-radius);
   background: var(--back-bg, #1b2433);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
@@ -1353,6 +1362,7 @@ body.folding .tile:hover .tile-photo img {
   left: 0;
   top: 0;
   overflow: hidden;
+  border-radius: var(--tile-radius);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   pointer-events: none !important;
@@ -1378,6 +1388,7 @@ body.folding .tile:hover .tile-photo img {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: var(--tile-radius);
   opacity: 0;
   pointer-events: none;
   -webkit-user-select: none;
@@ -1397,6 +1408,7 @@ body.folding .tile:hover .tile-photo img {
   inset: 0;
   z-index: 3;
   overflow: hidden;
+  border-radius: var(--tile-radius);
   background: #0d131c;
 }
 
@@ -1485,6 +1497,7 @@ body.folding .tile:hover .tile-photo img {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  border-radius: var(--tile-radius);
   background: #0e1622;
 }
 
@@ -1764,27 +1777,30 @@ body.folding .tile:hover .tile-photo img {
 
 .tile .tk,
 .tile-face .tk {
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.88),
+    0 2px 12px rgba(0, 0, 0, 0.72);
 }
 
 .tile-face-search .tile-photo img,
 .tile-face-search .tile-photo.photo-loaded img {
-  opacity: 0.82;
-  filter: brightness(0.82) saturate(0.95) contrast(1);
+  opacity: 0.88;
+  filter: brightness(0.9) saturate(1) contrast(1.02);
 }
 
 .tile-face-search .tile-photo::after {
   background: linear-gradient(
     180deg,
-    rgba(4, 8, 14, 0.12),
-    rgba(4, 8, 14, 0.32) 55%,
-    rgba(4, 8, 14, 0.74)
+    rgba(4, 8, 14, 0.08) 0%,
+    rgba(4, 8, 14, 0.18) 36%,
+    rgba(4, 8, 14, 0.6) 70%,
+    rgba(4, 8, 14, 0.94) 100%
   );
 }
 
 .tile-face-search .tk {
-  font-weight: 900;
-  letter-spacing: -0.2px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 
 .detail-footer {
