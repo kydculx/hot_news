@@ -1275,6 +1275,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       swipeAnimatingRef.current = false;
       return;
     }
+    // PC에서는 카테고리 이동 시 카드가 가로로 미끄러지는 효과를 사용하지 않는다.
+    if (desktopPlatformRef.current) {
+      swipeAnimatingRef.current = false;
+      return;
+    }
     const reduceMotion =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
