@@ -153,6 +153,7 @@ export function layoutMobileGrid(
 }
 
 export const DESKTOP_TILE_MAX_WIDTH = 200;
+export const DESKTOP_TILE_AREA_WIDTH = 1280;
 
 /** 데스크톱: 타일 비율 3:4 유지, 타일 최대 폭 200px, 행별 가운데 정렬. */
 export function layoutDesktopGrid(

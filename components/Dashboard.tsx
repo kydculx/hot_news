@@ -16,6 +16,7 @@ import type { TabId } from "@/lib/categories";
 import { heatValue, movementDir } from "@/lib/display";
 import { DEFAULT_SETTINGS, DEFAULT_SLOT_COUNT, FOLD_DURATION_MIN } from "@/lib/inventory-limits";
 import {
+  DESKTOP_TILE_AREA_WIDTH,
   MOBILE_BREAKPOINT,
   layoutDesktopGrid,
   layoutMobileGrid,
@@ -174,10 +175,17 @@ function layoutPageItems(
   if (!items.length || width <= 0 || height <= 0) {
     return { rects: {}, contentHeight: height, mobile: false };
   }
+  const desktopWidth = Math.min(width, DESKTOP_TILE_AREA_WIDTH);
+  const offsetX = Math.max(0, (width - desktopWidth) / 2);
   const desktop = layoutDesktopGrid(
     items.map((item) => ({ key: item.keyword })),
-    width
+    desktopWidth
   );
+  if (offsetX > 0) {
+    for (const rect of Object.values(desktop.rects)) {
+      rect.x += offsetX;
+    }
+  }
   return {
     rects: desktop.rects,
     contentHeight: Math.max(desktop.height, height),
