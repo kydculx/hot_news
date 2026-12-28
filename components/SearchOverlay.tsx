@@ -6,6 +6,7 @@ import type {
   SyntheticEvent,
 } from "react";
 
+import { normalizeSearchText } from "@/lib/search-match";
 import type { Item } from "@/lib/types";
 
 interface SearchOverlayProps {
@@ -15,14 +16,41 @@ interface SearchOverlayProps {
   onSelect: (item: Item) => void;
 }
 
-const RESULT_LIMIT = 60;
 const SUGGESTION_LIMIT = 8;
+const SEARCH_DEBOUNCE_MS = 220;
+const CLIENT_SEARCH_CACHE_TTL_MS = 20_000;
+const CLIENT_SEARCH_CACHE_LIMIT = 60;
+const clientSearchCache = new Map<
+  string,
+  { items: Item[]; total: number; expiresAt: number }
+>();
 
-function normalizeText(value: unknown): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+function readClientSearchCache(
+  key: string
+): { items: Item[]; total: number } | null {
+  const entry = clientSearchCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    clientSearchCache.delete(key);
+    return null;
+  }
+  return { items: entry.items, total: entry.total };
+}
+
+function writeClientSearchCache(
+  key: string,
+  items: Item[],
+  total: number
+): void {
+  clientSearchCache.set(key, {
+    items,
+    total,
+    expiresAt: Date.now() + CLIENT_SEARCH_CACHE_TTL_MS,
+  });
+  if (clientSearchCache.size > CLIENT_SEARCH_CACHE_LIMIT) {
+    const oldest = clientSearchCache.keys().next().value;
+    if (oldest !== undefined) clientSearchCache.delete(oldest);
+  }
 }
 
 function escapeRegExp(value: string): string {
@@ -63,28 +91,6 @@ function HighlightedText({
   );
 }
 
-function itemScore(item: Item, query: string, tokens: string[]): number {
-  const keyword = normalizeText(item.keyword);
-  const title = normalizeText(`${item.aiTitle ?? ""} ${item.title ?? ""}`);
-  const category =
-    item.mode === "search" ? "키워드" : normalizeText(item.categoryLabel);
-  let score = 0;
-  if (keyword === query) score += 100;
-  else if (keyword.startsWith(query)) score += 70;
-  else if (keyword.includes(query)) score += 50;
-  if (title.includes(query)) score += 32;
-  if (category.includes(query)) score += 14;
-  for (const token of tokens) {
-    if (keyword.startsWith(token)) score += 8;
-    else if (keyword.includes(token)) score += 5;
-    if (title.includes(token)) score += 3;
-  }
-  if (item.hot) score += 4;
-  const rank = Number(item.rank);
-  if (Number.isFinite(rank) && rank > 0) score += Math.max(0, 4 - rank * 0.05);
-  return score;
-}
-
 function resultKey(item: Item): string {
   return `${item.mode ?? "news"}:${item.keyword}`;
 }
@@ -97,6 +103,12 @@ export default function SearchOverlay({
 }: SearchOverlayProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [results, setResults] = useState<Item[]>([]);
+  const [total, setTotal] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const requestIdRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const resultRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -125,7 +137,7 @@ export default function SearchOverlay({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
-  const normalizedQuery = normalizeText(query);
+  const normalizedQuery = normalizeSearchText(query);
   const tokens = useMemo(
     () => normalizedQuery.split(" ").filter(Boolean),
     [normalizedQuery]
@@ -143,7 +155,7 @@ export default function SearchOverlay({
     const seen = new Set<string>();
     const out: Item[] = [];
     for (const item of source) {
-      const key = normalizeText(item.keyword);
+      const key = normalizeSearchText(item.keyword);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push(item);
@@ -152,40 +164,72 @@ export default function SearchOverlay({
     return out;
   }, [items]);
 
-  const ranked = useMemo(() => {
-    if (!tokens.length) {
-      return { total: 0, results: [] as Item[] };
+  useEffect(() => {
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+    if (!normalizedQuery) {
+      setResults([]);
+      setTotal(0);
+      setSearching(false);
+      setSearchError(false);
+      return;
     }
-    const matches: { item: Item; score: number; order: number }[] = [];
-    items.forEach((item, order) => {
-      const searchable = normalizeText(
-        [
-          item.keyword,
-          item.title,
-          item.aiTitle,
-          item.mode === "search" ? "키워드" : item.categoryLabel,
-        ].join(" ")
-      );
-      if (!tokens.every((token) => searchable.includes(token))) return;
-      matches.push({
-        item,
-        score: itemScore(item, normalizedQuery, tokens),
-        order,
-      });
-    });
-    matches.sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.order - b.order ||
-        a.item.keyword.localeCompare(b.item.keyword, "ko")
-    );
-    return {
-      total: matches.length,
-      results: matches.slice(0, RESULT_LIMIT).map((entry) => entry.item),
+    const cached = readClientSearchCache(normalizedQuery);
+    if (cached) {
+      setResults(cached.items);
+      setTotal(cached.total);
+      setSearching(false);
+      setSearchError(false);
+      return;
+    }
+    setResults([]);
+    setTotal(0);
+    setSearching(true);
+    setSearchError(false);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(normalizedQuery)}`,
+            { signal: controller.signal, cache: "no-store" }
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const payload = (await res.json()) as {
+            items?: unknown;
+            total?: unknown;
+          };
+          const nextItems = Array.isArray(payload.items)
+            ? (payload.items as Item[])
+            : [];
+          const rawTotal = Number(payload.total);
+          const nextTotal = Number.isFinite(rawTotal)
+            ? rawTotal
+            : nextItems.length;
+          if (requestIdRef.current !== requestId) return;
+          writeClientSearchCache(normalizedQuery, nextItems, nextTotal);
+          setResults(nextItems);
+          setTotal(nextTotal);
+          setSearching(false);
+          setSearchError(false);
+        } catch (error) {
+          if (
+            controller.signal.aborted ||
+            requestIdRef.current !== requestId
+          ) {
+            return;
+          }
+          console.warn("search failed:", error);
+          setSearching(false);
+          setSearchError(true);
+        }
+      })();
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [items, normalizedQuery, tokens]);
-
-  const results = ranked.results;
+  }, [normalizedQuery, retryNonce]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -380,11 +424,40 @@ export default function SearchOverlay({
                 있습니다.
               </p>
             </div>
+          ) : searchError ? (
+            <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-14 text-center">
+              <div className="text-[15px] font-extrabold text-[#dbe6f3]">
+                검색에 실패했습니다
+              </div>
+              <div className="text-[12.5px] leading-relaxed text-[#7b8ba0] [word-break:keep-all]">
+                잠시 후 다시 시도해 주세요.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  clientSearchCache.delete(normalizedQuery);
+                  setRetryNonce((value) => value + 1);
+                }}
+                className="mt-1 cursor-pointer rounded-full border border-[#2a3c55] bg-[#121d2e] px-4 py-2 text-[12.5px] font-bold text-[#dbe6f3] transition-colors hover:border-[#3b82f6]/60 hover:bg-[#17263b] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
+              >
+                다시 시도
+              </button>
+            </div>
+          ) : searching && !results.length ? (
+            <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-14 text-center">
+              <span
+                aria-hidden="true"
+                className="h-6 w-6 animate-spin rounded-full border-2 border-[#2b3b50] border-t-[#7dd3fc]"
+              />
+              <div className="text-[13px] font-semibold text-[#8fa0b5]">
+                검색 중…
+              </div>
+            </div>
           ) : results.length ? (
             <>
               <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11.5px] font-bold text-[#8293a8]">
-                <span>검색 결과 {ranked.total}개</span>
-                {ranked.total > results.length ? (
+                <span>검색 결과 {total}개</span>
+                {total > results.length ? (
                   <span className="font-semibold text-[#66758a]">
                     상위 {results.length}개 표시
                   </span>
@@ -401,11 +474,11 @@ export default function SearchOverlay({
                     item.aiTitle?.trim() ||
                     item.title?.trim() ||
                     item.keyword;
-                  const normalizedTitle = normalizeText(mainTitle);
+                  const normalizedTitle = normalizeSearchText(mainTitle);
                   const keywordText = item.keyword.trim();
                   const showKeyword =
                     Boolean(keywordText) &&
-                    normalizeText(keywordText) !== normalizedTitle;
+                    normalizeSearchText(keywordText) !== normalizedTitle;
                   const active = index === activeIndex;
                   return (
                     <button

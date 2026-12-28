@@ -40,7 +40,9 @@
 
 ### 검색
 - 헤더 오른쪽 상단 돋보기 버튼으로 검색 오버레이 열기 (검색 버튼은 항상 우측 상단, 업데이트 pill은 로고 아래)
-- 주요뉴스·키워드·카테고리 탭에 노출되는 전체 항목을 제목·키워드·카테고리로 즉시 검색
+- 검색어 입력 시 220ms 디바운스 후 `/api/search?q=` 서버 API에서 Supabase `inventory_items`를 직접 조회 (제목·키워드·카테고리, `aiSummary`/`aiTitle`이 있는 행만)
+- 서버 20초 메모리 캐시 + Supabase 조회 20초 캐시, 클라이언트 20초 캐시로 반복 검색을 빠르게 처리하고 이전 요청은 `AbortController`로 취소
+- DB 조회 실패 시 홈 목록 조회 결과로 서버 폴백, 클라이언트에는 재시도 버튼 표시
 - 검색어와 일치하는 부분을 파란색으로 강조하고 관련도순으로 결과 표시 (최대 60개, 추천 키워드 칩 제공)
 - 결과를 누르거나 Enter로 선택하면 해당 항목이 속한 탭으로 이동하며 기사 상세를 엶
 - ArrowUp/ArrowDown으로 결과 이동, Esc·배경 클릭으로 닫기, 입력창 자동 포커스·배경 inert 처리
@@ -166,6 +168,7 @@
 | `/rss.xml` | 최신 기사 40개 RSS 2.0, 요약 140자, ISR 1800초 |
 | `/robots.txt` | 검색 로봇 허용, `/api/` 차단, sitemap 안내 |
 | `/api/data` | 홈 목록용 최소 필드 데이터 |
+| `/api/search` | DB 인벤토리 검색 API (`q`, 서버 캐시) |
 | `/api/articles` | 기사 스냅샷 저장 (POST) |
 | `/api/articles/[id]` | 기사 상세 데이터 (GET) |
 | `/api/settings` | 설정 조회(GET)/저장(POST) |
@@ -323,6 +326,8 @@ cd /Users/kyd/projects/hot_news
 | `app/rss.xml/route.ts` | RSS 2.0 (최신 40개) + Cache-Control |
 | `app/robots.ts` | robots.txt |
 | `app/api/data/route.ts` | 홈 목록 API + 캐시 헤더 |
+| `app/api/search/route.ts` | Supabase 인벤토리 검색 API |
+| `lib/search-match.ts` | 검색 토큰·매칭·관련도 정렬 공용 로직 |
 | `app/api/articles/route.ts` | 기사 스냅샷 저장 |
 | `app/api/articles/[id]/route.ts` | 기사 상세 API + 캐시 헤더 |
 | `app/api/settings/route.ts` | 설정 조회/저장 |

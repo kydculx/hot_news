@@ -4,6 +4,7 @@ import path from "path";
 import { articleId } from "./articles";
 import { CATEGORY_LABELS, normalizeCategoryKey } from "./categories";
 import { parseCategoryLimits } from "./inventory-limits";
+import { rankSearchItems, searchTokens } from "./search-match";
 import { readAppSettings } from "./settings";
 import { getSupabaseConfig, supabaseGet } from "./supabase";
 import type { AppData, BreakingNewsItem, Item, Mode } from "./types";
@@ -428,6 +429,146 @@ export async function readHomeListData(
     ...attached,
     items: markHotItems(attached.items ?? [], settings.hotLimit),
   });
+}
+
+const SEARCH_CANDIDATE_LIMIT = 200;
+const SEARCH_CACHE_TTL_MS = 20_000;
+const SEARCH_CACHE_LIMIT = 100;
+const searchResultCache = new Map<
+  string,
+  { result: InventorySearchResult; expiresAt: number }
+>();
+
+export interface InventorySearchResult {
+  items: Item[];
+  total: number;
+}
+
+function sanitizePostgrestToken(token: string): string {
+  return token.replace(/[,()*%"'\\]/g, "").trim();
+}
+
+function buildSearchPostgrestFilter(tokens: string[]): {
+  key: "or" | "and";
+  value: string;
+} {
+  const group = (token: string) => {
+    const pattern = `*${token}*`;
+    return `(keyword.ilike.${pattern},data->>title.ilike.${pattern},data->>aiTitle.ilike.${pattern},data->>categoryLabel.ilike.${pattern})`;
+  };
+  if (tokens.length === 1) {
+    return { key: "or", value: group(tokens[0]) };
+  }
+  return {
+    key: "and",
+    value: `(${tokens.map((token) => `or${group(token)}`).join(",")})`,
+  };
+}
+
+async function searchSupabaseInventory(
+  query: string
+): Promise<InventorySearchResult> {
+  const config = getSupabaseConfig();
+  if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
+  const safeTokens = searchTokens(query)
+    .map(sanitizePostgrestToken)
+    .filter(Boolean)
+    .slice(0, 5);
+  if (!safeTokens.length) return { items: [], total: 0 };
+
+  const params = new URLSearchParams({
+    select: INVENTORY_LIST_SELECT,
+    order: "mode.asc,position.asc,updated_at.desc",
+    limit: String(SEARCH_CANDIDATE_LIMIT),
+  });
+  params.append("data->>aiSummary", "not.is.null");
+  params.append("data->>aiTitle", "not.is.null");
+  const filter = buildSearchPostgrestFilter(safeTokens);
+  params.set(filter.key, filter.value);
+
+  const rows = await supabaseGet<InventoryListRow[]>(
+    config,
+    `/rest/v1/inventory_items?${params.toString()}`,
+    { revalidate: 20 }
+  );
+
+  const items: Item[] = [];
+  const seenPosition = new Set<string>();
+  const seenKeyword = new Set<string>();
+  for (const row of rows) {
+    const mode: Mode = row.mode === "search" ? "search" : "news";
+    const positionKey = `${mode}:${String(row.position)}`;
+    if (seenPosition.has(positionKey)) continue;
+    seenPosition.add(positionKey);
+    const item = normalizeListRow({ ...row, mode });
+    if (!item.keyword) continue;
+    const keywordKey = `${mode}:${item.keyword.trim().toLowerCase()}`;
+    if (seenKeyword.has(keywordKey)) continue;
+    seenKeyword.add(keywordKey);
+    item.articleId = articleId(mode, item.keyword);
+    items.push(item);
+  }
+  return rankSearchItems(items, query);
+}
+
+/**
+ * 홈 인벤토리를 Supabase에서 직접 조회해 검색한다.
+ * 검색어별 결과를 짧게 메모리 캐시하고, 원격 조회 실패 시 홈 목록 조회 결과로 폴백한다.
+ */
+export async function searchInventoryItems(
+  rawQuery: string
+): Promise<InventorySearchResult> {
+  const query = String(rawQuery || "").trim().slice(0, 80);
+  const tokens = searchTokens(query);
+  if (!tokens.length) return { items: [], total: 0 };
+  const cacheKey = tokens.join(" ");
+  const cached = searchResultCache.get(cacheKey);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return cached.result;
+    searchResultCache.delete(cacheKey);
+  }
+
+  let result: InventorySearchResult | null = null;
+  if (getSupabaseConfig()) {
+    try {
+      result = await searchSupabaseInventory(query);
+    } catch (error) {
+      console.warn(
+        "[supabase] search query failed, falling back to list filter:",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  if (!result) {
+    const data = await readHomeListData(20).catch(() => null);
+    const all: Item[] = [];
+    const seen = new Set<string>();
+    const sources: Item[][] = [
+      data?.items ?? [],
+      data?.searchCombined?.items ?? data?.search?.items ?? [],
+    ];
+    for (const source of sources) {
+      for (const item of source) {
+        const mode: Mode = item.mode ?? "news";
+        const key = `${mode}:${item.keyword.trim().toLowerCase()}`;
+        if (!item.keyword || seen.has(key)) continue;
+        seen.add(key);
+        all.push(mode === item.mode ? item : { ...item, mode });
+      }
+    }
+    result = rankSearchItems(all, query);
+  }
+
+  searchResultCache.set(cacheKey, {
+    result,
+    expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+  });
+  if (searchResultCache.size > SEARCH_CACHE_LIMIT) {
+    const oldest = searchResultCache.keys().next().value;
+    if (oldest !== undefined) searchResultCache.delete(oldest);
+  }
+  return result;
 }
 
 export async function readAppData(revalidate = 60): Promise<AppData> {

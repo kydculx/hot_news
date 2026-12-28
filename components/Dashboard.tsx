@@ -1687,8 +1687,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         (currentIndex <= 0 && dx > 0) ||
         (currentIndex >= visible.length - 1 && dx < 0);
       const limit = width * 0.92;
-      const shift = atEdge ? dx * 0.22 : dx;
-      return Math.max(-limit, Math.min(limit, shift));
+      // 인접 탭이 없는 경계에서는 빈 페이지가 크게 드러나며 현재 탭 텍스트가
+      // 잘려 보이지 않도록 아주 짧은 저항(최대 14px)만 적용한다.
+      if (atEdge) {
+        const elastic = dx * 0.14;
+        return Math.max(-14, Math.min(14, elastic));
+      }
+      return Math.max(-limit, Math.min(limit, dx));
     };
 
     const setTrackDrag = (altOffset: number | null) => {
