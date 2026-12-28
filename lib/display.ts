@@ -190,7 +190,7 @@ export function tileTextMetrics(
   width: number,
   height: number
 ): { fontSize: number; lines: number } {
-  const lines = height < 58 ? 2 : height > width * 1.2 ? 4 : 3;
+  const lines = height > width * 1.2 ? 3 : 2;
   let fontSize = Math.sqrt(Math.max(1, width * height)) / 8.8;
   fontSize = Math.max(
     9,

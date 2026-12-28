@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import type { CSSProperties, SyntheticEvent } from "react";
 
 import {
@@ -12,23 +12,11 @@ import {
 } from "@/lib/display";
 import type { Item } from "@/lib/types";
 
-export interface TileShimmer {
-  delay: number;
-  duration: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  startAngle: number;
-  endAngle: number;
-}
-
 interface TileFaceProps {
   item: Item;
   width: number;
   height: number;
   hidden?: boolean;
-  shimmer?: TileShimmer | null;
   variant?: "news" | "search";
 }
 
@@ -37,83 +25,8 @@ function TileFace({
   width,
   height,
   hidden,
-  shimmer,
   variant = "news",
 }: TileFaceProps) {
-  const sheenRef = useRef<HTMLSpanElement | null>(null);
-  useEffect(() => {
-    const sheen = sheenRef.current;
-    if (!sheen || !shimmer) return;
-    if (
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    const beam = sheen.querySelector<HTMLElement>(".glass-beam");
-    const glow = sheen.querySelector<HTMLElement>(".glass-glow");
-    const timing: KeyframeAnimationOptions = {
-      duration: shimmer.duration,
-      delay: shimmer.delay,
-      easing: "cubic-bezier(0.37, 0, 0.63, 1)",
-      fill: "forwards",
-    };
-    const animations: Animation[] = [];
-    // iOS WebKit의 상속 커스텀 프로퍼티 메모리 누수(WebKit bug 337002)를 피하기 위해
-    // 커스텀 프로퍼티 애니메이션 대신 표준 transform/opacity만 Web Animations API로 구동한다.
-    animations.push(
-      sheen.animate(
-        [
-          { opacity: 0, offset: 0 },
-          { opacity: 0.52, offset: 0.16 },
-          { opacity: 0.88, offset: 0.5 },
-          { opacity: 0.5, offset: 0.78 },
-          { opacity: 0, offset: 1 },
-        ],
-        timing
-      )
-    );
-    if (glow) {
-      const diagonal = Math.hypot(width, height) + 2;
-      const half = diagonal / 2;
-      const sx = (shimmer.startX / 100) * width - half;
-      const sy = (shimmer.startY / 100) * height - half;
-      const ex = (shimmer.endX / 100) * width - half;
-      const ey = (shimmer.endY / 100) * height - half;
-      animations.push(
-        glow.animate(
-          [
-            {
-              transform: `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`,
-            },
-            {
-              transform: `translate3d(${ex.toFixed(1)}px, ${ey.toFixed(1)}px, 0)`,
-            },
-          ],
-          timing
-        )
-      );
-    }
-    if (beam) {
-      animations.push(
-        beam.animate(
-          [
-            {
-              transform: `rotate(${(shimmer.startAngle - 90).toFixed(1)}deg)`,
-            },
-            {
-              transform: `rotate(${(shimmer.endAngle - 90).toFixed(1)}deg)`,
-            },
-          ],
-          timing
-        )
-      );
-    }
-    return () => {
-      for (const animation of animations) animation.cancel();
-    };
-  }, [shimmer, width, height]);
   const { fontSize, lines } = tileTextMetrics(width, height);
   const showText = width > 46 && height > 32;
   const categoryText = String(item.categoryLabel || "").trim();
@@ -124,8 +37,12 @@ function TileFace({
   const dir = movementDir(item);
   const [loadedImageSrc, setLoadedImageSrc] = useState<string | null>(null);
   const imageLoaded = Boolean(item.image) && loadedImageSrc === item.image;
+  const bottomPad = Math.min(18, Math.max(12, height * 0.09));
+  const fadeAbove = Math.min(28, Math.max(20, height * 0.12));
+  const scrimHeight = `calc(${fontSize.toFixed(1)}px * var(--tile-font-scale, 1) * ${lines} * 1.24 + ${Math.round(bottomPad + fadeAbove)}px)`;
   const style = {
     "--heat": heatValue(item),
+    "--scrim-height": scrimHeight,
   } as CSSProperties;
   const textStyle: CSSProperties = {
     fontSize: `calc(${fontSize.toFixed(1)}px * var(--tile-font-scale, 1))`,
@@ -168,14 +85,6 @@ function TileFace({
           />
         </div>
       ) : null}
-      <span
-        ref={sheenRef}
-        className="tile-glass-reflection"
-        aria-hidden="true"
-      >
-        <span className="glass-beam" />
-        <span className="glass-glow" />
-      </span>
       {showContext ? (
         <div className="tile-context" aria-hidden="true">
           <span className="tile-context-item tile-context-category">

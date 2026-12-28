@@ -29,7 +29,7 @@ import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
 import SearchOverlay from "./SearchOverlay";
-import TileFace, { type TileShimmer } from "./TileFace";
+import TileFace from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
 
 // 같은 타일(키워드)이라도 제목·요약·본문·대표 이미지 중 하나라도 바뀌면
@@ -217,7 +217,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataRef = useRef<AppData | null>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [tabFadeRight, setTabFadeRight] = useState(false);
-  const [touchHoverKey, setTouchHoverKey] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tabOverrides, setTabOverrides] = useState<
     Partial<Record<TabId, Item[]>>
@@ -258,9 +257,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const resizeClassTimerRef = useRef<number | null>(null);
 
   const [covers, setCovers] = useState<FoldCover[]>([]);
-  const [shimmerTiles, setShimmerTiles] = useState<Map<string, TileShimmer>>(
-    () => new Map()
-  );
   const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
   const [fxNew, setFxNew] = useState<Set<string>>(() => new Set());
   const [fxReveal, setFxReveal] = useState<Set<string>>(() => new Set());
@@ -275,7 +271,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
   const touchPointerRef = useRef<number | null>(null);
-  const touchHoverKeyRef = useRef<string | null>(null);
   const touchStartTimeRef = useRef(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
@@ -308,11 +303,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     data: AppData;
     signature: string;
   } | null>(null);
-
-  const clearTouchHover = useCallback(() => {
-    touchHoverKeyRef.current = null;
-    setTouchHoverKey(null);
-  }, []);
 
   /* 측정: 맵 영역 크기 (타일 배치 계산용) + PC/모바일 레이아웃 판별 */
   useBrowserLayoutEffect(() => {
@@ -405,16 +395,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, [folding]);
 
-  /* 카테고리 탭이 바뀌면 이전 탭 타일에 남아 있던 터치 호버를 지운다. */
-  useEffect(() => {
-    clearTouchHover();
-  }, [activeTab, clearTouchHover]);
-
   /* 상세 화면이 열려 있는 동안 뒤쪽 홈 타일의 갱신·애니메이션을 멈춘다 */
   useEffect(() => {
     if (!detailOpen) return;
     foldRunRef.current += 1;
-    setShimmerTiles(new Map());
     setCovers([]);
     setLockedKeys(new Set());
     setFxNew(new Set());
@@ -447,95 +431,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     });
     return () => {
       document.removeEventListener("gesturestart", onGestureStart, true);
-    };
-  }, []);
-
-  /* 랜덤 타일 shimmer 효과 */
-  useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    let stopped = false;
-    let nextTimer: number | null = null;
-    let clearTimer: number | null = null;
-    let previousKeys = new Set<string>();
-
-    const schedule = () => {
-      const delay = 3600 + Math.random() * 3600;
-      nextTimer = window.setTimeout(() => {
-        if (stopped) return;
-        if (detailOpenRef.current) {
-          schedule();
-          return;
-        }
-        if (clearTimer !== null) {
-          window.clearTimeout(clearTimer);
-          clearTimer = null;
-        }
-        const allKeys = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            '.mode-page:not([aria-hidden="true"]) .tile'
-          )
-        )
-          .map((tile) => tile.dataset.k || "")
-          .filter(Boolean);
-        if (allKeys.length) {
-          const freshKeys = allKeys.filter((key) => !previousKeys.has(key));
-          const available = freshKeys.length ? freshKeys : allKeys;
-          const count = Math.min(
-            available.length,
-            Math.random() < 0.78 ? 1 : 2
-          );
-          const chosen: string[] = [];
-          while (chosen.length < count) {
-            const pick =
-              available[Math.floor(Math.random() * available.length)];
-            if (pick && !chosen.includes(pick)) chosen.push(pick);
-          }
-          previousKeys = new Set(chosen);
-          const specs = new Map<string, TileShimmer>();
-          let maxLife = 0;
-          chosen.forEach((key, index) => {
-            const direction = Math.random() * Math.PI * 2;
-            const dx = Math.cos(direction);
-            const dy = Math.sin(direction);
-            const reach = 64 + Math.random() * 8;
-            const gradientBase =
-              (direction * 180) / Math.PI + 90 + (Math.random() - 0.5) * 14;
-            const spec: TileShimmer = {
-              delay:
-                count > 1
-                  ? index * 180 + Math.round(Math.random() * 160)
-                  : 0,
-              duration: Math.round(2200 + Math.random() * 1100),
-              startX: 50 - dx * reach,
-              startY: 50 - dy * reach,
-              endX: 50 + dx * reach,
-              endY: 50 + dy * reach,
-              startAngle: gradientBase - 7,
-              endAngle: gradientBase + 7,
-            };
-            specs.set(key, spec);
-            maxLife = Math.max(maxLife, spec.delay + spec.duration + 200);
-          });
-          setShimmerTiles(specs);
-          clearTimer = window.setTimeout(() => {
-            if (!stopped) setShimmerTiles(new Map());
-          }, maxLife);
-        }
-        schedule();
-      }, delay);
-    };
-
-    schedule();
-    return () => {
-      stopped = true;
-      if (nextTimer !== null) window.clearTimeout(nextTimer);
-      if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
   }, []);
 
@@ -1665,12 +1560,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return el ? (el.closest(".tile") as HTMLElement | null) : null;
   };
 
-  const setTouchHover = (el: HTMLElement | null) => {
-    const key = el?.dataset.k ?? null;
-    touchHoverKeyRef.current = key;
-    setTouchHoverKey((prev) => (prev === key ? prev : key));
-  };
-
   const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse") return;
     touchPointerRef.current = event.pointerId;
@@ -1699,18 +1588,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }, 120);
   };
 
-  /* 모바일 터치: 타일 탭 감지 + 눌린 타일 글로우 + 좌우 스와이프로 인접 탭 이동 */
+  /* 모바일 터치: 타일 탭 감지 + 좌우 스와이프로 인접 탭 이동 (터치 호버 효과 없음) */
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-
-    let hoverTimer: number | null = null;
-    const clearHoverTimer = () => {
-      if (hoverTimer !== null) {
-        window.clearTimeout(hoverTimer);
-        hoverTimer = null;
-      }
-    };
 
     const findTouch = (list: TouchList, id: number): Touch | null => {
       for (let i = 0; i < list.length; i += 1) {
@@ -1793,28 +1674,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       suppressClickRef.current = false;
       touchStartTimeRef.current =
         typeof performance !== "undefined" ? performance.now() : Date.now();
-      clearHoverTimer();
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
-      const tileHovered = Boolean(
-        tile && touchHoverKeyRef.current === (tile.dataset.k ?? null)
-      );
-      if (!tile) {
-        clearTouchHover();
-      } else if (!tileHovered) {
-        if (touchHoverKeyRef.current !== null) clearTouchHover();
-        // 스와이프/스크롤 시작 시 호버가 번쩍이지 않도록 잠시 멈춘 뒤 호버 적용
-        hoverTimer = window.setTimeout(() => {
-          hoverTimer = null;
-          if (
-            activeTouchIdRef.current === touch.identifier &&
-            swipeAxisRef.current === null &&
-            !pullModeRef.current
-          ) {
-            setTouchHover(tile);
-          }
-        }, 80);
-      }
     };
 
     const onTouchMove = (event: TouchEvent) => {
@@ -1832,8 +1693,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         swipeAxisRef.current =
           Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
         suppressClickRef.current = true;
-        clearHoverTimer();
-        clearTouchHover();
         if (
           swipeAxisRef.current === "vertical" &&
           dy > 0 &&
@@ -1908,16 +1767,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         canSwitch &&
         (swipeDistance >= Math.max(52, width * 0.16) || fastSwipe);
 
-      clearHoverTimer();
       activeTouchIdRef.current = null;
       touchStartRef.current = null;
       lastTouchPosRef.current = null;
       touchTileKeyRef.current = null;
       swipeAxisRef.current = null;
       pullCandidateRef.current = false;
-      // 탭(짧은 터치)은 PC 호버처럼 손을 뗀 뒤에도 호버 상태를 유지한다.
-      // 스크롤·스와이프·취소 시에는 축 감지/취소 처리에서 호버를 해제한다.
-      if (cancelled) setTouchHover(null);
 
       if (pullModeRef.current) {
         const distance = pullDistanceRef.current;
@@ -1978,9 +1833,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       if (!cancelled && !shouldSwitch && !moved && tileKey) {
         const tile = tileAtPoint(endX, endY);
         if (tile && tile.dataset.k === tileKey) {
-          // 한 번 터치하면 호버 강조와 함께 바로 상세를 연다.
+          // 한 번 터치하면 바로 상세를 연다.
           lastTouchActivateRef.current = Date.now();
-          setTouchHover(tile);
           const tapped = listRef.current.find(
             (entry) => entry.keyword === tileKey
           );
@@ -2002,7 +1856,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     stage.addEventListener("touchend", onTouchEnd, { passive: false });
     stage.addEventListener("touchcancel", onTouchCancel, { passive: false });
     return () => {
-      clearHoverTimer();
       stage.removeEventListener("touchstart", onTouchStart);
       stage.removeEventListener("touchmove", onTouchMove);
       stage.removeEventListener("touchend", onTouchEnd);
@@ -2010,27 +1863,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  /* 타일 영역 밖(헤더·탭·티커 등)을 터치하면 PC에서 마우스가 벗어난 것처럼 호버 해제 */
-  useEffect(() => {
-    const onDocTouchStart = (event: TouchEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest(".mode-stage, .focus-card")
-      ) {
-        return;
-      }
-      clearTouchHover();
-    };
-    document.addEventListener("touchstart", onDocTouchStart, {
-      passive: true,
-      capture: true,
-    });
-    return () => {
-      document.removeEventListener("touchstart", onDocTouchStart, true);
-    };
-  }, [clearTouchHover]);
 
   const foldDurationMs = Math.max(
     FOLD_DURATION_MIN * 1000,
@@ -2123,10 +1955,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
             <button
               type="button"
-              onClick={() => {
-                clearTouchHover();
-                setSearchOpen(true);
-              }}
+              onClick={() => setSearchOpen(true)}
               aria-label="검색"
               aria-haspopup="dialog"
               aria-expanded={searchOpen}
@@ -2312,9 +2141,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                             selected?.keyword === item.keyword;
                           const dir = movementDir(item);
                           const locked = isActive && lockedKeys.has(item.keyword);
-                          const shimmer = isActive
-                            ? shimmerTiles.get(item.keyword)
-                            : undefined;
                           const style = {
                             left: rect.x,
                             top: rect.y,
@@ -2337,10 +2163,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                             isActive && fxGlow.has(item.keyword)
                               ? "tile-text-glow"
                               : "",
-                            isActive && touchHoverKey === item.keyword
-                              ? "touch-hover"
-                              : "",
-                            shimmer ? "tile-shimmer" : "",
                           ]
                             .filter(Boolean)
                             .join(" ");
@@ -2402,7 +2224,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                                 item={item}
                                 width={tw}
                                 height={th}
-                                shimmer={shimmer}
                                 variant={mode === "search" ? "search" : "news"}
                               />
                             </a>
