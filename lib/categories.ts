@@ -12,7 +12,9 @@ export type ContentCategory =
   | "education"
   | "etc";
 
-export type TabId = "all" | Mode | ContentCategory;
+export type TabId = Mode | ContentCategory;
+
+export const DEFAULT_TAB: TabId = "news";
 
 export const CATEGORY_KEYS: ContentCategory[] = [
   "politics",
@@ -41,8 +43,7 @@ export const CATEGORY_LABELS: Record<ContentCategory, string> = {
 };
 
 export const TABS: { id: TabId; label: string }[] = [
-  { id: "all", label: "전체" },
-  { id: "news", label: "핫뉴스" },
+  { id: "news", label: "주요뉴스" },
   { id: "search", label: "실검" },
   ...CATEGORY_KEYS.map((key) => ({ id: key, label: CATEGORY_LABELS[key] })),
 ];
@@ -50,8 +51,7 @@ export const TABS: { id: TabId; label: string }[] = [
 export function isTabId(value: unknown): value is TabId {
   return (
     typeof value === "string" &&
-    (value === "all" ||
-      value === "news" ||
+    (value === "news" ||
       value === "search" ||
       (CATEGORY_KEYS as string[]).includes(value))
   );
@@ -68,7 +68,7 @@ function normalizeKeyword(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** 핫뉴스와 실검을 순위 순서대로 번갈아 합치고 같은 키워드는 한 번만 남긴다. */
+/** 주요뉴스와 실검을 순위 순서대로 번갈아 합치고 같은 키워드는 한 번만 남긴다. */
 export function mergeSourceItems(news: Item[], search: Item[]): Item[] {
   const merged: Item[] = [];
   const seen = new Set<string>();
@@ -94,8 +94,11 @@ export function getSourceItems(data: AppData, mode: Mode): Item[] {
 
 export function getTabItems(data: AppData, tab: TabId): Item[] {
   const categoryItems = getSourceItems(data, "news");
-  const searchItems = getSourceItems(data, "search");
-  if (tab === "all") return categoryItems;
+  const searchItems = getSourceItems(data, "search").filter((item) =>
+    (item.sources ?? []).some(
+      (source) => source === "signal" || source === "gtrends"
+    )
+  );
   if (tab === "search") return searchItems;
   if (tab === "news") {
     return categoryItems
@@ -119,7 +122,7 @@ export function buildTabUrl(
   if (/^\/news\/[a-f0-9]{16}\/?$/.test(url.pathname)) {
     url.pathname = "/";
   }
-  if (tab === "all") url.searchParams.delete("tab");
+  if (tab === DEFAULT_TAB) url.searchParams.delete("tab");
   else url.searchParams.set("tab", tab);
   url.searchParams.delete("mode");
   if (keyword) url.searchParams.set("article", keyword);

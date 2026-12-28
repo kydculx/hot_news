@@ -4,7 +4,7 @@
 
 네이트 관심뉴스·네이버 언론사별 랭킹·구글 뉴스 KR RSS·시그널 실시간 검색어·
 구글 트렌드 KR RSS 5개 소스를 병렬 수집해 핵심어로 클러스터링하고,
-점수화한 핫뉴스 18개와 실시간 검색 18개를 만든다.
+점수화한 주요뉴스 18개와 실시간 검색 18개를 만든다.
 기사 본문·이미지를 검증해 붙이고, 로컬 OpenCode API로 쉬운 기사(aiSummary)를
 작성한 뒤 Supabase 고정 슬롯 인벤토리에 동기화한다.
 
@@ -7245,6 +7245,9 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         )
         has_signal = bool(signal_members)
         has_gtrends = bool(gtrend_members)
+        # 실검은 실제 실시간 검색/트렌드 키워드가 있는 클러스터만 수집한다.
+        if not has_signal and not has_gtrends:
+            continue
         priority = 0 if (has_signal and has_gtrends) else (1 if (has_signal or has_gtrends) else 2)
         focus_sets = [
             set(m.get("tokens") or set())
@@ -7255,7 +7258,11 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         rep_title = str(rep.get("title") if rep else "")
         if signal_members:
             keyword = clean(str(signal_members[0].get("keyword") or ""))
+        elif gtrend_members:
+            keyword = clean(str(gtrend_members[0].get("keyword") or ""))
         else:
+            keyword = ""
+        if not keyword:
             keyword = derive_short_keyword(rep_title, 20)
         if not keyword:
             continue
@@ -7512,7 +7519,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         and str(it.get("category") or "").strip() in selected_categories
     ][:search_limit]
 
-    # 카테고리별로 수집한 항목 중 핫뉴스 갯수만큼 핫뉴스를 선별한다.
+    # 카테고리별로 수집한 항목 중 주요뉴스 갯수만큼 주요뉴스를 선별한다.
     def hot_sort_key(item: dict) -> tuple:
         try:
             score = float(item.get("score") or 0)
@@ -7697,7 +7704,7 @@ def get_category_limits() -> dict[str, int]:
 
 
 def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int, int]:
-    """운영툴 GUI에서 설정한 핫뉴스/실검 갯수를 현재 프로세스 한도로 적용한다."""
+    """운영툴 GUI에서 설정한 주요뉴스/실검 갯수를 현재 프로세스 한도로 적용한다."""
     global _RUNTIME_LIMITS
     _RUNTIME_LIMITS = (
         _clamp_inventory_limit(news_limit, DEFAULT_NEWS_LIMIT),
@@ -7707,7 +7714,7 @@ def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int,
 
 
 def get_inventory_limits() -> tuple[int, int]:
-    """운영툴이 저장한 핫뉴스/실검 갯수(app_settings 10~30)를 읽는다."""
+    """운영툴이 저장한 주요뉴스/실검 갯수(app_settings 10~30)를 읽는다."""
     global _RUNTIME_LIMITS
     if _RUNTIME_LIMITS is not None:
         return _RUNTIME_LIMITS
@@ -8290,7 +8297,7 @@ def sync_breaking_news(
 
 
 def sync_to_supabase(data: dict) -> dict:
-    """핫뉴스/검색순위 항목을 항목별 인벤토리 행으로 동기화한다.
+    """주요뉴스/검색순위 항목을 항목별 인벤토리 행으로 동기화한다.
     기존 항목 중 변하지 않은 행은 건드리지 않고, 추가/변경/삭제된 항목만 반영한다."""
     url, key = _supabase_config()
     if not url or not key:

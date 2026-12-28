@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""핫뉴스 운영툴 (로컬 GUI 크롤러).
+"""주요뉴스 운영툴 (로컬 GUI 크롤러).
 
 - Supabase의 app_settings(갯수/주기)를 읽고 저장합니다.
 - 60초(변경 가능)마다 크롤링(fetch.py)을 실행하고 인벤토리를 Supabase에 동기화합니다.
@@ -76,7 +76,7 @@ class Settings:
     def validate(self) -> None:
         if not (INVENTORY_MIN <= self.hot_limit <= INVENTORY_MAX):
             raise ValueError(
-                f"핫뉴스 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+                f"주요뉴스 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
             )
         if not (INVENTORY_MIN <= self.search_limit <= INVENTORY_MAX):
             raise ValueError(
@@ -774,7 +774,7 @@ class OpsToolApp:
         header.columnconfigure(0, weight=1)
         left = ttk.Frame(header)
         left.grid(row=0, column=0, sticky="w")
-        ttk.Label(left, text="핫뉴스 운영툴", style="Title.TLabel").pack(
+        ttk.Label(left, text="주요뉴스 운영툴", style="Title.TLabel").pack(
             anchor="w"
         )
         ttk.Label(
@@ -807,7 +807,7 @@ class OpsToolApp:
         fields = ttk.Frame(settings_panel, style="Panel.TFrame")
         fields.grid(row=1, column=0, columnspan=3, sticky="ew")
         field_defs = [
-            ("핫뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
+            ("주요뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
             (
                 "실검 갯수",
                 self.var_search_limit,
@@ -997,7 +997,7 @@ class OpsToolApp:
         self.tab_sources = ttk.Frame(self.notebook, padding=8)
         self.tab_log = ttk.Frame(self.notebook, padding=8)
         self.tab_blog = ttk.Frame(self.notebook, padding=8)
-        self.notebook.add(self.tab_news, text="핫뉴스 (0)")
+        self.notebook.add(self.tab_news, text="주요뉴스 (0)")
         self.notebook.add(self.tab_search, text="실시간 검색 (0)")
         self.notebook.add(self.tab_breaking, text="속보 (0)")
         self.notebook.add(self.tab_sources, text="소스 상태")
@@ -1175,7 +1175,7 @@ class OpsToolApp:
         ttk.Label(
             info,
             text=(
-                "핫뉴스와(옵션 시) 실시간 검색에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
+                "주요뉴스와(옵션 시) 실시간 검색에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
                 "지정한 게시 가능 시간, 게시 간격(분), 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
                 "눌러 열린 Chrome 창에서 직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
@@ -1187,7 +1187,7 @@ class OpsToolApp:
         opts.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(
             opts,
-            text="핫뉴스 자동 게시",
+            text="주요뉴스 자동 게시",
             variable=self.var_blog_auto,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=0, sticky="w", padx=(0, 16))
@@ -1652,7 +1652,7 @@ class OpsToolApp:
         self._set_connection(True)
         self._log(
             "success",
-            f"설정 로드: 핫뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"설정 로드: 주요뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
             f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
@@ -1689,7 +1689,7 @@ class OpsToolApp:
                 break
         self.breaking_items = breaking
 
-        self.notebook.tab(0, text=f"핫뉴스 ({len(news)})")
+        self.notebook.tab(0, text=f"주요뉴스 ({len(news)})")
         self.notebook.tab(1, text=f"실시간 검색 ({len(search)})")
         self.notebook.tab(2, text=f"속보 ({len(breaking)})")
 
@@ -1770,7 +1770,7 @@ class OpsToolApp:
         self._render_state(state)
         self._log(
             "info",
-            f"인벤토리 로드: 핫뉴스 {len(news)}개 / 실시간 검색 {len(search)}개 / "
+            f"인벤토리 로드: 주요뉴스 {len(news)}개 / 실시간 검색 {len(search)}개 / "
             f"속보 {len(breaking)}개",
         )
         self._sync_blog_queue(news, search)
@@ -1785,7 +1785,7 @@ class OpsToolApp:
                         f"수집 문서 {stats.get('docs', '-')}",
                         f"이슈 {stats.get('issues', '-')}",
                         f"토픽 {stats.get('topics', '-')}",
-                        f"핫뉴스 {stats.get('hot', '-')}",
+                        f"주요뉴스 {stats.get('hot', '-')}",
                         f"교차 매칭 {stats.get('matched', '-')}",
                         f"검색 신호 {stats.get('search', '-')}",
                         f"속보 {stats.get('breaking', '-')}",
@@ -1932,7 +1932,7 @@ class OpsToolApp:
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._log(
             "success",
-            f"설정 적용: 핫뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"설정 적용: 주요뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
             f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
@@ -2648,7 +2648,7 @@ class OpsToolApp:
             self._log(
                 "info",
                 "인벤토리 반영: "
-                f"핫뉴스 +{result.get('news_upsert', 0)} ~{result.get('news_delete', 0)} / "
+                f"주요뉴스 +{result.get('news_upsert', 0)} ~{result.get('news_delete', 0)} / "
                 f"실시간 검색 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
             )
             summary_backfill = result.get("summary_backfill")
@@ -2823,7 +2823,7 @@ class OpsToolApp:
 
 def main() -> int:
     root = tk.Tk()
-    root.title("핫뉴스 운영툴")
+    root.title("주요뉴스 운영툴")
     root.geometry("1220x800")
     root.minsize(980, 640)
     OpsToolApp(root)

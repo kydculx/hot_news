@@ -1,6 +1,6 @@
 -- Supabase SQL Editor에서 실행하세요.
 -- 인벤토리 모델 + 운영툴 설정:
---   inventory_items : 핫뉴스/검색순위 항목별 1행 (최대 30개, diff upsert/delete)
+--   inventory_items : 주요뉴스/검색순위 항목별 1행 (최대 30개, diff upsert/delete)
 --   inventory_state : 마지막 수집 시각/통계/소스 상태 메타데이터 1행
 --   app_settings    : 인벤토리 갯수(10~30 호환)와 크롤링 주기(초) 설정 1행
 --   카테고리별 수집 갯수는 inventory_state.meta.categoryLimits에 저장한다. (합계 제한 없음)

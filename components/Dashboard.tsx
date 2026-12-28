@@ -4,6 +4,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  DEFAULT_TAB,
   TABS,
   buildTabUrl,
   getSourceItems,
@@ -164,8 +165,8 @@ function buildHomeUrl(tab: TabId, keyword: string | null): string {
 export default function Dashboard({ initialData }: { initialData: AppData | null }) {
   const [data, setData] = useState<AppData | null>(initialData);
   const dataRef = useRef<AppData | null>(initialData);
-  const [activeTab, setActiveTab] = useState<TabId>("all");
-  const activeTabRef = useRef<TabId>("all");
+  const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
+  const activeTabRef = useRef<TabId>(DEFAULT_TAB);
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Item | null>(null);
   const [detailErrorId, setDetailErrorId] = useState<string | null>(null);
@@ -764,7 +765,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const applyUrlToState = useCallback(() => {
     const params = new URLSearchParams(window.location.search);
-    let nextTab: TabId = "all";
+    let nextTab: TabId = DEFAULT_TAB;
     const rawTab = params.get("tab");
     if (isTabId(rawTab)) {
       nextTab = rawTab;
@@ -1641,7 +1642,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         className="relative min-h-0 flex-1"
         inert={detailOpen || undefined}
         role="tabpanel"
-        aria-label={TABS.find((tab) => tab.id === activeTab)?.label ?? "전체"}
+        aria-label={TABS.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
       >
         <div
           ref={stageRef}
