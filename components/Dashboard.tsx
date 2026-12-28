@@ -206,6 +206,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const touchTileKeyRef = useRef<string | null>(null);
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
   const activeTouchIdRef = useRef<number | null>(null);
+  const swipeAxisRef = useRef<"horizontal" | "vertical" | null>(null);
+  const swipeWidthRef = useRef(0);
+  const swipeAnimatingRef = useRef(false);
+  const selectTabRef = useRef<(tab: TabId) => void>(() => {});
   const lastTouchActivateRef = useRef(0);
   const activateTileRef = useRef<(item: Item, element: HTMLElement) => void>(() => {});
   const listRef = useRef<Item[]>([]);
@@ -996,6 +1000,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
   const selectTab = (next: TabId) => {
     if (next === activeTabRef.current) return;
+    const mapEl = mapRef.current;
+    if (mapEl) {
+      mapEl.getAnimations().forEach((animation) => animation.cancel());
+      mapEl.style.transition = "none";
+      mapEl.style.transform = "";
+    }
     activeTabRef.current = next;
     foldRunRef.current += 1;
     setActiveTab(next);
@@ -1010,6 +1020,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     pushedRef.current = false;
     window.history.replaceState(null, "", buildHomeUrl(next, null));
   };
+  selectTabRef.current = selectTab;
 
   const navigateDetail = (direction: "prev" | "next"): boolean => {
     if (!selectedItem) return false;
@@ -1133,7 +1144,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     }, 120);
   };
 
-  /* 모바일 터치: 타일 탭 감지 + 눌린 타일 글로우 */
+  /* 모바일 터치: 타일 탭 감지 + 눌린 타일 글로우 + 좌우 스와이프로 인접 탭 이동 */
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -1145,12 +1156,49 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       return null;
     };
 
+    const clampSwipeShift = (dx: number): number => {
+      const map = mapRef.current;
+      const width =
+        swipeWidthRef.current || stage.clientWidth || window.innerWidth;
+      const currentIndex = TABS.findIndex(
+        (tab) => tab.id === activeTabRef.current
+      );
+      const atEdge =
+        (currentIndex <= 0 && dx > 0) ||
+        (currentIndex >= TABS.length - 1 && dx < 0);
+      const limit = width * 0.3;
+      const shift = atEdge ? dx * 0.18 : dx * 0.55;
+      return Math.max(-limit, Math.min(limit, shift));
+    };
+
+    const resetMapDrag = (animated: boolean) => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (!animated) {
+        map.style.transition = "none";
+        map.style.transform = "";
+        return;
+      }
+      map.style.transition =
+        "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
+      map.style.transform = "translate3d(0px, 0, 0)";
+      window.setTimeout(() => {
+        if (mapRef.current === map) {
+          map.style.transition = "";
+          map.style.transform = "";
+        }
+      }, 210);
+    };
+
     const onTouchStart = (event: TouchEvent) => {
+      if (swipeAnimatingRef.current) return;
       if (event.touches.length !== 1) return;
       const touch = event.touches[0];
       activeTouchIdRef.current = touch.identifier;
       touchStartRef.current = { x: touch.clientX, y: touch.clientY };
       lastTouchPosRef.current = { x: touch.clientX, y: touch.clientY };
+      swipeWidthRef.current = stage.clientWidth || window.innerWidth;
+      swipeAxisRef.current = null;
       suppressClickRef.current = false;
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
@@ -1165,9 +1213,21 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const start = touchStartRef.current;
       if (!start) return;
       lastTouchPosRef.current = { x: touch.clientX, y: touch.clientY };
-      if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 8) {
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (swipeAxisRef.current === null) {
+        if (Math.hypot(dx, dy) <= 8) return;
+        swipeAxisRef.current =
+          Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
         suppressClickRef.current = true;
         setTouchHover(null);
+      }
+      if (swipeAxisRef.current !== "horizontal") return;
+      if (event.cancelable) event.preventDefault();
+      const map = mapRef.current;
+      if (map) {
+        map.style.transition = "none";
+        map.style.transform = `translate3d(${clampSwipeShift(dx).toFixed(1)}px, 0, 0)`;
       }
     };
 
@@ -1179,16 +1239,78 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const endY = changed ? changed.clientY : last?.y ?? 0;
       const start = touchStartRef.current;
       const tileKey = touchTileKeyRef.current;
+      const wasHorizontal = swipeAxisRef.current === "horizontal";
       const dx = start ? endX - start.x : 0;
       const dy = start ? endY - start.y : 0;
       const moved = Math.hypot(dx, dy) > 8;
+      const width =
+        swipeWidthRef.current || stage.clientWidth || window.innerWidth;
+      const currentIndex = TABS.findIndex(
+        (tab) => tab.id === activeTabRef.current
+      );
+      const direction = dx < 0 ? 1 : -1;
+      const nextIndex = currentIndex + direction;
+      const canSwitch =
+        currentIndex >= 0 &&
+        nextIndex >= 0 &&
+        nextIndex < TABS.length &&
+        (dx < 0 || dx > 0);
+      const shouldSwitch =
+        !cancelled &&
+        wasHorizontal &&
+        canSwitch &&
+        Math.abs(dx) >= Math.max(52, width * 0.16);
+
       activeTouchIdRef.current = null;
       touchStartRef.current = null;
       lastTouchPosRef.current = null;
       touchTileKeyRef.current = null;
+      swipeAxisRef.current = null;
       setTouchHover(null);
 
-      if (!cancelled && !moved && tileKey) {
+      if (shouldSwitch) {
+        swipeAnimatingRef.current = true;
+        const nextTab = TABS[nextIndex].id;
+        const reduceMotion =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        resetMapDrag(false);
+        selectTabRef.current(nextTab);
+        if (reduceMotion) {
+          swipeAnimatingRef.current = false;
+        } else {
+          window.requestAnimationFrame(() => {
+            const map = mapRef.current;
+            if (!map) {
+              swipeAnimatingRef.current = false;
+              return;
+            }
+            const enterX = dx < 0 ? 26 : -26;
+            const animation = map.animate(
+              [
+                {
+                  transform: `translate3d(${enterX}px, 0, 0)`,
+                  opacity: 0.55,
+                },
+                { transform: "translate3d(0px, 0, 0)", opacity: 1 },
+              ],
+              {
+                duration: 220,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              }
+            );
+            animation.finished
+              .catch(() => undefined)
+              .finally(() => {
+                swipeAnimatingRef.current = false;
+              });
+          });
+        }
+      } else if (wasHorizontal || cancelled) {
+        resetMapDrag(true);
+      }
+
+      if (!cancelled && !shouldSwitch && !moved && tileKey) {
         const tile = tileAtPoint(endX, endY);
         if (tile && tile.dataset.k === tileKey) {
           const tapped = listRef.current.find(
