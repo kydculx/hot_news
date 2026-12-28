@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties, SyntheticEvent } from "react";
 
 import {
@@ -32,7 +32,7 @@ interface TileFaceProps {
   variant?: "news" | "search";
 }
 
-export default function TileFace({
+function TileFace({
   item,
   width,
   height,
@@ -199,3 +199,5 @@ export default function TileFace({
     </div>
   );
 }
+
+export default memo(TileFace);

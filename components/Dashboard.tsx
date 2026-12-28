@@ -277,6 +277,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const touchPointerRef = useRef<number | null>(null);
   const touchHoverKeyRef = useRef<string | null>(null);
   const touchTapWasHoverRef = useRef(false);
+  const touchStartTimeRef = useRef(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -1481,13 +1482,18 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         ? pending.offset
         : -2 * width + pending.offset;
     swipeAnimatingRef.current = true;
+    const remainingRatio = Math.max(
+      0.12,
+      Math.min(1, 1 - Math.abs(pending.offset) / Math.max(1, width))
+    );
+    const slideDuration = Math.round(170 + 170 * remainingRatio);
     const animation = track.animate(
       [
         { transform: `translate3d(${startX.toFixed(1)}px, 0, 0)` },
         { transform: target },
       ],
       {
-        duration: 300,
+        duration: slideDuration,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "both",
       }
@@ -1631,7 +1637,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         }
       }
     }
-    setSearchOpen(false);
     if (!targetTab && !result.articleId) return;
     if (targetTab && targetTab !== currentTab) {
       selectTabRef.current(targetTab);
@@ -1700,6 +1705,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     const stage = stageRef.current;
     if (!stage) return;
 
+    let hoverTimer: number | null = null;
+    const clearHoverTimer = () => {
+      if (hoverTimer !== null) {
+        window.clearTimeout(hoverTimer);
+        hoverTimer = null;
+      }
+    };
+
     const findTouch = (list: TouchList, id: number): Touch | null => {
       for (let i = 0; i < list.length; i += 1) {
         if (list[i].identifier === id) return list[i];
@@ -1719,10 +1732,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         (currentIndex >= visible.length - 1 && dx < 0);
       const limit = width * 0.92;
       // 인접 탭이 없는 경계에서는 빈 페이지가 크게 드러나며 현재 탭 텍스트가
-      // 잘려 보이지 않도록 아주 짧은 저항(최대 14px)만 적용한다.
+      // 잘려 보이지 않도록 부드럽게 포화되는 짧은 저항(최대 14px)만 적용한다.
       if (atEdge) {
-        const elastic = dx * 0.14;
-        return Math.max(-14, Math.min(14, elastic));
+        return Math.tanh(dx / 80) * 14;
       }
       return Math.max(-limit, Math.min(limit, dx));
     };
@@ -1780,12 +1792,31 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         !pullRefreshActiveRef.current &&
         (mapRef.current?.scrollTop ?? 0) <= 0;
       suppressClickRef.current = false;
+      touchStartTimeRef.current =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      clearHoverTimer();
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
-      touchTapWasHoverRef.current = Boolean(
+      const tileHovered = Boolean(
         tile && touchHoverKeyRef.current === (tile.dataset.k ?? null)
       );
-      setTouchHover(tile);
+      touchTapWasHoverRef.current = tileHovered;
+      if (!tile) {
+        clearTouchHover();
+      } else if (!tileHovered) {
+        if (touchHoverKeyRef.current !== null) clearTouchHover();
+        // 스와이프/스크롤 시작 시 호버가 번쩍이지 않도록 잠시 멈춘 뒤 호버 적용
+        hoverTimer = window.setTimeout(() => {
+          hoverTimer = null;
+          if (
+            activeTouchIdRef.current === touch.identifier &&
+            swipeAxisRef.current === null &&
+            !pullModeRef.current
+          ) {
+            setTouchHover(tile);
+          }
+        }, 80);
+      }
     };
 
     const onTouchMove = (event: TouchEvent) => {
@@ -1803,7 +1834,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         swipeAxisRef.current =
           Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
         suppressClickRef.current = true;
-        setTouchHover(null);
+        clearHoverTimer();
+        clearTouchHover();
         if (
           swipeAxisRef.current === "vertical" &&
           dy > 0 &&
@@ -1864,12 +1896,20 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         nextIndex >= 0 &&
         nextIndex < visible.length &&
         (dx < 0 || dx > 0);
+      const elapsed = Math.max(
+        1,
+        (typeof performance !== "undefined" ? performance.now() : Date.now()) -
+          touchStartTimeRef.current
+      );
+      const swipeDistance = Math.abs(dx);
+      const fastSwipe = swipeDistance >= 28 && swipeDistance / elapsed >= 0.45;
       const shouldSwitch =
         !cancelled &&
         wasHorizontal &&
         canSwitch &&
-        Math.abs(dx) >= Math.max(52, width * 0.16);
+        (swipeDistance >= Math.max(52, width * 0.16) || fastSwipe);
 
+      clearHoverTimer();
       activeTouchIdRef.current = null;
       touchStartRef.current = null;
       lastTouchPosRef.current = null;
@@ -1945,6 +1985,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           // 이미 호버된 타일을 다시 터치할 때 상세를 연다.
           lastTouchActivateRef.current = Date.now();
           if (wasHoveredTile) {
+            setTouchHover(tile);
             const tapped = listRef.current.find(
               (entry) => entry.keyword === tileKey
             );
@@ -1969,6 +2010,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     stage.addEventListener("touchend", onTouchEnd, { passive: false });
     stage.addEventListener("touchcancel", onTouchCancel, { passive: false });
     return () => {
+      clearHoverTimer();
       stage.removeEventListener("touchstart", onTouchStart);
       stage.removeEventListener("touchmove", onTouchMove);
       stage.removeEventListener("touchend", onTouchEnd);
@@ -2404,6 +2446,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         <SearchOverlay
           items={searchableItems}
           loading={loading}
+          suspended={detailOpen}
           onClose={() => setSearchOpen(false)}
           onSelect={openSearchResult}
         />

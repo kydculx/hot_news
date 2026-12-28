@@ -130,13 +130,12 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
   transform-origin: center center;
-  backface-visibility: hidden;
   animation: none;
   transition: left 0.7s cubic-bezier(0.4, 0, 0.2, 1),
     top 0.7s cubic-bezier(0.4, 0, 0.2, 1),
     width 0.7s cubic-bezier(0.4, 0, 0.2, 1),
     height 0.7s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), filter 0.26s ease,
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.26s ease, outline-color 0.15s;
 }
 
@@ -242,6 +241,8 @@ body {
   /* 사진이 있을 때는 뒤의 등락 색상이 비쳐 보이지 않도록 불투명하게 덮는다 */
   opacity: 1;
   background: #0e1622;
+  /* 호버 밝기 변화는 사진 레이어에만 적용해 텍스트 레이어가 재합성되지 않게 한다 */
+  transition: filter 0.26s ease;
 }
 
 .tile-photo::before {
@@ -523,8 +524,11 @@ body.resizing .tile {
   .tile:hover {
     z-index: 8 !important;
     transform: scale(var(--hsx, 1.02), var(--hsy, 1.02));
-    filter: brightness(1.08);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  }
+
+  .tile:hover .tile-photo {
+    filter: brightness(1.08);
   }
 
   .tile:hover .tile-photo img {
@@ -536,8 +540,11 @@ body.resizing .tile {
 .tile.touch-hover {
   z-index: 8 !important;
   transform: scale(var(--hsx, 1.02), var(--hsy, 1.02));
-  filter: brightness(1.08);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.tile.touch-hover .tile-photo {
+  filter: brightness(1.08);
 }
 
 .tile.touch-hover .tile-photo img {
@@ -548,8 +555,13 @@ body.folding .tile:hover,
 body.folding .tile.touch-hover {
   z-index: 4 !important;
   transform: none !important;
-  filter: none !important;
   box-shadow: none !important;
+  transition: none !important;
+}
+
+body.folding .tile:hover .tile-photo,
+body.folding .tile.touch-hover .tile-photo {
+  filter: none !important;
   transition: none !important;
 }
 

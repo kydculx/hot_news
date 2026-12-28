@@ -12,6 +12,7 @@ import type { Item } from "@/lib/types";
 interface SearchOverlayProps {
   items: Item[];
   loading?: boolean;
+  suspended?: boolean;
   onClose: () => void;
   onSelect: (item: Item) => void;
 }
@@ -98,6 +99,7 @@ function resultKey(item: Item): string {
 export default function SearchOverlay({
   items,
   loading = false,
+  suspended = false,
   onClose,
   onSelect,
 }: SearchOverlayProps) {
@@ -113,6 +115,7 @@ export default function SearchOverlay({
   const requestIdRef = useRef(0);
   const composingRef = useRef(false);
   const immediateRetryRef = useRef(false);
+  const restoreFocusRef = useRef(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const resultRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -124,22 +127,41 @@ export default function SearchOverlay({
         : null;
     inputRef.current?.focus();
     return () => {
-      if (previous && document.contains(previous)) {
+      if (
+        restoreFocusRef.current &&
+        previous &&
+        document.contains(previous)
+      ) {
         previous.focus({ preventScroll: true });
       }
     };
   }, []);
 
   useEffect(() => {
+    if (suspended) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
+      restoreFocusRef.current = true;
+      inputRef.current?.blur();
       onClose();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  }, [onClose, suspended]);
+
+  const handleClose = () => {
+    restoreFocusRef.current = true;
+    inputRef.current?.blur();
+    onClose();
+  };
+
+  const handleSelect = (item: Item) => {
+    restoreFocusRef.current = false;
+    inputRef.current?.blur();
+    onSelect(item);
+  };
 
   const normalizedQuery = normalizeSearchText(query);
   const tokens = useMemo(
@@ -280,7 +302,7 @@ export default function SearchOverlay({
       const picked = results[activeIndex];
       if (!picked) return;
       event.preventDefault();
-      onSelect(picked);
+      handleSelect(picked);
     }
   };
 
@@ -313,6 +335,9 @@ export default function SearchOverlay({
 
   const showResults = normalizedQuery.length > 0;
 
+  // 상세 화면이 열려 있는 동안에는 검색 상태(입력어·결과)를 유지한 채 DOM만 숨긴다.
+  if (suspended) return null;
+
   return (
     <div
       className="search-overlay fixed inset-0 z-[60] flex items-center justify-center sm:p-4"
@@ -320,7 +345,7 @@ export default function SearchOverlay({
     >
       <div
         className="search-backdrop absolute inset-0 bg-[#04070d]/80 backdrop-blur-[3px]"
-        onClick={onClose}
+        onClick={handleClose}
         aria-hidden="true"
       />
       <div
@@ -395,7 +420,7 @@ export default function SearchOverlay({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="검색 닫기"
             className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#26364b] bg-[#101927] text-[#cbd5e1] transition-colors hover:border-[#3a4e68] hover:bg-[#172235] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8]"
           >
@@ -517,7 +542,7 @@ export default function SearchOverlay({
                         resultRefs.current[index] = node;
                       }}
                       type="button"
-                      onClick={() => onSelect(item)}
+                      onClick={() => handleSelect(item)}
                       onMouseEnter={() => setActiveIndex(index)}
                       onFocus={() => setActiveIndex(index)}
                       className={`search-result flex w-full cursor-pointer items-center gap-3 rounded-2xl border px-2.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] ${
