@@ -28,6 +28,7 @@ import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
 import PageTurn from "./PageTurn";
+import SearchOverlay from "./SearchOverlay";
 import TileFace, { type TileShimmer } from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
 
@@ -217,6 +218,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [tabFadeRight, setTabFadeRight] = useState(false);
   const [touchHoverKey, setTouchHoverKey] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [tabOverrides, setTabOverrides] = useState<
     Partial<Record<TabId, Item[]>>
   >({});
@@ -296,6 +298,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const listRef = useRef<Item[]>([]);
   const suppressClickRef = useRef(false);
   const detailOpen = selected !== null;
+  const overlayOpen = detailOpen || searchOpen;
   const detailOpenRef = useRef(detailOpen);
   detailOpenRef.current = detailOpen;
   const pendingDataRef = useRef<{
@@ -378,6 +381,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       document.body.classList.remove("detail-open");
     };
   }, [detailOpen]);
+
+  useEffect(() => {
+    document.body.classList.toggle("search-open", searchOpen);
+    return () => {
+      document.body.classList.remove("search-open");
+    };
+  }, [searchOpen]);
 
   /* 접힘 중에는 hover 확대를 막는다 */
   useEffect(() => {
@@ -1025,6 +1035,25 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   );
   visibleTabsRef.current = visibleTabs;
 
+  /* 검색은 현재 노출되는 모든 카테고리·주요뉴스·키워드 항목을 대상으로 한다. */
+  const searchableItems = useMemo(() => {
+    if (!data) return EMPTY_ITEMS;
+    const out: Item[] = [];
+    const seen = new Set<string>();
+    for (const tab of visibleTabs) {
+      const items = tabOverrides[tab.id] ?? getTabItems(data, tab.id);
+      for (const item of items) {
+        const mode: Mode =
+          item.mode ?? (tab.id === "search" ? "search" : "news");
+        const key = `${mode}:${item.keyword}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(mode === item.mode ? item : { ...item, mode });
+      }
+    }
+    return out;
+  }, [data, tabOverrides, visibleTabs]);
+
   /* 카테고리 수집 갯수가 0으로 바뀌어 현재 탭이 숨겨지면 기본 탭으로 이동 */
   useEffect(() => {
     if (visibleTabs.some((tab) => tab.id === activeTabRef.current)) return;
@@ -1541,6 +1570,62 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   };
   activateTileRef.current = activateTile;
 
+  const openSearchResult = (result: Item) => {
+    const dataNow = dataRef.current;
+    if (!dataNow) return;
+    const mode: Mode = result.mode ?? "news";
+    const sameItem = (candidate: Item) =>
+      (candidate.mode ?? "news") === mode &&
+      candidate.keyword === result.keyword;
+    const itemsForTab = (tab: TabId) =>
+      tabOverridesRef.current[tab] ?? getTabItems(dataNow, tab);
+    const visible = visibleTabsRef.current;
+    const isVisible = (tab: TabId) =>
+      visible.some((entry) => entry.id === tab);
+    const currentTab = activeTabRef.current;
+    let targetTab: TabId | null = null;
+    if (isVisible(currentTab) && itemsForTab(currentTab).some(sameItem)) {
+      targetTab = currentTab;
+    }
+    if (!targetTab) {
+      const preferred: TabId[] =
+        mode === "search"
+          ? ["search"]
+          : result.hot
+            ? ["news"]
+            : [
+                isTabId(result.category) ? result.category : "etc",
+                "news",
+              ];
+      const candidates = [
+        ...preferred,
+        ...visible.map((entry) => entry.id),
+      ];
+      for (const tab of candidates) {
+        if (!isVisible(tab)) continue;
+        if (itemsForTab(tab).some(sameItem)) {
+          targetTab = tab;
+          break;
+        }
+      }
+    }
+    setSearchOpen(false);
+    if (!targetTab) return;
+    if (targetTab !== currentTab) {
+      selectTabRef.current(targetTab);
+    }
+    setFocusOrigin(null);
+    setSelected({ mode, keyword: result.keyword });
+    window.history.pushState(
+      null,
+      "",
+      result.articleId
+        ? `/news/${result.articleId}`
+        : buildHomeUrl(targetTab, result.keyword)
+    );
+    pushedRef.current = true;
+  };
+
   const tileAtPoint = (x: number, y: number): HTMLElement | null => {
     const el = document.elementFromPoint(x, y);
     return el ? (el.closest(".tile") as HTMLElement | null) : null;
@@ -1856,88 +1941,117 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     <div className="relative z-[1] flex h-dvh flex-col overflow-hidden bg-[#0b0f16]">
       <header
         className="app-header shrink-0 bg-[#0b0f16] px-5 pb-1.5 pt-3 max-[860px]:px-3 max-[860px]:pb-1 max-[860px]:pt-2.5"
-        inert={detailOpen || undefined}
+        inert={overlayOpen || undefined}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
-            <img
-              src="/logo-mark.svg"
-              alt=""
-              width={30}
-              height={30}
-              draggable={false}
-              className="h-[30px] w-[30px] shrink-0 max-[860px]:h-[25px] max-[860px]:w-[25px]"
-            />
-            <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
-              {SITE_NAME}
-            </h1>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col items-start gap-1.5">
+            <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
+              <img
+                src="/logo-mark.svg"
+                alt=""
+                width={30}
+                height={30}
+                draggable={false}
+                className="h-[30px] w-[30px] shrink-0 max-[860px]:h-[25px] max-[860px]:w-[25px]"
+              />
+              <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
+                {SITE_NAME}
+              </h1>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshActiveTab()}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              aria-label={
+                refreshing
+                  ? "업데이트 확인 중"
+                  : refreshDone
+                    ? `데이터 확인 완료. 서버 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
+                    : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
+              }
+              title={
+                refreshing
+                  ? "최신 데이터 확인 중"
+                  : `서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
+              }
+              className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-[5px] text-[10px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:text-[9.5px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
+            >
+              {refreshDone ? (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-[11px] w-[11px] shrink-0 text-[#7dd3fc]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m5 12.5 4.2 4.2L19 7" />
+                </svg>
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className={`h-[11px] w-[11px] shrink-0 text-[#7dd3fc] ${refreshing ? "animate-spin" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M20 11a8 8 0 0 0-14.8-3.2" />
+                  <path d="M4 4v4h4" />
+                  <path d="M4 13a8 8 0 0 0 14.8 3.2" />
+                  <path d="M20 20v-4h-4" />
+                </svg>
+              )}
+              <span
+                aria-live="polite"
+                className={`font-semibold ${refreshDone ? "text-[#7dd3fc]" : "text-[#94a3b8]"}`}
+              >
+                업데이트
+              </span>
+              <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
+                {relativeWhen || when}
+              </span>
+            </button>
           </div>
 
           <button
             type="button"
-            onClick={() => void refreshActiveTab()}
-            disabled={refreshing}
-            aria-busy={refreshing}
-            aria-label={
-              refreshing
-                ? "업데이트 확인 중"
-                : refreshDone
-                  ? `데이터 확인 완료. 서버 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
-                  : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
-            }
-            title={
-              refreshing
-                ? "최신 데이터 확인 중"
-                : `서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
-            }
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
+            onClick={() => {
+              setTouchHoverKey(null);
+              setSearchOpen(true);
+            }}
+            aria-label="검색"
+            aria-haspopup="dialog"
+            aria-expanded={searchOpen}
+            title="검색"
+            className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#26364b] bg-[#111a27] text-[#dbe6f3] transition-colors duration-150 hover:border-[#3b82f6]/60 hover:bg-[#17263b] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[32px] max-[860px]:w-[32px]"
           >
-            {refreshDone ? (
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                className="h-[11px] w-[11px] shrink-0 text-[#7dd3fc]"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m5 12.5 4.2 4.2L19 7" />
-              </svg>
-            ) : (
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                className={`h-[11px] w-[11px] shrink-0 text-[#7dd3fc] ${refreshing ? "animate-spin" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M20 11a8 8 0 0 0-14.8-3.2" />
-                <path d="M4 4v4h4" />
-                <path d="M4 13a8 8 0 0 0 14.8 3.2" />
-                <path d="M20 20v-4h-4" />
-              </svg>
-            )}
-            <span
-              aria-live="polite"
-              className={`font-semibold ${refreshDone ? "text-[#7dd3fc]" : "text-[#94a3b8]"}`}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-[17px] w-[17px]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              업데이트
-            </span>
-            <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
-              {relativeWhen || when}
-            </span>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.6-3.6" />
+            </svg>
           </button>
         </div>
       </header>
 
       <div
         className="category-tabs-wrap shrink-0"
-        inert={detailOpen || undefined}
+        inert={overlayOpen || undefined}
       >
         <nav
           ref={tabsRef}
@@ -1993,7 +2107,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
       <main
         className="relative min-h-0 flex-1"
-        inert={detailOpen || undefined}
+        inert={overlayOpen || undefined}
         role="tabpanel"
         aria-label={visibleTabs.find((tab) => tab.id === activeTab)?.label ?? "주요뉴스"}
       >
@@ -2221,7 +2335,16 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         </div>
       </main>
 
-      <BreakingTicker items={data?.breaking} inert={detailOpen} />
+      <BreakingTicker items={data?.breaking} inert={overlayOpen} />
+
+      {searchOpen ? (
+        <SearchOverlay
+          items={searchableItems}
+          loading={loading}
+          onClose={() => setSearchOpen(false)}
+          onSelect={openSearchResult}
+        />
+      ) : null}
 
       {selectedFullItem ? (
         <FocusedArticle

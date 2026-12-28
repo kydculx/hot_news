@@ -3152,3 +3152,73 @@ body.folding .tile.touch-hover .tile-photo img {
     animation: none;
   }
 }
+
+/* ---------- 검색 오버레이 ---------- */
+body.search-open {
+  touch-action: auto;
+}
+
+.search-overlay,
+.search-overlay input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.search-overlay input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-overlay input::-webkit-search-cancel-button,
+.search-overlay input::-webkit-search-decoration {
+  display: none;
+}
+
+.search-panel {
+  animation: searchPanelIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.search-backdrop {
+  animation: pageReveal 180ms ease both;
+}
+
+@keyframes searchPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.search-results {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #3b4b61 transparent;
+}
+
+.search-results::-webkit-scrollbar {
+  width: 8px;
+}
+
+.search-results::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.search-results::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #3b4b61;
+  background-clip: content-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-panel,
+  .search-backdrop {
+    animation: none;
+  }
+}
