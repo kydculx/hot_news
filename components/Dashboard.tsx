@@ -1870,8 +1870,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
 
     const finishTouch = (event: TouchEvent, cancelled: boolean) => {
-      const id = activeTouchIdRef.current ?? -1;
-      const changed = id >= 0 ? findTouch(event.changedTouches, id) : null;
+      const id = activeTouchIdRef.current;
+      if (id === null) return;
+      const changed = findTouch(event.changedTouches, id);
       const last = lastTouchPosRef.current;
       const endX = changed ? changed.clientX : last?.x ?? 0;
       const endY = changed ? changed.clientY : last?.y ?? 0;
@@ -2014,7 +2015,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   useEffect(() => {
     const onDocTouchStart = (event: TouchEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest(".mode-stage")) return;
+      if (
+        target instanceof Element &&
+        target.closest(".mode-stage, .focus-card")
+      ) {
+        return;
+      }
       clearTouchHover();
     };
     document.addEventListener("touchstart", onDocTouchStart, {
@@ -2039,22 +2045,22 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         className="app-header shrink-0 bg-[#0b0f16] px-5 pb-1.5 pt-3 max-[860px]:px-3 max-[860px]:pb-1 max-[860px]:pt-2.5"
         inert={overlayOpen || undefined}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col items-start gap-1.5">
-            <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
-              <img
-                src="/logo-mark.svg"
-                alt=""
-                width={30}
-                height={30}
-                draggable={false}
-                className="h-[30px] w-[30px] shrink-0 max-[860px]:h-[25px] max-[860px]:w-[25px]"
-              />
-              <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
-                {SITE_NAME}
-              </h1>
-            </div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 max-[860px]:gap-2">
+            <img
+              src="/logo-mark.svg"
+              alt=""
+              width={30}
+              height={30}
+              draggable={false}
+              className="h-[30px] w-[30px] shrink-0 max-[860px]:h-[25px] max-[860px]:w-[25px]"
+            />
+            <h1 className="m-0 min-w-0 whitespace-nowrap text-[clamp(20px,2vw,25px)] font-bold leading-[1.15] tracking-[-0.55px] text-[#f5f3ef] max-[860px]:text-[17px] max-[400px]:text-[16px]">
+              {SITE_NAME}
+            </h1>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => void refreshActiveTab()}
@@ -2072,7 +2078,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                   ? "최신 데이터 확인 중"
                   : `서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
               }
-              className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-[5px] text-[10px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:text-[9.5px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
+              className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
             >
               {refreshDone ? (
                 <svg
@@ -2114,34 +2120,34 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 {relativeWhen || when}
               </span>
             </button>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              clearTouchHover();
-              setSearchOpen(true);
-            }}
-            aria-label="검색"
-            aria-haspopup="dialog"
-            aria-expanded={searchOpen}
-            title="검색"
-            className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#26364b] bg-[#111a27] text-[#dbe6f3] transition-colors duration-150 hover:border-[#3b82f6]/60 hover:bg-[#17263b] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[32px] max-[860px]:w-[32px]"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="h-[17px] w-[17px]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <button
+              type="button"
+              onClick={() => {
+                clearTouchHover();
+                setSearchOpen(true);
+              }}
+              aria-label="검색"
+              aria-haspopup="dialog"
+              aria-expanded={searchOpen}
+              title="검색"
+              className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#26364b] bg-[#111a27] text-[#dbe6f3] transition-colors duration-150 hover:border-[#3b82f6]/60 hover:bg-[#17263b] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] max-[860px]:h-[32px] max-[860px]:w-[32px]"
             >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.6-3.6" />
-            </svg>
-          </button>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-[17px] w-[17px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.6-3.6" />
+              </svg>
+            </button>
+          </div>
         </div>
       </header>
 
