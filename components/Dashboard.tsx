@@ -216,6 +216,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const dataRef = useRef<AppData | null>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [tabFadeRight, setTabFadeRight] = useState(false);
+  const [tabOverrides, setTabOverrides] = useState<
+    Partial<Record<TabId, Item[]>>
+  >({});
+  const tabOverridesRef = useRef<Partial<Record<TabId, Item[]>>>({});
+  const refreshActiveTabRef = useRef<() => Promise<boolean>>(
+    async () => false
+  );
   const activeTabRef = useRef<TabId>(DEFAULT_TAB);
   const visibleTabsRef = useRef<{ id: TabId; label: string }[]>(TABS);
   const [desktopPlatform, setDesktopPlatform] = useState(true);
@@ -509,18 +516,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     };
   }, []);
 
-  /* 데이터 갱신 + 변경 타일 3D 접힘 전환 */
-  const applyData = useCallback(async (next: AppData) => {
-    const prev = dataRef.current;
-    if (!prev) {
-      dataRef.current = next;
-      setData(next);
-      return;
-    }
-
-    const tab = activeTabRef.current;
-    const prevItems = getTabItems(prev, tab);
-    const nextItems = getTabItems(next, tab);
+  /* 변경된 타일만 3D 접힘 전환 */
+  const animateItemsChange = useCallback(
+    async (
+      prevItems: Item[],
+      nextItems: Item[],
+      foldDurationMsValue?: number
+    ) => {
     const diff = diffItems(prevItems, nextItems, DIFF_FIELDS);
 
     const { w, h } = sizeRef.current;
@@ -629,9 +631,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       }
     }
 
-    dataRef.current = next;
-    setData(next);
-
     const reduceMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
@@ -657,7 +656,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
     const foldDurationMs = Math.max(
       FOLD_DURATION_MIN * 1000,
-      Number(next.foldDurationMs) ||
+      Number(foldDurationMsValue) ||
         DEFAULT_SETTINGS.foldDurationSec * 1000
     );
     const BATCH_SIZE = 3;
@@ -708,12 +707,37 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     setFxReveal(new Set());
     setFxGlow(new Set());
     setFolding(false);
-  }, []);
+    },
+    []
+  );
+
+  /* 전체 데이터 갱신 (자동 갱신) */
+  const applyData = useCallback(async (next: AppData) => {
+    const prev = dataRef.current;
+    if (!prev) {
+      dataRef.current = next;
+      tabOverridesRef.current = {};
+      setTabOverrides({});
+      setData(next);
+      return;
+    }
+    const tab = activeTabRef.current;
+    const prevItems =
+      tabOverridesRef.current[tab] ?? getTabItems(prev, tab);
+    const nextItems = getTabItems(next, tab);
+    dataRef.current = next;
+    tabOverridesRef.current = {};
+    setTabOverrides({});
+    setData(next);
+    await animateItemsChange(prevItems, nextItems, next.foldDurationMs);
+  }, [animateItemsChange]);
 
   /* 상세 화면이 닫히면 그동안 보류한 최신 목록을 페이지 턴 없이 조용히 반영한다. */
   const applyDataQuiet = useCallback((next: AppData) => {
     foldRunRef.current += 1;
     dataRef.current = next;
+    tabOverridesRef.current = {};
+    setTabOverrides({});
     setData(next);
     setCovers([]);
     setLockedKeys(new Set());
@@ -782,6 +806,58 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   fetchLiveRef.current = (manual = false) => {
     void fetchLive(manual);
   };
+
+  /* 현재 카테고리 탭만 서버에서 새로 읽어 해당 탭만 갱신한다. */
+  const refreshActiveTab = useCallback(async (): Promise<boolean> => {
+    if (inFlightRef.current) return false;
+    inFlightRef.current = true;
+    const tab = activeTabRef.current;
+    setRefreshing(true);
+    setRefreshDone(false);
+    if (refreshDoneTimerRef.current !== null) {
+      window.clearTimeout(refreshDoneTimerRef.current);
+      refreshDoneTimerRef.current = null;
+    }
+    try {
+      const res = await fetch(
+        `/api/data?fresh=1&tab=${encodeURIComponent(tab)}&t=${Date.now()}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = (await res.json()) as { items?: Item[] };
+      const nextItems = Array.isArray(payload.items) ? payload.items : [];
+      const prevData = dataRef.current;
+      const prevItems =
+        tabOverridesRef.current[tab] ??
+        (prevData ? getTabItems(prevData, tab) : []);
+      const nextOverrides = { ...tabOverridesRef.current, [tab]: nextItems };
+      tabOverridesRef.current = nextOverrides;
+      setTabOverrides(nextOverrides);
+      setFetchError(false);
+      setRefreshDone(true);
+      setRefreshing(false);
+      refreshDoneTimerRef.current = window.setTimeout(() => {
+        refreshDoneTimerRef.current = null;
+        setRefreshDone(false);
+      }, 1600);
+      if (activeTabRef.current === tab) {
+        await animateItemsChange(
+          prevItems,
+          nextItems,
+          prevData?.foldDurationMs
+        );
+      }
+      return true;
+    } catch (err) {
+      console.warn("category refresh failed:", err);
+      setFetchError(true);
+      return true;
+    } finally {
+      inFlightRef.current = false;
+      setRefreshing(false);
+    }
+  }, [animateItemsChange]);
+  refreshActiveTabRef.current = refreshActiveTab;
 
   useEffect(() => {
     return () => {
@@ -963,10 +1039,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     window.history.replaceState(null, "", buildHomeUrl(fallback, null));
   }, [visibleTabs]);
 
-  const list = useMemo(
-    () => (data ? getTabItems(data, activeTab) : EMPTY_ITEMS),
-    [data, activeTab]
-  );
+  const list = useMemo(() => {
+    if (!data) return EMPTY_ITEMS;
+    return tabOverrides[activeTab] ?? getTabItems(data, activeTab);
+  }, [data, activeTab, tabOverrides]);
   listRef.current = list;
   const activeLayout = useMemo(
     () => layoutPageItems(list, size.w, size.h, !desktopPlatform),
@@ -1002,7 +1078,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           canvasWidth: size.w,
         };
       }
-      const items = getTabItems(data, tab);
+      const items = tabOverrides[tab] ?? getTabItems(data, tab);
       const layout = layoutPageItems(items, size.w, size.h, !desktopPlatform);
       return {
         tab,
@@ -1021,6 +1097,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     list,
     activeLayout,
     visibleTabs,
+    tabOverrides,
     size.w,
     size.h,
     desktopPlatform,
@@ -1691,7 +1768,19 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           if (pullTextRef.current) {
             pullTextRef.current.textContent = "현재 탭 새로고침 중…";
           }
-          fetchLiveRef.current(true);
+          void refreshActiveTabRef.current().then((started) => {
+            if (started) return;
+            pullRefreshActiveRef.current = false;
+            const ind = pullIndicatorRef.current;
+            if (ind) {
+              ind.style.transition = "height 180ms ease";
+              ind.style.height = "0px";
+              ind.classList.remove("is-loading");
+            }
+            if (pullTextRef.current) {
+              pullTextRef.current.textContent = "당겨서 현재 탭 새로고침";
+            }
+          });
         } else {
           if (indicator) {
             indicator.style.transition = "height 180ms ease";
@@ -1781,7 +1870,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
 
           <button
             type="button"
-            onClick={() => void fetchLive(true)}
+            onClick={() => void refreshActiveTab()}
             disabled={refreshing}
             aria-busy={refreshing}
             aria-label={
