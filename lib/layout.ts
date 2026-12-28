@@ -190,13 +190,11 @@ export function layoutTabletGrid(
   const rows = Math.ceil(entries.length / cols);
   const height =
     GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
+  const gridWidth = cols * cellW + (cols - 1) * GRID_GAP;
+  const startX = (width - gridWidth) / 2;
   entries.forEach((entry, index) => {
     const row = Math.floor(index / cols);
     const col = index % cols;
-    const rowStart = row * cols;
-    const rowCount = Math.min(cols, entries.length - rowStart);
-    const rowWidth = rowCount * cellW + (rowCount - 1) * GRID_GAP;
-    const startX = (width - rowWidth) / 2;
     rects[entry.key] = {
       x: startX + col * (cellW + GRID_GAP),
       y: GRID_PAD + row * (cellH + GRID_GAP),
@@ -231,25 +229,17 @@ export function layoutDesktopGrid(
   const rows = Math.ceil(entries.length / cols);
   const height =
     GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
-  let index = 0;
-  let blockWidth = 0;
-  for (let row = 0; row < rows; row += 1) {
-    const rowCount = Math.min(cols, entries.length - row * cols);
-    const rowWidth = rowCount * cellW + (rowCount - 1) * GRID_GAP;
-    blockWidth = Math.max(blockWidth, rowWidth);
-    const startX = (width - rowWidth) / 2;
-    const y = GRID_PAD + row * (cellH + GRID_GAP);
-    for (let col = 0; col < rowCount; col += 1) {
-      const entry = entries[index];
-      if (!entry) break;
-      rects[entry.key] = {
-        x: startX + col * (cellW + GRID_GAP),
-        y,
-        w: cellW,
-        h: cellH,
-      };
-      index += 1;
-    }
-  }
-  return { rects, height, width: blockWidth };
+  const gridWidth = cols * cellW + (cols - 1) * GRID_GAP;
+  const startX = (width - gridWidth) / 2;
+  entries.forEach((entry, index) => {
+    const row = Math.floor(index / cols);
+    const col = index % cols;
+    rects[entry.key] = {
+      x: startX + col * (cellW + GRID_GAP),
+      y: GRID_PAD + row * (cellH + GRID_GAP),
+      w: cellW,
+      h: cellH,
+    };
+  });
+  return { rects, height, width: gridWidth };
 }

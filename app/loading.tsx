@@ -30,17 +30,15 @@ function loadingLayoutScript(n: number): string {
       var col = 0;
       var row = 0;
       if (mode === "desktop") {
-        var cols = 4;
+        var cols = Math.min(n, 4);
         var cell = 200;
         var rows = Math.ceil(n / cols);
-        var blockWidth = cols * cell + (cols - 1) * gap;
-        if (n < cols) blockWidth = n * cell + Math.max(0, n - 1) * gap;
-        var containerWidth = Math.max(width, blockWidth);
+        var gridWidth = cols * cell + (cols - 1) * gap;
+        var containerWidth = Math.max(width, gridWidth);
         var shiftX = (containerWidth - 1280) / 2;
+        var startX = (1280 - gridWidth) / 2 + shiftX;
         for (row = 0; row < rows; row++) {
           var count = Math.min(cols, n - row * cols);
-          var widthRow = count * cell + Math.max(0, count - 1) * gap;
-          var startX = (1280 - widthRow) / 2 + shiftX;
           for (col = 0; col < count; col++) {
             var tile = tiles[index];
             if (tile) {
@@ -62,17 +60,14 @@ function loadingLayoutScript(n: number): string {
         if (cellW <= 0) return;
         var cellH = cellW;
         var gridWidth = gridCols * cellW + (gridCols - 1) * gap;
-        var mobileStartX = (width - gridWidth) / 2;
+        var startX = (width - gridWidth) / 2;
         var totalRows = Math.ceil(n / gridCols);
         for (row = 0; row < totalRows; row++) {
           var rowTiles = Math.min(gridCols, n - row * gridCols);
-          var tabletRowWidth = rowTiles * cellW + (rowTiles - 1) * gap;
-          var rowStartX =
-            mode === "tablet" ? (width - tabletRowWidth) / 2 : mobileStartX;
           for (col = 0; col < rowTiles; col++) {
             var item = tiles[index];
             if (item) {
-              item.style.left = (rowStartX + col * (cellW + gap)) + "px";
+              item.style.left = (startX + col * (cellW + gap)) + "px";
               item.style.top = (pad + row * (cellH + gap)) + "px";
               item.style.width = cellW + "px";
               item.style.height = cellH + "px";
