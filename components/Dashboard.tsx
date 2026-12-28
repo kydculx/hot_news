@@ -144,12 +144,21 @@ function setToggleVisualProgress(
   }
 }
 
-function formatUpdateTime(value: string): string {
-  const raw = String(value || "");
-  const match = /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw.trim());
-  if (!match) return "--:--";
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
+function formatUpdateTime(value: string | number): string {
+  let hours: number;
+  let minutes: number;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "--:--";
+    const kst = new Date(value + 9 * 60 * 60 * 1000);
+    hours = kst.getUTCHours();
+    minutes = kst.getUTCMinutes();
+  } else {
+    const raw = String(value || "");
+    const match = /T(\d{2}):(\d{2})/.exec(raw) || /^(\d{2}):(\d{2})$/.exec(raw.trim());
+    if (!match) return "--:--";
+    hours = Number(match[1]);
+    minutes = Number(match[2]);
+  }
   if (
     !Number.isFinite(hours) ||
     !Number.isFinite(minutes) ||
@@ -162,7 +171,7 @@ function formatUpdateTime(value: string): string {
   }
   const period = hours >= 12 ? "오후" : "오전";
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-  return `${period} ${hour12}:${match[2]}`;
+  return `${period} ${hour12}:${String(minutes).padStart(2, "0")}`;
 }
 
 function formatRelativeUpdate(value: string, now: number): string {
@@ -229,6 +238,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [fetchError, setFetchError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshDone, setRefreshDone] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState(0);
   const [nowTick, setNowTick] = useState(0);
   const pushedRef = useRef(false);
 
@@ -760,8 +770,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as AppData;
       setFetchError(false);
+      setLastCheckedAt(Date.now());
       if (manual) {
         setRefreshDone(true);
+        setRefreshing(false);
         refreshDoneTimerRef.current = window.setTimeout(() => {
           refreshDoneTimerRef.current = null;
           setRefreshDone(false);
@@ -1057,14 +1069,23 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const rects = mode === "search" ? searchRects : newsRects;
 
   const searchData = data ? data.searchCombined ?? data.search : undefined;
-  const updatedAt = data
+  const dataUpdatedAt = data
     ? mode === "search"
       ? searchData?.updatedAt || data.updatedAt
       : data.updatedAt
     : "";
-  const when = formatUpdateTime(String(updatedAt || ""));
+  // pill 시각은 서버에서 마지막으로 데이터를 확인한 시각을 표시하고,
+  // 아직 클라이언트 확인 전(초기 SSR)에는 데이터의 updatedAt을 표시한다.
+  const displayTimeValue =
+    lastCheckedAt > 0
+      ? new Date(lastCheckedAt).toISOString()
+      : String(dataUpdatedAt || "");
+  const when = formatUpdateTime(
+    lastCheckedAt > 0 ? lastCheckedAt : String(dataUpdatedAt || "")
+  );
+  const dataWhen = formatUpdateTime(String(dataUpdatedAt || ""));
   const relativeWhen =
-    nowTick > 0 ? formatRelativeUpdate(String(updatedAt || ""), nowTick) : "";
+    nowTick > 0 ? formatRelativeUpdate(displayTimeValue, nowTick) : "";
 
   const selectedItem =
     mode === "news"
@@ -1664,17 +1685,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 refreshing
                   ? "업데이트 확인 중"
                   : refreshDone
-                    ? "최신 상태 확인됨"
+                    ? `데이터 확인 완료. 서버 확인 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
                     : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
               }
               title={
                 refreshing
                   ? "최신 데이터 확인 중"
-                  : refreshDone
-                    ? "최신 상태"
-                    : `${when} · 새로고침`
+                  : `${when} 기준 확인 · 데이터 시각 ${dataWhen}`
               }
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#1c2838] bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px]"
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
             >
               {refreshDone ? (
                 <svg
@@ -1710,13 +1729,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                 aria-live="polite"
                 className={`font-semibold ${refreshDone ? "text-[#7dd3fc]" : "text-[#94a3b8]"}`}
               >
-                {refreshDone ? "최신" : "업데이트"}
+                업데이트
               </span>
-              {!refreshDone ? (
-                <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
-                  {relativeWhen || when}
-                </span>
-              ) : null}
+              <span className="max-[359px]:hidden font-extrabold text-[#cbd5e1]">
+                {relativeWhen || when}
+              </span>
             </button>
           </div>
 
