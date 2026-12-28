@@ -186,7 +186,7 @@ function layoutPageItems(
       canvasWidth: Math.max(width, 0),
     };
   }
-  // PC에서는 타일 배치(4열·200×267)를 유지한 채 전체 그리드를 브라우저 중앙에 배치한다.
+  // PC에서는 타일 배치(4열·200×200)를 유지한 채 전체 그리드를 브라우저 중앙에 배치한다.
   const desktop = layoutDesktopGrid(
     items.map((item) => ({ key: item.keyword })),
     DESKTOP_TILE_AREA_WIDTH
