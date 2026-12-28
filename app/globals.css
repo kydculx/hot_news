@@ -328,15 +328,14 @@ select,
   opacity: 1;
 }
 
-.tile-photo::after {
-  content: "";
+.tile-scrim {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   height: 50%;
   pointer-events: none;
-  /* 그라데이션은 카드 중앙(50%)부터 하단까지 적용하고 위쪽 사진은 그대로 둔다. */
+  /* 그라데이션을 실제 타일 DOM 요소로 함께 그려 스냅샷·페이지 전환 중에도 미리 포함되게 한다. */
   background-image: linear-gradient(
     180deg,
     rgba(4, 8, 14, 0) 0%,

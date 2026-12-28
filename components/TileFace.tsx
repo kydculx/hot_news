@@ -79,6 +79,7 @@ function TileFace({
             onLoad={() => setLoadedImageSrc(item.image ?? null)}
             onError={handleImageError}
           />
+          <span className="tile-scrim" aria-hidden="true" />
         </div>
       ) : null}
       {showContext ? (
