@@ -274,7 +274,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
   const [tabsHidden, setTabsHidden] = useState(false);
   const tabsAnimatingRef = useRef(false);
-  const tabsAnimatingUntilRef = useRef(0);
+  const tabsHiddenRef = useRef(false);
+  const tabsWrapRef = useRef<HTMLDivElement | null>(null);
+  const tabsInnerRef = useRef<HTMLDivElement | null>(null);
   const mapScrollStateRef = useRef({ lastTop: 0, accumulated: 0 });
   const resizeClassTimerRef = useRef<number | null>(null);
 
@@ -1088,92 +1090,134 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   }, [activeTab]);
 
   /* 타일을 아래로 스크롤하면 카테고리 바를 위로 접어 숨기고,
-     위로 스크롤하면 다시 자연스럽게 내린다. */
+     위로 스크롤하면 다시 자연스럽게 내린다.
+     바의 이동량을 스크롤 이동량과 1:1로 연동해 스크롤 속도와 같게 움직인다. */
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     let raf = 0;
+    let settleRaf = 0;
+    let settleTimer = 0;
+    let resizeTimer = 0;
+    let progress = 1;
+    let target = 1;
     const scrollState = mapScrollStateRef.current;
     scrollState.lastTop = map.scrollTop;
     scrollState.accumulated = 0;
+
+    const baseHeight = () =>
+      window.matchMedia("(max-width: 860px)").matches ? 48 : 52;
+
+    const applyProgress = (value: number) => {
+      const next = Math.max(0, Math.min(1, value));
+      progress = next;
+      const wrap = tabsWrapRef.current;
+      const inner = tabsInnerRef.current;
+      if (wrap && inner) {
+        const base = baseHeight();
+        wrap.style.height = `${(base * next).toFixed(2)}px`;
+        wrap.style.opacity = next.toFixed(3);
+        inner.style.transform = `translateY(${(-(1 - next) * base).toFixed(2)}px)`;
+      }
+      const hidden = next <= 0.001;
+      if (hidden !== tabsHiddenRef.current) {
+        tabsHiddenRef.current = hidden;
+        setTabsHidden(hidden);
+      }
+      tabsAnimatingRef.current = true;
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0;
+        tabsAnimatingRef.current = false;
+        window.dispatchEvent(new Event("resize"));
+      }, 120);
+      const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
+      scrollState.lastTop = Math.max(0, Math.min(maxScroll, map.scrollTop));
+    };
+
+    const cancelSettle = () => {
+      if (settleRaf) {
+        window.cancelAnimationFrame(settleRaf);
+        settleRaf = 0;
+      }
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+        settleTimer = 0;
+      }
+    };
+
+    const settle = () => {
+      cancelSettle();
+      if (progress <= 0.001 || progress >= 0.999) return;
+      const from = progress;
+      const to = target;
+      const duration = Math.max(120, Math.min(260, Math.abs(to - from) * 260));
+      const startedAt = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startedAt) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        applyProgress(from + (to - from) * eased);
+        if (t < 1) {
+          settleRaf = window.requestAnimationFrame(step);
+        } else {
+          settleRaf = 0;
+        }
+      };
+      settleRaf = window.requestAnimationFrame(step);
+    };
+
     const apply = () => {
       raf = 0;
       const rawTop = map.scrollTop;
       const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
-      if (
-        tabsAnimatingRef.current ||
-        (typeof performance !== "undefined" &&
-          performance.now() < tabsAnimatingUntilRef.current)
-      ) {
-        // 카테고리 바 접힘/펼침으로 맵 높이가 바뀌며 생기는 보정 스크롤은
-        // 사용자 스크롤로 오인하지 않는다. (맨 아래에서 무한 토글 방지)
-        scrollState.lastTop = Math.max(0, Math.min(maxScroll, rawTop));
-        scrollState.accumulated = 0;
-        return;
-      }
       if (rawTop > maxScroll + 0.5) {
-        // iOS 바운스 등 맨 아래 오버스크롤은 위로 스크롤한 것으로 보지 않는다.
         scrollState.lastTop = maxScroll;
-        scrollState.accumulated = 0;
         return;
       }
       const top = Math.max(0, Math.min(maxScroll, rawTop));
       const delta = top - scrollState.lastTop;
       scrollState.lastTop = top;
+      if (Math.abs(delta) < 0.01) return;
+      cancelSettle();
       if (top <= 4) {
-        scrollState.accumulated = 0;
-        setTabsHidden(false);
+        target = 1;
+        if (progress < 1) {
+          applyProgress(progress + Math.abs(delta) / baseHeight());
+        }
+        if (progress < 1) {
+          settleTimer = window.setTimeout(settle, 140);
+        }
         return;
       }
-      if (delta === 0) return;
-      if ((delta > 0) !== (scrollState.accumulated > 0)) {
-        scrollState.accumulated = 0;
+      if (delta > 0) {
+        target = 0;
+        if (progress > 0) {
+          applyProgress(progress - delta / baseHeight());
+        }
+      } else {
+        target = 1;
+        if (progress < 1) {
+          applyProgress(progress + Math.abs(delta) / baseHeight());
+        }
       }
-      scrollState.accumulated += delta;
-      if (scrollState.accumulated > 42 && top > 48) {
-        scrollState.accumulated = 0;
-        setTabsHidden(true);
-      } else if (scrollState.accumulated < -52) {
-        scrollState.accumulated = 0;
-        setTabsHidden(false);
+      if (progress > 0.001 && progress < 0.999) {
+        settleTimer = window.setTimeout(settle, 140);
       }
     };
     const onScroll = () => {
       if (raf) return;
       raf = window.requestAnimationFrame(apply);
     };
+    applyProgress(1);
+    cancelSettle();
     map.addEventListener("scroll", onScroll, { passive: true });
-    if (map.scrollTop <= 4) setTabsHidden(false);
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
+      cancelSettle();
+      if (resizeTimer) window.clearTimeout(resizeTimer);
       map.removeEventListener("scroll", onScroll);
     };
   }, [activeTab]);
-
-  /* 카테고리 바 접힘/펼침이 끝나면 맵 높이를 다시 측정한다. */
-  useBrowserLayoutEffect(() => {
-    tabsAnimatingRef.current = true;
-    tabsAnimatingUntilRef.current =
-      (typeof performance !== "undefined" ? performance.now() : Date.now()) +
-      360;
-    const timer = window.setTimeout(() => {
-      tabsAnimatingRef.current = false;
-      const map = mapRef.current;
-      if (map) {
-        const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
-        const clamped = Math.max(0, Math.min(maxScroll, map.scrollTop));
-        mapScrollStateRef.current.lastTop = clamped;
-        mapScrollStateRef.current.accumulated = 0;
-        // 접힘으로 최대 스크롤이 줄어 맨 위로 보정된 경우 바를 다시 표시한다.
-        if (clamped <= 4 && tabsHidden) {
-          setTabsHidden(false);
-          return;
-        }
-      }
-      window.dispatchEvent(new Event("resize"));
-    }, 340);
-    return () => window.clearTimeout(timer);
-  }, [tabsHidden]);
 
   /* 활성 탭이 화면 밖에 있을 때만 탭 바를 부드럽게 가로 스크롤한다. */
   useEffect(() => {
@@ -2111,10 +2155,11 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       </header>
 
       <div
+        ref={tabsWrapRef}
         className={`category-tabs-wrap shrink-0${tabsHidden ? " is-collapsed" : ""}`}
         inert={overlayOpen || tabsHidden || undefined}
       >
-        <div className="category-tabs-inner">
+        <div ref={tabsInnerRef} className="category-tabs-inner">
         <nav
           ref={tabsRef}
           role="tablist"
