@@ -1090,17 +1090,15 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   }, [activeTab]);
 
   /* 타일을 아래로 스크롤하면 카테고리 바를 위로 접어 숨기고,
-     위로 스크롤하면 다시 자연스럽게 내린다.
-     바의 이동량을 스크롤 이동량과 1:1로 연동해 스크롤 속도와 같게 움직인다. */
+     위로 스크롤하면 다시 내린다.
+     바의 이동량을 스크롤 이동량과 정확히 1:1로 연동하며,
+     스크롤이 멈추면 임의로 더 움직이거나 자동으로 붙지 않는다. */
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     let raf = 0;
-    let settleRaf = 0;
-    let settleTimer = 0;
     let resizeTimer = 0;
     let progress = 1;
-    let target = 1;
     const scrollState = mapScrollStateRef.current;
     scrollState.lastTop = map.scrollTop;
     scrollState.accumulated = 0;
@@ -1124,6 +1122,10 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         tabsHiddenRef.current = hidden;
         setTabsHidden(hidden);
       }
+      // 높이 변경으로 스크롤 위치가 보정되면 그 값을 기준으로 삼는다.
+      const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
+      scrollState.lastTop = Math.max(0, Math.min(maxScroll, map.scrollTop));
+      // 레이아웃 재측정은 스크롤이 멈춘 뒤 한 번만 수행한다. (바 자체는 움직이지 않음)
       tabsAnimatingRef.current = true;
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
@@ -1131,39 +1133,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         tabsAnimatingRef.current = false;
         window.dispatchEvent(new Event("resize"));
       }, 120);
-      const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
-      scrollState.lastTop = Math.max(0, Math.min(maxScroll, map.scrollTop));
-    };
-
-    const cancelSettle = () => {
-      if (settleRaf) {
-        window.cancelAnimationFrame(settleRaf);
-        settleRaf = 0;
-      }
-      if (settleTimer) {
-        window.clearTimeout(settleTimer);
-        settleTimer = 0;
-      }
-    };
-
-    const settle = () => {
-      cancelSettle();
-      if (progress <= 0.001 || progress >= 0.999) return;
-      const from = progress;
-      const to = target;
-      const duration = Math.max(120, Math.min(260, Math.abs(to - from) * 260));
-      const startedAt = performance.now();
-      const step = (now: number) => {
-        const t = Math.min(1, (now - startedAt) / duration);
-        const eased = 1 - Math.pow(1 - t, 3);
-        applyProgress(from + (to - from) * eased);
-        if (t < 1) {
-          settleRaf = window.requestAnimationFrame(step);
-        } else {
-          settleRaf = 0;
-        }
-      };
-      settleRaf = window.requestAnimationFrame(step);
     };
 
     const apply = () => {
@@ -1171,6 +1140,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const rawTop = map.scrollTop;
       const maxScroll = Math.max(0, map.scrollHeight - map.clientHeight);
       if (rawTop > maxScroll + 0.5) {
+        // 맨 아래 오버스크롤 바운스는 위로 스크롤한 것으로 보지 않는다.
         scrollState.lastTop = maxScroll;
         return;
       }
@@ -1178,30 +1148,12 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       const delta = top - scrollState.lastTop;
       scrollState.lastTop = top;
       if (Math.abs(delta) < 0.01) return;
-      cancelSettle();
-      if (top <= 4) {
-        target = 1;
-        if (progress < 1) {
-          applyProgress(progress + Math.abs(delta) / baseHeight());
-        }
-        if (progress < 1) {
-          settleTimer = window.setTimeout(settle, 140);
-        }
-        return;
-      }
       if (delta > 0) {
-        target = 0;
         if (progress > 0) {
           applyProgress(progress - delta / baseHeight());
         }
-      } else {
-        target = 1;
-        if (progress < 1) {
-          applyProgress(progress + Math.abs(delta) / baseHeight());
-        }
-      }
-      if (progress > 0.001 && progress < 0.999) {
-        settleTimer = window.setTimeout(settle, 140);
+      } else if (progress < 1) {
+        applyProgress(progress + Math.abs(delta) / baseHeight());
       }
     };
     const onScroll = () => {
@@ -1209,11 +1161,9 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       raf = window.requestAnimationFrame(apply);
     };
     applyProgress(1);
-    cancelSettle();
     map.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
-      cancelSettle();
       if (resizeTimer) window.clearTimeout(resizeTimer);
       map.removeEventListener("scroll", onScroll);
     };
