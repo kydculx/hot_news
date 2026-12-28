@@ -82,22 +82,11 @@ const SEARCH_STOP_WORDS = new Set([
   "발생",
 ]);
 
-function stripSearchParticle(token: string): string {
-  let value = token;
-  const multi = /(?:보다|처럼|같이|에서|으로|까지|부터|에게|한테|용)$/;
-  if (multi.test(value)) {
-    value = value.replace(multi, "");
-  } else if (value.length >= 4) {
-    value = value.replace(/(?:은|는|이|가|을|를|에|와|과|의|도|만|로|서)$/, "");
-  }
-  return value;
-}
-
 export function shortSearchKeyword(
   item: Pick<Item, "keyword" | "displayKeyword">
 ): string {
   const explicit = String(item.displayKeyword || "").trim();
-  if (explicit) return explicit.slice(0, 16);
+  if (explicit) return explicit;
   let raw = String(item.keyword || "").trim();
   if (!raw) return "";
   raw = raw.replace(/^[\s[\](){}<>【】"'"“”‘’]+|[\s[\](){}<>【】"'"“”‘’]+$/g, "");
@@ -110,11 +99,10 @@ export function shortSearchKeyword(
     .replace(/["'“”‘’]/g, "")
     .replace(/\s*[.!?…].*$/, "")
     .trim();
+  // 단어 자체는 절대 잘라내지 않는다. (예: "걸스데이" → "걸스데" 방지)
   const tokens = raw
     .split(/\s+/)
-    .map((token) =>
-      stripSearchParticle(token.replace(/^[,·\-~]+|[,·\-~]+$/g, ""))
-    )
+    .map((token) => token.replace(/^[,·\-~]+|[,·\-~]+$/g, ""))
     .filter((token) => {
       if (!token) return false;
       if (/^\d/.test(token)) return false;
@@ -126,15 +114,16 @@ export function shortSearchKeyword(
   const chosen: string[] = [];
   for (const token of tokens) {
     const next = [...chosen, token].join(" ");
-    if (next.length <= 14) {
+    if (!chosen.length) {
+      // 첫 단어는 길이와 무관하게 통째로 유지한다.
       chosen.push(token);
-    } else if (!chosen.length) {
-      chosen.push(token.slice(0, 14));
+    } else if (next.length <= 14) {
+      chosen.push(token);
     }
     if (chosen.length >= 2) break;
   }
   if (chosen.length) return chosen.join(" ");
-  return raw.slice(0, 14) || String(item.keyword || "").slice(0, 14);
+  return raw || String(item.keyword || "").trim();
 }
 
 export function sourceLabel(source?: string): string {
