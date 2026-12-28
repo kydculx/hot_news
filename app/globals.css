@@ -520,7 +520,20 @@ body.resizing .tile {
   }
 }
 
-body.folding .tile:hover {
+/* 모바일 터치 호버: 누른 타일에 확대·밝기만 적용하고 광원 효과는 사용하지 않는다 */
+.tile.touch-hover {
+  z-index: 8 !important;
+  transform: scale(var(--hsx, 1.02), var(--hsy, 1.02));
+  filter: brightness(1.08);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.tile.touch-hover .tile-photo img {
+  filter: brightness(0.96) saturate(1.04) contrast(1.02);
+}
+
+body.folding .tile:hover,
+body.folding .tile.touch-hover {
   z-index: 4 !important;
   transform: none !important;
   filter: none !important;
@@ -528,7 +541,8 @@ body.folding .tile:hover {
   transition: none !important;
 }
 
-body.folding .tile:hover .tile-photo img {
+body.folding .tile:hover .tile-photo img,
+body.folding .tile.touch-hover .tile-photo img {
   filter: brightness(0.86) saturate(1.02) contrast(1.02) !important;
   transition: none !important;
 }

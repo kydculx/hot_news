@@ -271,6 +271,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
   const foldRunRef = useRef(0);
   const coverIdRef = useRef(0);
   const touchPointerRef = useRef<number | null>(null);
+  const touchHoverRef = useRef<HTMLElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchTileKeyRef = useRef<string | null>(null);
   const lastTouchPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -1540,6 +1541,13 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
     return el ? (el.closest(".tile") as HTMLElement | null) : null;
   };
 
+  const setTouchHover = (el: HTMLElement | null) => {
+    if (touchHoverRef.current === el) return;
+    touchHoverRef.current?.classList.remove("touch-hover");
+    el?.classList.add("touch-hover");
+    touchHoverRef.current = el;
+  };
+
   const handleMapPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse") return;
     touchPointerRef.current = event.pointerId;
@@ -1650,6 +1658,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       suppressClickRef.current = false;
       const tile = tileAtPoint(touch.clientX, touch.clientY);
       touchTileKeyRef.current = tile?.dataset.k ?? null;
+      setTouchHover(tile);
     };
 
     const onTouchMove = (event: TouchEvent) => {
@@ -1667,6 +1676,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         swipeAxisRef.current =
           Math.abs(dx) > Math.abs(dy) * 1.05 ? "horizontal" : "vertical";
         suppressClickRef.current = true;
+        setTouchHover(null);
         if (
           swipeAxisRef.current === "vertical" &&
           dy > 0 &&
@@ -1739,6 +1749,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
       touchTileKeyRef.current = null;
       swipeAxisRef.current = null;
       pullCandidateRef.current = false;
+      setTouchHover(null);
 
       if (pullModeRef.current) {
         const distance = pullDistanceRef.current;
