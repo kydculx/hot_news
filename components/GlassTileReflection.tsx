@@ -56,6 +56,40 @@ export default function GlassTileReflection({
     let lastTime = 0;
     let mapRect = map.getBoundingClientRect();
     let refreshTimer: number | null = null;
+    let resizeSettleTimer: number | null = null;
+
+    const applyTileGeometry = (
+      tile: TileSample,
+      left: number,
+      top: number,
+      width: number,
+      height: number
+    ) => {
+      const diagonal = Math.hypot(width, height) + 2;
+      const sizeChanged =
+        Math.abs(tile.width - width) > 0.1 ||
+        Math.abs(tile.height - height) > 0.1 ||
+        Math.abs(tile.diagonal - diagonal) > 0.1;
+      tile.left = left;
+      tile.top = top;
+      tile.width = width;
+      tile.height = height;
+      tile.diagonal = diagonal;
+      if (!sizeChanged) return;
+      // 회전해도 타일 네 모서리까지 빈틈없이 덮도록 유리 레이어를 타일 대각선 크기의 정사각형으로 잡는다.
+      if (tile.glow) {
+        tile.glow.style.left = "0px";
+        tile.glow.style.top = "0px";
+        tile.glow.style.width = `${diagonal.toFixed(1)}px`;
+        tile.glow.style.height = `${diagonal.toFixed(1)}px`;
+      }
+      if (tile.beam) {
+        tile.beam.style.width = `${diagonal.toFixed(1)}px`;
+        tile.beam.style.height = `${diagonal.toFixed(1)}px`;
+        tile.beam.style.left = `${((width - diagonal) / 2).toFixed(1)}px`;
+        tile.beam.style.top = `${((height - diagonal) / 2).toFixed(1)}px`;
+      }
+    };
 
     const refreshTiles = () => {
       mapRect = map.getBoundingClientRect();
@@ -64,34 +98,46 @@ export default function GlassTileReflection({
         const sheen = el.querySelector<HTMLElement>(".tile-glass-reflection");
         const glow = sheen?.querySelector<HTMLElement>(".glass-glow") ?? null;
         const beam = sheen?.querySelector<HTMLElement>(".glass-beam") ?? null;
-        const width = el.offsetWidth;
-        const height = el.offsetHeight;
-        // 회전해도 타일 네 모서리까지 빈틈없이 덮도록 유리 레이어를 타일 대각선 크기의 정사각형으로 잡는다.
-        const diagonal = Math.hypot(width, height) + 2;
-        if (glow) {
-          glow.style.left = "0px";
-          glow.style.top = "0px";
-          glow.style.width = `${diagonal.toFixed(1)}px`;
-          glow.style.height = `${diagonal.toFixed(1)}px`;
-        }
-        if (beam) {
-          beam.style.width = `${diagonal.toFixed(1)}px`;
-          beam.style.height = `${diagonal.toFixed(1)}px`;
-          beam.style.left = `${((width - diagonal) / 2).toFixed(1)}px`;
-          beam.style.top = `${((height - diagonal) / 2).toFixed(1)}px`;
-        }
-        return {
+        const tile: TileSample = {
           el,
           sheen,
           glow,
           beam,
           left: el.offsetLeft,
           top: el.offsetTop,
-          width,
-          height,
-          diagonal,
+          width: 0,
+          height: 0,
+          diagonal: 0,
         };
+        applyTileGeometry(
+          tile,
+          el.offsetLeft,
+          el.offsetTop,
+          el.offsetWidth,
+          el.offsetHeight
+        );
+        return tile;
       });
+    };
+
+    // 리사이즈 중 CSS 전환으로 타일 위치·크기가 바뀌는 동안에도
+    // 포인터가 올라간 타일의 실제 기하값을 즉시 반영한다.
+    const syncTileGeometry = (el: HTMLElement): TileSample | null => {
+      let tile = tiles.find((sample) => sample.el === el) ?? null;
+      if (!tile) {
+        refreshTiles();
+        tile = tiles.find((sample) => sample.el === el) ?? null;
+      }
+      if (tile) {
+        applyTileGeometry(
+          tile,
+          el.offsetLeft,
+          el.offsetTop,
+          el.offsetWidth,
+          el.offsetHeight
+        );
+      }
+      return tile;
     };
 
     const scheduleRefresh = () => {
@@ -230,18 +276,20 @@ export default function GlassTileReflection({
       const targetTile = pointed
         ? pointed.closest<HTMLElement>(".tile")
         : null;
+      const targetSample = targetTile
+        ? syncTileGeometry(targetTile)
+        : null;
       if (targetTile !== hoveredTile) {
         hoveredTile = targetTile;
-        if (targetTile) {
+        if (targetTile && targetSample) {
           // 호버가 시작되는 순간에는 포인터 위치가 아니라 타일 안의 랜덤한 지점에서
           // 빛이 나타난 뒤 포인터 쪽으로 자연스럽게 흘러가게 한다.
-          const tileRect = targetTile.getBoundingClientRect();
-          const tileLeft = tileRect.left - mapRect.left;
-          const tileTop = tileRect.top - mapRect.top;
           lightX =
-            tileLeft + tileRect.width * (0.16 + Math.random() * 0.68);
+            targetSample.left +
+            targetSample.width * (0.16 + Math.random() * 0.68);
           lightY =
-            tileTop + tileRect.height * (0.16 + Math.random() * 0.68);
+            targetSample.top +
+            targetSample.height * (0.16 + Math.random() * 0.68);
           lightStrength = Math.max(lightStrength, 0.42);
         }
       }
@@ -265,6 +313,32 @@ export default function GlassTileReflection({
       hoveredTile = null;
       requestUpdate();
     };
+    const handleTransitionEnd = (event: TransitionEvent) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.classList.contains("tile")
+      ) {
+        return;
+      }
+      if (
+        event.propertyName === "left" ||
+        event.propertyName === "top" ||
+        event.propertyName === "width" ||
+        event.propertyName === "height"
+      ) {
+        scheduleRefresh();
+      }
+    };
+    const handleWindowResize = () => {
+      refreshTiles();
+      // 전환이 끝난 뒤 최종 위치·크기를 한 번 더 반영한다.
+      if (resizeSettleTimer !== null) window.clearTimeout(resizeSettleTimer);
+      resizeSettleTimer = window.setTimeout(() => {
+        resizeSettleTimer = null;
+        if (!disposed) refreshTiles();
+      }, 780);
+    };
 
     refreshTiles();
     const resizeObserver =
@@ -279,7 +353,8 @@ export default function GlassTileReflection({
         ? new MutationObserver(() => scheduleRefresh())
         : null;
     mutationObserver?.observe(map, { childList: true });
-    window.addEventListener("resize", refreshTiles);
+    window.addEventListener("resize", handleWindowResize);
+    map.addEventListener("transitionend", handleTransitionEnd);
     map.addEventListener("pointermove", handlePointerMove, { passive: true });
     map.addEventListener("pointerdown", handlePointerDown, { passive: true });
     map.addEventListener("pointerleave", handlePointerLeave, { passive: true });
@@ -288,9 +363,11 @@ export default function GlassTileReflection({
       disposed = true;
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      if (resizeSettleTimer !== null) window.clearTimeout(resizeSettleTimer);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
-      window.removeEventListener("resize", refreshTiles);
+      window.removeEventListener("resize", handleWindowResize);
+      map.removeEventListener("transitionend", handleTransitionEnd);
       map.removeEventListener("pointermove", handlePointerMove);
       map.removeEventListener("pointerdown", handlePointerDown);
       map.removeEventListener("pointerleave", handlePointerLeave);
