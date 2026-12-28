@@ -161,10 +161,10 @@ export const DESKTOP_TILE_MAX_COLUMNS = 4;
 export function layoutDesktopGrid(
   entries: { key: string }[],
   width: number
-): { rects: Record<string, Rect>; height: number } {
+): { rects: Record<string, Rect>; height: number; width: number } {
   const rects: Record<string, Rect> = {};
   if (!entries.length || width <= 0) {
-    return { rects, height: 0 };
+    return { rects, height: 0, width: 0 };
   }
   const cols = Math.max(
     1,
@@ -172,7 +172,7 @@ export function layoutDesktopGrid(
   );
   // PC에서는 타일 크기를 200px(3:4 = 200×267)로 고정한다.
   const cellW = DESKTOP_TILE_MAX_WIDTH;
-  if (cellW <= 0) return { rects, height: 0 };
+  if (cellW <= 0) return { rects, height: 0, width: 0 };
   const cellH = cellW / MOBILE_TILE_ASPECT;
   const rows = Math.ceil(entries.length / cols);
   const basePerRow = Math.floor(entries.length / rows);
@@ -180,9 +180,11 @@ export function layoutDesktopGrid(
   const height =
     GRID_PAD * 2 + rows * cellH + Math.max(0, rows - 1) * GRID_GAP;
   let index = 0;
+  let blockWidth = 0;
   for (let row = 0; row < rows; row += 1) {
     const rowCount = basePerRow + (row < extraRows ? 1 : 0);
     const rowWidth = rowCount * cellW + (rowCount - 1) * GRID_GAP;
+    blockWidth = Math.max(blockWidth, rowWidth);
     const startX = (width - rowWidth) / 2;
     const y = GRID_PAD + row * (cellH + GRID_GAP);
     for (let col = 0; col < rowCount; col += 1) {
@@ -197,5 +199,5 @@ export function layoutDesktopGrid(
       index += 1;
     }
   }
-  return { rects, height };
+  return { rects, height, width: blockWidth };
 }

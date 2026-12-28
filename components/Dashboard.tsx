@@ -153,6 +153,7 @@ interface PageLayout {
   rects: Record<string, Rect>;
   contentHeight: number;
   mobile: boolean;
+  canvasWidth: number;
 }
 
 function layoutPageItems(
@@ -163,7 +164,7 @@ function layoutPageItems(
 ): PageLayout {
   if (mobile) {
     if (!items.length || width <= 0) {
-      return { rects: {}, contentHeight: height, mobile: true };
+      return { rects: {}, contentHeight: height, mobile: true, canvasWidth: width };
     }
     const mobileLayout = layoutMobileGrid(
       items.map((item) => ({ key: item.keyword })),
@@ -173,20 +174,35 @@ function layoutPageItems(
       rects: mobileLayout.rects,
       contentHeight: Math.max(mobileLayout.height, height),
       mobile: true,
+      canvasWidth: width,
     };
   }
   if (!items.length || height <= 0) {
-    return { rects: {}, contentHeight: height, mobile: false };
+    return {
+      rects: {},
+      contentHeight: height,
+      mobile: false,
+      canvasWidth: Math.max(width, 0),
+    };
   }
-  // PC에서는 브라우저 폭이 줄어도 1280px 영역 기준으로 타일 위치를 고정한다.
+  // PC에서는 타일 배치(4열·200×267)를 유지한 채 전체 그리드를 브라우저 중앙에 배치한다.
   const desktop = layoutDesktopGrid(
     items.map((item) => ({ key: item.keyword })),
     DESKTOP_TILE_AREA_WIDTH
   );
+  const blockWidth = desktop.width || DESKTOP_TILE_AREA_WIDTH;
+  const containerWidth = Math.max(width, blockWidth);
+  const shiftX = (containerWidth - DESKTOP_TILE_AREA_WIDTH) / 2;
+  if (shiftX !== 0) {
+    for (const rect of Object.values(desktop.rects)) {
+      rect.x += shiftX;
+    }
+  }
   return {
     rects: desktop.rects,
     contentHeight: Math.max(desktop.height, height),
     mobile: false,
+    canvasWidth: containerWidth,
   };
 }
 
@@ -937,10 +953,17 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           items: list,
           rects: activeLayout.rects,
           contentHeight: activeLayout.contentHeight,
+          canvasWidth: activeLayout.canvasWidth,
         };
       }
       if (!data) {
-        return { tab, items: EMPTY_ITEMS, rects: {}, contentHeight: size.h };
+        return {
+          tab,
+          items: EMPTY_ITEMS,
+          rects: {},
+          contentHeight: size.h,
+          canvasWidth: size.w,
+        };
       }
       const items = getTabItems(data, tab);
       const layout = layoutPageItems(items, size.w, size.h, !desktopPlatform);
@@ -949,6 +972,7 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         items,
         rects: layout.rects,
         contentHeight: layout.contentHeight,
+        canvasWidth: layout.canvasWidth,
       };
     };
     return [build(prevTabId), build(activeTab), build(nextTabId)];
@@ -1795,7 +1819,14 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                           page.contentHeight > 0
                             ? `${page.contentHeight}px`
                             : "100%",
-                        width: desktopPlatform ? "1280px" : "100%",
+                        width:
+                          desktopPlatform && page.canvasWidth > size.w
+                            ? `${page.canvasWidth}px`
+                            : "100%",
+                        minWidth:
+                          desktopPlatform && page.canvasWidth > size.w
+                            ? `${page.canvasWidth}px`
+                            : undefined,
                       }}
                     >
                     {data
