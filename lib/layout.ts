@@ -116,6 +116,7 @@ export function layoutBentoRects(
 export const MOBILE_BREAKPOINT = 860;
 export const MOBILE_GRID_COLUMNS = 2;
 export const MOBILE_TILE_ASPECT = 3 / 4; // width / height (3:4)
+export const MOBILE_TILE_MAX_WIDTH = 200;
 
 /** 모바일: 가로 2열, 타일 비율 3:4, 세로 스크롤 가능한 그리드. */
 export function layoutMobileGrid(
@@ -130,7 +131,7 @@ export function layoutMobileGrid(
   const usable = width - GRID_PAD * 2;
   const cellW = Math.min(
     (usable - GRID_GAP * (cols - 1)) / cols,
-    240
+    MOBILE_TILE_MAX_WIDTH
   );
   if (cellW <= 0) return { rects, height: 0 };
   const cellH = cellW / MOBILE_TILE_ASPECT;
@@ -165,19 +166,12 @@ export function layoutDesktopGrid(
   if (!entries.length || width <= 0) {
     return { rects, height: 0 };
   }
-  const usable = width - GRID_PAD * 2;
-  const idealCols = Math.max(
-    1,
-    Math.ceil(
-      (usable + GRID_GAP) / (DESKTOP_TILE_MAX_WIDTH + GRID_GAP)
-    )
-  );
   const cols = Math.max(
     1,
-    Math.min(entries.length, idealCols, DESKTOP_TILE_MAX_COLUMNS)
+    Math.min(entries.length, DESKTOP_TILE_MAX_COLUMNS)
   );
-  const rawCellW = (usable - GRID_GAP * (cols - 1)) / cols;
-  const cellW = Math.min(DESKTOP_TILE_MAX_WIDTH, rawCellW);
+  // PC에서는 타일 크기를 200px(3:4 = 200×267)로 고정한다.
+  const cellW = DESKTOP_TILE_MAX_WIDTH;
   if (cellW <= 0) return { rects, height: 0 };
   const cellH = cellW / MOBILE_TILE_ASPECT;
   const rows = Math.ceil(entries.length / cols);
