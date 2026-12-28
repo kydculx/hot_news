@@ -99,10 +99,10 @@ class Settings:
                 raise ValueError(
                     f"{fetch.CATEGORY_LABELS.get(key, key)} 갯수는 숫자로 입력해야 합니다."
                 )
-            if not (fetch.CATEGORY_LIMIT_MIN <= value <= fetch.CATEGORY_LIMIT_MAX):
+            if value < fetch.CATEGORY_LIMIT_MIN:
                 raise ValueError(
                     f"{fetch.CATEGORY_LABELS.get(key, key)} 갯수는 "
-                    f"{fetch.CATEGORY_LIMIT_MIN}~{fetch.CATEGORY_LIMIT_MAX} 사이여야 합니다."
+                    f"{fetch.CATEGORY_LIMIT_MIN} 이상이어야 합니다."
                 )
             total += value
         if total < 1:
@@ -844,7 +844,7 @@ class OpsToolApp:
                 0.1,
             ),
         ]
-        self.spinboxes: list[ttk.Spinbox] = []
+        self.spinboxes: list = []
 
         def _digits_only(value: str) -> bool:
             return value == "" or value.isdigit()
@@ -901,7 +901,7 @@ class OpsToolApp:
         cat_header.columnconfigure(0, weight=1)
         ttk.Label(
             cat_header,
-            text="카테고리별 수집 갯수 (0=제외 · 합계 제한 없음)",
+            text="카테고리별 수집 갯수 (0=제외 · 갯수 제한 없음)",
             style="Muted.TLabel",
         ).grid(row=0, column=0, sticky="w")
         for idx, key in enumerate(fetch.CATEGORY_KEYS):
@@ -912,27 +912,24 @@ class OpsToolApp:
                 text=fetch.CATEGORY_LABELS.get(key, key),
                 style="Muted.TLabel",
             ).grid(row=row_base, column=col, sticky="w", padx=(0, 8), pady=(6, 0))
-            spin = ttk.Spinbox(
+            entry = ttk.Entry(
                 cat_frame,
-                from_=fetch.CATEGORY_LIMIT_MIN,
-                to=fetch.CATEGORY_LIMIT_MAX,
-                increment=1,
                 textvariable=self.var_category_limits[key],
-                width=5,
+                width=6,
                 justify="center",
             )
-            spin.grid(
+            entry.grid(
                 row=row_base + 1,
                 column=col,
                 sticky="w",
                 padx=(0, 8),
                 pady=(2, 0),
             )
-            spin.configure(validate="key")
-            spin.configure(
+            entry.configure(validate="key")
+            entry.configure(
                 validatecommand=(digits_cmd, "%P"),
             )
-            self.spinboxes.append(spin)
+            self.spinboxes.append(entry)
 
         actions = ttk.Frame(settings_panel, style="Panel.TFrame")
         actions.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(12, 0))

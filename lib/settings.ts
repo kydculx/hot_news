@@ -88,7 +88,7 @@ export async function saveAppSettings(input: unknown): Promise<AppSettings> {
   const settings = normalizeSettings(input);
   if (!settings) {
     throw new Error(
-      "설정값이 올바르지 않습니다. 카테고리별 갯수는 0~10, 합계는 1~30이어야 하고, 주기는 10~3600초, 접힘 시간은 0.1초 이상이어야 합니다."
+      "설정값이 올바르지 않습니다. 카테고리별 갯수는 0 이상의 정수이고 하나 이상 1개 이상이어야 하며, 주기는 10~3600초, 접힘 시간은 0.1초 이상이어야 합니다."
     );
   }
   await supabaseUpsert(config, "/rest/v1/app_settings?on_conflict=id", [

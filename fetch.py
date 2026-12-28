@@ -60,7 +60,6 @@ INVENTORY_MAX = 30
 DEFAULT_NEWS_LIMIT = 18
 DEFAULT_SEARCH_LIMIT = 18
 CATEGORY_LIMIT_MIN = 0
-CATEGORY_LIMIT_MAX = 10
 DEFAULT_CATEGORY_LIMITS = {
     "politics": 2,
     "world": 2,
@@ -7639,7 +7638,7 @@ def _clamp_category_limit(value: object, default: int = 0) -> int:
         n = int(str(value).strip())
     except (TypeError, ValueError):
         return default
-    return max(CATEGORY_LIMIT_MIN, min(CATEGORY_LIMIT_MAX, n))
+    return max(CATEGORY_LIMIT_MIN, n)
 
 
 def normalize_category_limits(

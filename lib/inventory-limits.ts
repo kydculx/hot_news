@@ -15,7 +15,6 @@ export interface AppSettings {
 export const INVENTORY_MIN = 10;
 export const INVENTORY_MAX = 30;
 export const CATEGORY_LIMIT_MIN = 0;
-export const CATEGORY_LIMIT_MAX = 10;
 export const DEFAULT_CATEGORY_LIMITS: Record<ContentCategory, number> = {
   politics: 2,
   world: 2,
@@ -52,11 +51,7 @@ export function parseLimit(value: unknown): number | null {
 
 export function parseCategoryLimit(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value.trim()) : Number(value);
-  if (
-    !Number.isInteger(n) ||
-    n < CATEGORY_LIMIT_MIN ||
-    n > CATEGORY_LIMIT_MAX
-  ) {
+  if (!Number.isInteger(n) || n < CATEGORY_LIMIT_MIN) {
     return null;
   }
   return n;

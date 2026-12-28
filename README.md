@@ -185,7 +185,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ### 테이블
 - `inventory_items` — `(mode, keyword)` PK. 카테고리 수집(주요뉴스 선별 대상)과 키워드 항목별 1행 저장
   - `mode` (`news` = 카테고리별 수집 인벤토리, `search` = 키워드 수집 인벤토리), `keyword`, `position`, `rank`, `data`(항목 jsonb), `first_seen_at`, `updated_at`
-  - `news` 인벤토리는 카테고리별 수집 갯수 한도(각 0~10, 합계 제한 없음)를 적용하고, 수집된 항목 중 `hot_limit`개를 점수 순으로 주요뉴스 선별
+  - `news` 인벤토리는 카테고리별 수집 갯수 한도(각 0 이상, 갯수·합계 제한 없음)를 적용하고, 수집된 항목 중 `hot_limit`개를 점수 순으로 주요뉴스 선별
   - `search` 인벤토리는 키워드 갯수 한도(10~30개)를 적용
   - **고정 슬롯 인벤토리**: 한 번 자리를 잡은 키워드는 목록에 남아 있는 한 기존 `position`과 저장된 기사 데이터를 유지
   - 키워드가 목록에서 빠지면 그 빈 슬롯을 새 키워드가 채움 (기존 타일 재정렬 없음)
@@ -196,7 +196,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - `readArticle` 시 아카이브 데이터에 본문이 없으면 인벤토리에서 보완
   - 아카이브에 없으면 현재 인벤토리에서 `id`로 역조회
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
-  - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `realestate`, `society`, `health`, `education`, `etc` 각 0~10, 합계 제한 없음)
+  - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `realestate`, `society`, `health`, `education`, `etc` 각 0 이상, 갯수·합계 제한 없음)
   - `meta.crawlCategories`: 수집 갯수가 1 이상인 카테고리 목록 (호환용)
 - `app_settings` — `id = 1` 단일 행. `news_limit`(주요뉴스 갯수 10~30), `search_limit`(키워드 갯수 10~30), `refresh_interval` (10~3600초, 기본 60), `fold_duration_ms` (100ms 이상, 기본 1440 → 운영툴에서는 초 단위 0.1초 이상). 카테고리별 수집 갯수는 `inventory_state.meta.categoryLimits`에 저장
 
@@ -249,7 +249,7 @@ cd /Users/kyd/projects/hot_news
 
 - 프로젝트 전용 가상환경 `.venv` (Python 3.14 + tkinter)가 준비되어 있다.
 - Python 표준 라이브러리(tkinter)만 사용한다. 별도 pip 패키지가 필요 없다.
-- **인벤토리·주기 설정**: 주요뉴스 갯수(10~30), 키워드 갯수(10~30), 카테고리별 수집 갯수(정치·국제·IT·과학·연예·스포츠·경제·부동산·사회·건강·의료·교육·기타, 각 0~10·합계 제한 없음), 수집 주기(10~3600초), 타일 접힘 시간(0.1초 이상)을 Supabase에 저장
+- **인벤토리·주기 설정**: 주요뉴스 갯수(10~30), 키워드 갯수(10~30), 카테고리별 수집 갯수(정치·국제·IT·과학·연예·스포츠·경제·부동산·사회·건강·의료·교육·기타, 각 0 이상·갯수·합계 제한 없음), 수집 주기(10~3600초), 타일 접힘 시간(0.1초 이상)을 Supabase에 저장
 - **지금 수집**: 즉시 `fetch.py` 크롤링 실행 후 변경분만 Supabase 인벤토리에 반영
 - **자동 수집 시작/중지**: 설정 주기마다 자동 크롤링, 다음 수집까지 남은 시간 표시
 - **주요뉴스/검색순위 탭**: 현재 Supabase 인벤토리 목록 조회 (행 더블클릭 시 원문 열기)
