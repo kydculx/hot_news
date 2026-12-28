@@ -4956,7 +4956,7 @@ _KEY_STOPWORDS = {
     "회담", "정상회담", "만남", "방문", "출국", "입국", "귀국", "이동", "행진",
     "집회", "시위", "성명", "논평", "기자회견", "브리핑", "토론", "설문", "투표",
     "연구", "분석", "전망", "평가", "진단", "예측", "우려", "기대", "관심", "주목",
-    "화제", "이슈", "트렌드", "검색어", "실검", "랭킹", "순위", "주요", "핵심",
+    "화제", "이슈", "트렌드", "검색어", "키워드", "랭킹", "순위", "주요", "핵심",
     "긴급", "현지", "현지시간", "외신", "정리", "요약", "알려진", "알려졌", "전해진",
     "전해졌", "나타난", "나타나", "드러난", "드러났", "이어지는", "이어진", "이어지며",
     "예정인", "예정된", "관련한", "관련된", "따른", "의한", "위한", "통한",
@@ -6671,7 +6671,7 @@ def derive_naver_news_keyword(title: str) -> str:
 
 
 def fetch_naver_proxy_trends() -> dict:
-    """AI마스터의 네이버 뉴스 기반 이슈 키워드(공식 실검이 아닌 재구성)."""
+    """AI마스터의 네이버 뉴스 기반 이슈 키워드(공식 키워드이 아닌 재구성)."""
     page = http_get(NAVER_PROXY_URL, decode="utf-8")
     heading = re.search(
         r"<h2[^>]*>네이버에 검색할만한 실시간 검색어</h2>", page
@@ -7245,7 +7245,7 @@ def build_data(debug: bool = False, include_breaking: bool = True) -> dict:
         )
         has_signal = bool(signal_members)
         has_gtrends = bool(gtrend_members)
-        # 실검은 실제 실시간 검색/트렌드 키워드가 있는 클러스터만 수집한다.
+        # 키워드은 실제 실시간 검색/트렌드 키워드가 있는 클러스터만 수집한다.
         if not has_signal and not has_gtrends:
             continue
         priority = 0 if (has_signal and has_gtrends) else (1 if (has_signal or has_gtrends) else 2)
@@ -7704,7 +7704,7 @@ def get_category_limits() -> dict[str, int]:
 
 
 def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int, int]:
-    """운영툴 GUI에서 설정한 주요뉴스/실검 갯수를 현재 프로세스 한도로 적용한다."""
+    """운영툴 GUI에서 설정한 주요뉴스/키워드 갯수를 현재 프로세스 한도로 적용한다."""
     global _RUNTIME_LIMITS
     _RUNTIME_LIMITS = (
         _clamp_inventory_limit(news_limit, DEFAULT_NEWS_LIMIT),
@@ -7714,7 +7714,7 @@ def set_inventory_limits(news_limit: object, search_limit: object) -> tuple[int,
 
 
 def get_inventory_limits() -> tuple[int, int]:
-    """운영툴이 저장한 주요뉴스/실검 갯수(app_settings 10~30)를 읽는다."""
+    """운영툴이 저장한 주요뉴스/키워드 갯수(app_settings 10~30)를 읽는다."""
     global _RUNTIME_LIMITS
     if _RUNTIME_LIMITS is not None:
         return _RUNTIME_LIMITS

@@ -44,7 +44,7 @@ export const CATEGORY_LABELS: Record<ContentCategory, string> = {
 
 export const TABS: { id: TabId; label: string }[] = [
   { id: "news", label: "주요뉴스" },
-  { id: "search", label: "실검" },
+  { id: "search", label: "키워드" },
   ...CATEGORY_KEYS.map((key) => ({ id: key, label: CATEGORY_LABELS[key] })),
 ];
 
@@ -68,7 +68,7 @@ function normalizeKeyword(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** 주요뉴스와 실검을 순위 순서대로 번갈아 합치고 같은 키워드는 한 번만 남긴다. */
+/** 주요뉴스와 키워드을 순위 순서대로 번갈아 합치고 같은 키워드는 한 번만 남긴다. */
 export function mergeSourceItems(news: Item[], search: Item[]): Item[] {
   const merged: Item[] = [];
   const seen = new Set<string>();

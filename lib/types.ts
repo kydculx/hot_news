@@ -20,7 +20,7 @@ export interface ArticleVideo {
 
 export interface Item {
   keyword: string;
-  /** 목록에서 어느 수집 소스(주요뉴스/실검)에서 왔는지 나타낸다. */
+  /** 목록에서 어느 수집 소스(주요뉴스/키워드)에서 왔는지 나타낸다. */
   mode?: Mode;
   /** 카테고리 수집 항목 중 주요뉴스로 선별되었는지 */
   hot?: boolean;

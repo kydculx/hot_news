@@ -366,7 +366,7 @@ function ArticleSlide({
     .filter((relatedItem) => relatedItem.title || relatedItem.url)
     .slice(0, 6);
   const pillLabel = isSearch
-    ? "실시간 검색"
+    ? "키워드"
     : item.categoryLabel || "주요뉴스";
   const fallbackBg: CSSProperties = {
     background: `radial-gradient(120% 90% at 20% 0%, rgba(125,211,252,.16), transparent 60%), ${tileBackground(item)}`,

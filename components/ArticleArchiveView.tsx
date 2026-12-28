@@ -40,7 +40,7 @@ export default function ArticleArchiveView({
   const related = (item.related ?? [])
     .filter((entry) => entry.title || entry.url)
     .slice(0, 8);
-  const pillLabel = isSearch ? "실시간 검색" : item.categoryLabel || "주요뉴스";
+  const pillLabel = isSearch ? "키워드" : item.categoryLabel || "주요뉴스";
 
   const handleCopy = async () => {
     try {

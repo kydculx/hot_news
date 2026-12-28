@@ -667,8 +667,8 @@ def observe_inventory(
     """새로 등장한 이슈를 대기열에 추가한다.
 
     - 최초 실행(initial=True)에는 현재 인벤토리를 '이미 본 이슈'로만 기록한다.
-    - 실검은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
-      (나중에 실검 옵션을 켜도 과거 실검 18개가 한꺼번에 올라가지 않게 함)
+    - 키워드은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
+      (나중에 키워드 옵션을 켜도 과거 키워드 18개가 한꺼번에 올라가지 않게 함)
     """
     state = load_state()
     known = {str(key) for key in state.get("known", []) if str(key).strip()}

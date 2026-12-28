@@ -80,7 +80,7 @@ class Settings:
             )
         if not (INVENTORY_MIN <= self.search_limit <= INVENTORY_MAX):
             raise ValueError(
-                f"실검 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
+                f"키워드 갯수는 {INVENTORY_MIN}~{INVENTORY_MAX} 사이여야 합니다."
             )
         if not isinstance(self.category_limits, dict):
             raise ValueError("카테고리별 수집 갯수가 올바르지 않습니다.")
@@ -809,7 +809,7 @@ class OpsToolApp:
         field_defs = [
             ("주요뉴스 갯수", self.var_news_limit, INVENTORY_MIN, INVENTORY_MAX, 1),
             (
-                "실검 갯수",
+                "키워드 갯수",
                 self.var_search_limit,
                 INVENTORY_MIN,
                 INVENTORY_MAX,
@@ -998,7 +998,7 @@ class OpsToolApp:
         self.tab_log = ttk.Frame(self.notebook, padding=8)
         self.tab_blog = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.tab_news, text="주요뉴스 (0)")
-        self.notebook.add(self.tab_search, text="실시간 검색 (0)")
+        self.notebook.add(self.tab_search, text="키워드 (0)")
         self.notebook.add(self.tab_breaking, text="속보 (0)")
         self.notebook.add(self.tab_sources, text="소스 상태")
         self.notebook.add(self.tab_log, text="로그")
@@ -1175,7 +1175,7 @@ class OpsToolApp:
         ttk.Label(
             info,
             text=(
-                "주요뉴스와(옵션 시) 실시간 검색에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
+                "주요뉴스와(옵션 시) 키워드에 새 이슈가 등록되면 네이버 블로그에 자동 게시합니다.\n"
                 "지정한 게시 가능 시간, 게시 간격(분), 하루 최대 게시 수 안에서만 처리되며, 최초 1회 [네이버 로그인] 버튼을 "
                 "눌러 열린 Chrome 창에서 직접 로그인해 주세요. (로그인 세션은 로컬 전용 프로필에만 저장됩니다)"
             ),
@@ -1193,7 +1193,7 @@ class OpsToolApp:
         ).grid(row=0, column=0, sticky="w", padx=(0, 16))
         ttk.Checkbutton(
             opts,
-            text="실시간 검색(실검)도 게시",
+            text="키워드도 게시",
             variable=self.var_blog_search,
             command=self._on_blog_option_toggle,
         ).grid(row=0, column=1, sticky="w", padx=(0, 16))
@@ -1652,7 +1652,7 @@ class OpsToolApp:
         self._set_connection(True)
         self._log(
             "success",
-            f"설정 로드: 주요뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"설정 로드: 주요뉴스 {settings.hot_limit} / 키워드 {settings.search_limit} / "
             f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
@@ -1690,7 +1690,7 @@ class OpsToolApp:
         self.breaking_items = breaking
 
         self.notebook.tab(0, text=f"주요뉴스 ({len(news)})")
-        self.notebook.tab(1, text=f"실시간 검색 ({len(search)})")
+        self.notebook.tab(1, text=f"키워드 ({len(search)})")
         self.notebook.tab(2, text=f"속보 ({len(breaking)})")
 
         self.tree_breaking.delete(*self.tree_breaking.get_children())
@@ -1770,7 +1770,7 @@ class OpsToolApp:
         self._render_state(state)
         self._log(
             "info",
-            f"인벤토리 로드: 주요뉴스 {len(news)}개 / 실시간 검색 {len(search)}개 / "
+            f"인벤토리 로드: 주요뉴스 {len(news)}개 / 키워드 {len(search)}개 / "
             f"속보 {len(breaking)}개",
         )
         self._sync_blog_queue(news, search)
@@ -1932,7 +1932,7 @@ class OpsToolApp:
         fetch.set_breaking_settings(settings.breaking_limit, settings.breaking_interval)
         self._log(
             "success",
-            f"설정 적용: 주요뉴스 {settings.hot_limit} / 실검 {settings.search_limit} / "
+            f"설정 적용: 주요뉴스 {settings.hot_limit} / 키워드 {settings.search_limit} / "
             f"속보 {settings.breaking_limit}개 "
             f"(주기 {settings.breaking_interval}초) / 주기 {settings.refresh_interval}초 / "
             f"접힘 {_format_seconds(settings.fold_duration_sec)}초 / "
@@ -2241,7 +2241,7 @@ class OpsToolApp:
             "success",
             "네이버 블로그 설정 자동 저장: "
             f"자동 게시 {'켜짐' if config.get('auto_post') else '꺼짐'} · "
-            f"실시간 검색 게시 {'켜짐' if config.get('include_search') else '꺼짐'} · "
+            f"키워드 게시 {'켜짐' if config.get('include_search') else '꺼짐'} · "
             f"{'바로 발행' if config.get('publish_mode') == 'publish' else '임시저장'}",
         )
         self._maybe_start_blog_post()
@@ -2649,7 +2649,7 @@ class OpsToolApp:
                 "info",
                 "인벤토리 반영: "
                 f"주요뉴스 +{result.get('news_upsert', 0)} ~{result.get('news_delete', 0)} / "
-                f"실시간 검색 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
+                f"키워드 +{result.get('search_upsert', 0)} ~{result.get('search_delete', 0)}",
             )
             summary_backfill = result.get("summary_backfill")
             if isinstance(summary_backfill, dict):

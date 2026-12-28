@@ -223,7 +223,7 @@ function buildSupabaseData(
     breaking: readBreaking(meta.breaking),
     searchCombined: {
       source: metaString("searchSource"),
-      sourceName: metaString("searchSourceName") ?? "실시간 검색",
+      sourceName: metaString("searchSourceName") ?? "키워드",
       updatedAt: searchUpdatedAt,
       items: search,
     },
