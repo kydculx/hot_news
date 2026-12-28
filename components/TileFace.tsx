@@ -37,13 +37,8 @@ function TileFace({
   const dir = movementDir(item);
   const [loadedImageSrc, setLoadedImageSrc] = useState<string | null>(null);
   const imageLoaded = Boolean(item.image) && loadedImageSrc === item.image;
-  const bottomPad = Math.min(18, Math.max(12, height * 0.09));
-  const fadeAbove = Math.min(28, Math.max(20, height * 0.12));
-  const scrimLines = Math.max(lines, 3);
-  const scrimHeight = `calc(${fontSize.toFixed(1)}px * var(--tile-font-scale, 1) * ${scrimLines} * 1.24 + ${Math.round(bottomPad + fadeAbove)}px)`;
   const style = {
     "--heat": heatValue(item),
-    "--scrim-height": scrimHeight,
   } as CSSProperties;
   const textStyle: CSSProperties = {
     fontSize: `calc(${fontSize.toFixed(1)}px * var(--tile-font-scale, 1))`,

@@ -334,15 +334,15 @@ select,
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--scrim-height, 42%);
+  height: 50%;
   pointer-events: none;
-  /* 그라데이션은 제목(최대 2줄) 영역에만 적용하고 사진 전체에는 어두운 필름을 덮지 않는다. */
+  /* 그라데이션은 카드 중앙(50%)부터 하단까지 적용하고 위쪽 사진은 그대로 둔다. */
   background-image: linear-gradient(
     180deg,
     rgba(4, 8, 14, 0) 0%,
-    rgba(4, 8, 14, 0.2) 24%,
-    rgba(4, 8, 14, 0.58) 48%,
-    rgba(4, 8, 14, 0.9) 74%,
+    rgba(4, 8, 14, 0.18) 22%,
+    rgba(4, 8, 14, 0.52) 46%,
+    rgba(4, 8, 14, 0.88) 72%,
     rgba(4, 8, 14, 0.96) 100%
   );
 }
