@@ -47,7 +47,7 @@
 - NEW·상승·하락 뱃지는 넣지 않고 타일 배경색으로 상태 표시
   - 상승: 에메랄드, 하락: 로즈, 신규·보합: 무채색
 - 랜덤 타일 shimmer(유리 광택) 효과가 일정 간격으로 발생
-- 데스크톱 호버 시 해당 타일 하나에만 유리 반사 효과 적용 (주변 타일 영향 없음)
+- 데스크톱 호버 시 마우스 이동을 따라가는 빛 반사 효과는 사용하지 않음 (타일 확대·밝기 효과만 적용)
 - 모바일 터치 시 누른 타일 하나에만 원형 글로우 효과 적용
 - 타일 크기에 맞춰 텍스트 크기를 자동 계산하고, 너무 작은 타일은 라벨을 숨김
 - 데스크톱(1000px 이상)에서는 제목이 과하게 커 보이지 않도록 타일 글자 크기를 20% 줄여 표시(`--tile-font-scale`, 스냅샷에도 동일 적용)
@@ -66,7 +66,7 @@
   - 컬 전환은 고전 WebVFX/HP page curl 셰이더를 기반으로 구현
   - 접힘 좌표를 타일 크기에 맞추고, 마지막 구간은 동일 화면끼리 합침
   - 여러 타일이 바뀌면 소그룹으로 묶어 순차 처리
-- `prefers-reduced-motion`에서는 접힘·반사·shimmer 애니메이션을 최소화
+- `prefers-reduced-motion`에서는 접힘·터치 글로우·shimmer 애니메이션을 최소화
 - 갱신 실패 시 “마지막 데이터 표시 중” 안내와 재시도 버튼 표시
 - 탭이 숨겨진 동안에는 폴링 중지
 
@@ -323,7 +323,6 @@ cd /Users/kyd/projects/hot_news
 | `components/PageTurn.tsx` | WebGL 페이지 컬 전환 오케스트레이션, 준비 화면·폴백 |
 | `lib/page-curl-renderer.ts` | WebGL 페이지 컬 셰이더 렌더러 (WebVFX/HP 기반) |
 | `lib/tile-snapshot.ts` | 타일 앞면 DOM 스냅샷 캡처·캐시 |
-| `components/GlassTileReflection.tsx` | 호버 유리 반사 효과 |
 | `components/TileLoadingGrid.tsx` | 타일 로딩 스켈레톤 |
 | `lib/data.ts` | Supabase/로컬 데이터 읽기, 홈 목록 최소화 |
 | `lib/articles.ts` | 기사 아카이브 저장·조회·보완, RSS/sitemap용 목록 |

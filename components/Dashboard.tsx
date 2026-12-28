@@ -26,7 +26,6 @@ import type { AppData, Item, Mode } from "@/lib/types";
 import BreakingTicker from "./BreakingTicker";
 import FocusedArticle from "./FocusedArticle";
 import type { FocusOrigin } from "./FocusedArticle";
-import GlassTileReflection from "./GlassTileReflection";
 import PageTurn from "./PageTurn";
 import TileFace, { type TileShimmer } from "./TileFace";
 import TileLoadingGrid from "./TileLoadingGrid";
@@ -1839,14 +1838,6 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
                           );
                         })
                       : null}
-
-                    {isActive ? (
-                      <GlassTileReflection
-                        key={activeTab}
-                        mapRef={mapRef}
-                        active={!folding && !detailOpen}
-                      />
-                    ) : null}
 
                     {isActive
                       ? covers.map((cover) => (
