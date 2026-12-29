@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { readArticle } from "@/lib/articles";
+import { hasArticleBody, readArticle } from "@/lib/articles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,14 +19,14 @@ export async function GET(
       );
     }
     const data = { ...article.data, articleId: article.id };
+    // 본문이 없는 응답은 CDN에 캐시하지 않는다. (본문 백필 후에도 빈 응답이
+    // 오래 재사용되는 문제 방지)
+    const cacheControl = hasArticleBody(article.data)
+      ? "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400"
+      : "no-store";
     return NextResponse.json(
       { ok: true, article: { ...article, data } },
-      {
-        headers: {
-          "Cache-Control":
-            "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
-        },
-      }
+      { headers: { "Cache-Control": cacheControl } }
     );
   } catch (error) {
     return NextResponse.json(

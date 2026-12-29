@@ -1333,7 +1333,8 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
         const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
         try {
           // 재시도까지 같은 주소로 요청해 성공 응답이 CDN 캐시에 저장되게 한다.
-          const res = await fetch(`/api/articles/${id}`, {
+          // v=2: 본문 없는 응답이 캐시돼 있던 이전 CDN 키를 우회한다.
+          const res = await fetch(`/api/articles/${id}?v=2`, {
             signal: controller.signal,
           });
           window.clearTimeout(timeoutId);

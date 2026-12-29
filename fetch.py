@@ -8105,6 +8105,66 @@ def plan_inventory_sync(
     }
 
 
+def _archive_inventory_rows(
+    url: str,
+    key: str,
+    mode: str,
+    rows: list[dict],
+    now_iso: str,
+) -> int:
+    """인벤토리에서 내려가는 기사 스냅샷을 articles 아카이브에 보존한다."""
+    payload: list[dict] = []
+    seen: set[str] = set()
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        keyword = str(row.get("keyword") or "").strip()
+        data = row.get("data") if isinstance(row.get("data"), dict) else None
+        if not keyword or not isinstance(data, dict):
+            continue
+        body = str(
+            data.get("aiSummary") or data.get("content") or data.get("summary") or ""
+        ).strip()
+        if not body:
+            continue
+        article_id = hashlib.sha1(
+            f"{mode}:{keyword.lower()}".encode("utf-8")
+        ).hexdigest()[:16]
+        if article_id in seen:
+            continue
+        seen.add(article_id)
+        snapshot = dict(data)
+        snapshot["keyword"] = keyword
+        payload.append(
+            {
+                "id": article_id,
+                "mode": mode,
+                "keyword": keyword,
+                "data": snapshot,
+                "first_seen_at": row.get("first_seen_at") or now_iso,
+                "updated_at": now_iso,
+            }
+        )
+    if not payload:
+        return 0
+    try:
+        _supabase_request(
+            url,
+            key,
+            "/rest/v1/articles?on_conflict=id",
+            method="POST",
+            payload=payload,
+        )
+        return len(payload)
+    except Exception as exc:
+        print(
+            f"[supabase] inventory archive failed ({mode}): {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 0
+
+
 def _sync_inventory_mode(
     url: str,
     key: str,
@@ -8173,6 +8233,12 @@ def _sync_inventory_mode(
         except Exception:
             pass
 
+    occupied_rows = [
+        occupant for _, _, occupant in plan["assignments"] if occupant is not None
+    ]
+    if occupied_rows:
+        _archive_inventory_rows(url, key, mode, occupied_rows, now_iso)
+
     for position, item, occupant in plan["assignments"]:
         keyword = str(item.get("keyword") or "").strip()
         if not keyword:
@@ -8228,12 +8294,19 @@ def _sync_inventory_mode(
             payload=upserts,
         )
     deleted = 0
+    to_delete: list[tuple[dict, str]] = []
     for row in plan["removed_rows"]:
         if id(row) in used_occupants:
             continue
         keyword = str(row.get("keyword") or "").strip()
         if not keyword:
             continue
+        to_delete.append((row, keyword))
+    if to_delete:
+        _archive_inventory_rows(
+            url, key, mode, [row for row, _ in to_delete], now_iso
+        )
+    for _row, keyword in to_delete:
         encoded = urllib.parse.quote(keyword, safe="")
         _supabase_request(
             url,

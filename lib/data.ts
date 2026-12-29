@@ -599,6 +599,7 @@ async function searchArticleCandidates(
     limit: String(SEARCH_ARTICLES_LIMIT),
   });
   params.append("data->>aiTitle", "not.is.null");
+  params.append("data->>aiSummary", "not.is.null");
   const filter = buildSearchPostgrestFilter(tokens);
   params.set(filter.key, filter.value);
 

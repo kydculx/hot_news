@@ -19,7 +19,7 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const article = await readArticle(id);
+  const article = await readArticle(id, { fresh: false });
   if (!article) return { title: "기사를 찾을 수 없습니다" };
   const item = article.data;
   const title = item.aiTitle?.trim() || item.title || item.keyword;
@@ -50,7 +50,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function NewsArticlePage({ params }: PageProps) {
   const { id } = await params;
-  const article = await readArticle(id);
+  const article = await readArticle(id, { fresh: false });
   if (!article) notFound();
   const item = article.data;
   const title = item.aiTitle?.trim() || item.title || item.keyword;

@@ -71,9 +71,11 @@ function snapshotItem(item: Item): Item {
   return clean;
 }
 
-function hasArticleBody(item: Item): boolean {
+export function hasArticleBody(item: Item): boolean {
   return Boolean(
-    String(item.aiSummary || item.content || item.summary || "").trim()
+    String(item.aiSummary || "").trim() ||
+      String(item.content || "").trim() ||
+      String(item.summary || "").trim()
   );
 }
 
@@ -168,6 +170,22 @@ async function readInventoryItem(
   }
 }
 
+async function readArchivedArticle(
+  config: NonNullable<ReturnType<typeof getSupabaseConfig>>,
+  id: string,
+  options: { revalidate?: number; fresh?: boolean } = {}
+): Promise<ArticleRecord | null> {
+  const rows = await supabaseGet<ArticleRecord[]>(
+    config,
+    `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`,
+    {
+      revalidate: options.revalidate ?? 60,
+      fresh: options.fresh,
+    }
+  );
+  return rows[0] ?? null;
+}
+
 export async function saveArticle(mode: Mode, item: Item): Promise<string> {
   const config = getSupabaseConfig();
   if (!config) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
@@ -181,6 +199,15 @@ export async function saveArticle(mode: Mode, item: Item): Promise<string> {
       ignoreErrors: true,
     });
     if (data) finalItem = mergeWithInventory(item, data);
+  }
+  if (!hasArticleBody(finalItem)) {
+    // 상세 로딩 전 공유 등 본문 없는 스냅샷이 기존 아카이브 본문을 덮어쓰지 않게 한다.
+    const existing = await readArchivedArticle(config, id, {
+      fresh: true,
+    }).catch(() => null);
+    if (existing?.data) {
+      finalItem = mergeWithInventory(finalItem, existing.data);
+    }
   }
   const now = new Date().toISOString();
   await supabaseUpsert(config, "/rest/v1/articles?on_conflict=id", [
@@ -243,20 +270,30 @@ async function readLocalArticle(id: string): Promise<ArticleRecord | null> {
   return null;
 }
 
-async function readArticleUncached(id: string): Promise<ArticleRecord | null> {
+interface ArticleReadOptions {
+  /** false면 ISR 페이지에서도 dynamic 오류 없이 짧은 revalidate로 최신 행을 확인한다. */
+  fresh?: boolean;
+}
+
+async function readArticleUncached(
+  id: string,
+  options: ArticleReadOptions = {}
+): Promise<ArticleRecord | null> {
   const config = getSupabaseConfig();
   let remoteError: unknown = null;
+  const useNoStore = options.fresh !== false;
+  const freshLookupOptions: InventoryReadOptions = useNoStore
+    ? { fresh: true }
+    : { revalidate: 1 };
 
   if (config) {
     try {
-      const archiveQuery = `/rest/v1/articles?id=eq.${id}&select=id,mode,keyword,data,first_seen_at,updated_at`;
-      const fetchArchived = async (fresh: boolean) => {
-        const rows = await supabaseGet<ArticleRecord[]>(config, archiveQuery, {
-          revalidate: 60,
-          fresh,
-        });
-        return rows[0] ?? null;
-      };
+      const fetchArchived = async (fresh: boolean) =>
+        readArchivedArticle(
+          config,
+          id,
+          fresh ? freshLookupOptions : { revalidate: 60 }
+        );
 
       let archived = await fetchArchived(false);
       if (archived && hasArticleBody(archived.data)) return archived;
@@ -289,19 +326,23 @@ async function readArticleUncached(id: string): Promise<ArticleRecord | null> {
         }
       }
 
-      if (!archived) {
-        archived = await fetchArchived(true);
-        if (archived && hasArticleBody(archived.data)) return archived;
+      // 아카이브 행이 있더라도 본문이 비어 있으면 최신 데이터를 다시 확인한다.
+      if (!archived || !hasArticleBody(archived.data)) {
+        const freshArchived = await fetchArchived(true);
+        if (freshArchived) {
+          archived = freshArchived;
+          if (hasArticleBody(archived.data)) return archived;
+        }
       }
 
-      const freshIndex = await readInventoryIndex(config, { fresh: true });
+      const freshIndex = await readInventoryIndex(config, freshLookupOptions);
       const freshMatch = findInventoryIndexMatch(freshIndex, id);
       if (freshMatch) {
         const item = await readInventoryItem(
           config,
           freshMatch.mode,
           freshMatch.keyword,
-          { fresh: true }
+          freshLookupOptions
         );
         if (item) {
           if (archived) {
@@ -334,14 +375,18 @@ async function readArticleUncached(id: string): Promise<ArticleRecord | null> {
   return null;
 }
 
-export async function readArticle(id: string): Promise<ArticleRecord | null> {
+export async function readArticle(
+  id: string,
+  options: ArticleReadOptions = {}
+): Promise<ArticleRecord | null> {
   if (!isValidArticleId(id)) return null;
   const cached = articleCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.article;
   if (cached) articleCache.delete(id);
-  const running = articleInflight.get(id);
+  const inflightKey = `${id}:${options.fresh === false ? "isr" : "fresh"}`;
+  const running = articleInflight.get(inflightKey);
   if (running) return running;
-  const promise = readArticleUncached(id)
+  const promise = readArticleUncached(id, options)
     .then((article) => {
       if (article && hasArticleBody(article.data)) {
         if (articleCache.size >= ARTICLE_CACHE_LIMIT) {
@@ -356,9 +401,9 @@ export async function readArticle(id: string): Promise<ArticleRecord | null> {
       return article;
     })
     .finally(() => {
-      articleInflight.delete(id);
+      articleInflight.delete(inflightKey);
     });
-  articleInflight.set(id, promise);
+  articleInflight.set(inflightKey, promise);
   return promise;
 }
 

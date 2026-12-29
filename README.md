@@ -198,18 +198,18 @@
 - `GET /api/settings`:
   `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`
 - `GET /api/articles/[id]`:
-  `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400`
+  `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400` (본문이 없는 응답은 `no-store`로 캐시하지 않음)
 - `/sitemap.xml`, `/rss.xml`:
   `Cache-Control: public, s-maxage=1800, stale-while-revalidate=3600`
 - 홈 `revalidate = 120`, 기사 페이지 `revalidate = 300`
 - Supabase 조회는 `next: { revalidate }` 기반으로 캐시
   - 홈 목록은 `inventory_items.data` 전체를 가져오지 않고 타일에 필요한 필드만 JSON 경로로 선택하며, `aiSummary`·`aiTitle`이 있는 행만 조회
   - 기사 상세는 서버 메모리 캐시(10분) + CDN 캐시(1시간) + 동시 요청 합치기(single-flight)로 기사당 DB 조회를 최소화하고, 성공한 본문은 클라이언트에서도 재사용하며 Supabase 오류 시 `keywords.json` 폴백
-  - 기사 상세(`readArticle`)가 캐시된 아카이브·인벤토리에서 기사를 못 찾으면 최신 Supabase 데이터를 `no-store`로 한 번 더 확인해 새 이슈·새 아카이브의 일시적 404 방지
+  - 기사 상세(`readArticle`)가 캐시된 아카이브·인벤토리에서 기사를 못 찾거나 아카이브 본문이 비어 있으면 최신 Supabase 데이터를 다시 확인해 빈 본문·일시적 404 방지 (ISR 페이지에서는 `revalidate: 1`, API에서는 `no-store`)
 - `/api/data`는 카드에 필요한 최소 필드만 반환
   - `keyword`, `articleId`, `rank`, `title`, `aiTitle`, `url`, `image`, `state`, `delta`, `category`, `categoryLabel`, `sources`, `urlSource`
   - 긴 본문(`aiSummary`, `content`, `summary`), `related`, `videos`, `originalUrl` 등은 상세 API에서만 전달
-- 상세 모달은 목록의 최소 데이터로 먼저 열고 `/api/articles/[id]`에서 본문을 추가 로딩
+- 상세 모달은 목록의 최소 데이터로 먼저 열고 `/api/articles/[id]?v=2`에서 본문을 추가 로딩 (`v` 쿼리는 빈 본문이 캐시된 이전 CDN 키 우회용)
 - Vercel Fast Origin Transfer 절감을 위해 CDN 캐시 + ISR + 목록 응답 경량화 적용
 - `middleware.ts`는 현재 없음
 
@@ -233,9 +233,10 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - 같은 키워드의 새 수집 데이터는 기존 기사에 덮어쓰지 않음
 - `articles` — 기사 아카이브. 영구 링크 `/news/{id}`용 스냅샷 저장
   - `id` (sha1 기반 16자), `mode`, `keyword`, `data`(기사 스냅샷 jsonb), `first_seen_at`, `updated_at`
-  - `saveArticle` 시 본문이 없으면 현재 인벤토리 데이터를 보완
-  - `readArticle` 시 아카이브 데이터에 본문이 없으면 인벤토리에서 보완
+  - `saveArticle` 시 본문이 없으면 현재 인벤토리 데이터 또는 기존 아카이브 본문을 보완(덮어쓰지 않음)
+  - `readArticle` 시 아카이브 데이터에 본문이 없으면 최신 아카이브·인벤토리에서 보완
   - 아카이브에 없으면 현재 인벤토리에서 `id`로 역조회
+  - 인벤토리에서 내려가는 항목은 `fetch.py` 동기화 시 삭제 전에 `articles`에 스냅샷 보존
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
   - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `society`, `etc` 각 0 이상, 갯수·합계 제한 없음)
   - `meta.crawlCategories`: 수집 갯수가 1 이상인 카테고리 목록 (호환용)
