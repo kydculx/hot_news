@@ -236,7 +236,9 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
   - `saveArticle` 시 본문이 없으면 현재 인벤토리 데이터 또는 기존 아카이브 본문을 보완(덮어쓰지 않음)
   - `readArticle` 시 아카이브 데이터에 본문이 없으면 최신 아카이브·인벤토리에서 보완
   - 아카이브에 없으면 현재 인벤토리에서 `id`로 역조회
-  - 인벤토리에서 내려가는 항목은 `fetch.py` 동기화 시 삭제 전에 `articles`에 스냅샷 보존
+  - 수집되어 인벤토리에 편성되는 모든 기사는 동기화 시 `articles`에 먼저 영구 저장
+  - 인벤토리에서 삭제·교체되기 전에도 기존 재고와 새 기사를 모두 보존하며, 아카이브 저장에 실패하면 인벤토리 삭제·교체를 진행하지 않음
+  - `articles` 행은 자동 삭제하지 않아 한 번 수집한 기사는 검색·`/news/{id}`로 계속 열람 가능
 - `inventory_state` — `id = 1` 단일 행. 마지막 갱신 시각, `stats`, `sourceStatus`, `errors` 등 메타데이터
   - `meta.categoryLimits`: 카테고리별 수집 갯수 (`politics`, `world`, `tech`, `culture`, `economy`, `society`, `etc` 각 0 이상, 갯수·합계 제한 없음)
   - `meta.crawlCategories`: 수집 갯수가 1 이상인 카테고리 목록 (호환용)

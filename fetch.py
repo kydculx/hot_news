@@ -8105,6 +8105,25 @@ def plan_inventory_sync(
     }
 
 
+def _fetch_archived_ids(url: str, key: str, ids: list[str]) -> set[str]:
+    """articles 테이블에 이미 저장된 기사 id 집합을 조회한다."""
+    archived: set[str] = set()
+    unique_ids = list(dict.fromkeys(ids))
+    for start in range(0, len(unique_ids), 80):
+        chunk = unique_ids[start : start + 80]
+        rows = _supabase_request(
+            url,
+            key,
+            f"/rest/v1/articles?select=id&id=in.({','.join(chunk)})",
+        )
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if isinstance(row, dict) and row.get("id"):
+                archived.add(str(row["id"]))
+    return archived
+
+
 def _archive_inventory_rows(
     url: str,
     key: str,
@@ -8112,7 +8131,8 @@ def _archive_inventory_rows(
     rows: list[dict],
     now_iso: str,
 ) -> int:
-    """인벤토리에서 내려가는 기사 스냅샷을 articles 아카이브에 보존한다."""
+    """아직 articles에 없는 수집 기사를 아카이브에 영구 저장한다.
+    저장에 실패하면 예외를 올려 인벤토리 삭제/교체가 진행되지 않게 한다."""
     payload: list[dict] = []
     seen: set[str] = set()
     for row in rows or []:
@@ -8147,22 +8167,20 @@ def _archive_inventory_rows(
         )
     if not payload:
         return 0
-    try:
-        _supabase_request(
-            url,
-            key,
-            "/rest/v1/articles?on_conflict=id",
-            method="POST",
-            payload=payload,
-        )
-        return len(payload)
-    except Exception as exc:
-        print(
-            f"[supabase] inventory archive failed ({mode}): {exc}",
-            file=sys.stderr,
-            flush=True,
-        )
+    archived_ids = _fetch_archived_ids(
+        url, key, [entry["id"] for entry in payload]
+    )
+    missing = [entry for entry in payload if entry["id"] not in archived_ids]
+    if not missing:
         return 0
+    _supabase_request(
+        url,
+        key,
+        "/rest/v1/articles?on_conflict=id",
+        method="POST",
+        payload=missing,
+    )
+    return len(missing)
 
 
 def _sync_inventory_mode(
@@ -8193,6 +8211,25 @@ def _sync_inventory_mode(
         category_limits,
         total_limit=total_limit,
     )
+
+    # 인벤토리에서 빠지거나 다른 키워드로 교체되기 전에 현재 재고와 새로
+    # 편성되는 기사를 모두 아카이브에 먼저 보존한다. 한 번 수집한 기사는
+    # 인벤토리에서 사라져도 articles에 남아 검색·영구 링크로 열 수 있다.
+    new_archive_rows = [
+        {
+            "keyword": str(item.get("keyword") or "").strip(),
+            "data": dict(item),
+        }
+        for _position, item, _occupant in plan["assignments"]
+    ]
+    _archive_inventory_rows(
+        url,
+        key,
+        mode,
+        [*existing_rows, *new_archive_rows],
+        now_iso,
+    )
+
     upserts: list[dict] = []
     replacements = 0
     used_occupants: set[int] = set()
@@ -8232,12 +8269,6 @@ def _sync_inventory_mode(
             )
         except Exception:
             pass
-
-    occupied_rows = [
-        occupant for _, _, occupant in plan["assignments"] if occupant is not None
-    ]
-    if occupied_rows:
-        _archive_inventory_rows(url, key, mode, occupied_rows, now_iso)
 
     for position, item, occupant in plan["assignments"]:
         keyword = str(item.get("keyword") or "").strip()
@@ -8294,19 +8325,15 @@ def _sync_inventory_mode(
             payload=upserts,
         )
     deleted = 0
-    to_delete: list[tuple[dict, str]] = []
+    to_delete: list[str] = []
     for row in plan["removed_rows"]:
         if id(row) in used_occupants:
             continue
         keyword = str(row.get("keyword") or "").strip()
         if not keyword:
             continue
-        to_delete.append((row, keyword))
-    if to_delete:
-        _archive_inventory_rows(
-            url, key, mode, [row for row, _ in to_delete], now_iso
-        )
-    for _row, keyword in to_delete:
+        to_delete.append(keyword)
+    for keyword in to_delete:
         encoded = urllib.parse.quote(keyword, safe="")
         _supabase_request(
             url,
