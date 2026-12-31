@@ -2150,20 +2150,20 @@ export default function Dashboard({ initialData }: { initialData: AppData | null
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => void refreshActiveTab()}
+              onClick={() => void fetchLive(true)}
               disabled={refreshing}
               aria-busy={refreshing}
               aria-label={
                 refreshing
-                  ? "업데이트 확인 중"
+                  ? "전체 업데이트 확인 중"
                   : refreshDone
-                    ? `데이터 확인 완료. 서버 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
-                    : `업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
+                    ? `전체 데이터 확인 완료. 서버 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}`
+                    : `전체 업데이트 ${when}${relativeWhen ? ` (${relativeWhen})` : ""}. 새로고침`
               }
               title={
                 refreshing
-                  ? "최신 데이터 확인 중"
-                  : `서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
+                  ? "전체 데이터 최신 확인 중"
+                  : `전체 업데이트 · 서버 업데이트 ${when} · 데이터 시각 ${dataWhen}`
               }
               className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border bg-[#0f1520] px-2 py-1 text-[10.5px] font-semibold leading-none tabular-nums text-[#8b99ab] transition-colors duration-150 hover:border-[#31465f] hover:text-[#cbd5e1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38bdf8] disabled:cursor-default max-[860px]:px-1.5 max-[860px]:text-[10px] max-[400px]:text-[9px] ${refreshDone ? "border-[#38bdf8]/50" : "border-[#1c2838]"}`}
             >
