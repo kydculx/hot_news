@@ -57,8 +57,14 @@ DEFAULT_STATE: dict = {
     "known": [],
     "queue": [],
     "posted": [],
+    "posted_keys": [],
     "failed": [],
 }
+
+KNOWN_KEY_LIMIT = 20000
+POSTED_KEY_LIMIT = 100000
+POSTED_HISTORY_LIMIT = 500
+FAILED_HISTORY_LIMIT = 200
 
 Emit = Callable[[str, str], None]
 _BROWSER_LOCK = threading.Lock()
@@ -308,22 +314,42 @@ def load_state() -> dict:
     state = dict(DEFAULT_STATE)
     data = _load_json(STATE_FILE, DEFAULT_STATE)
     state.update(data)
-    for key in ("known", "queue", "posted", "failed"):
+    for key in ("known", "queue", "posted", "posted_keys", "failed"):
         if not isinstance(state.get(key), list):
             state[key] = []
+    # 영구 게시 이력 키가 없던 이전 상태도 posted 기록에서 복원한다.
+    posted_keys: list[str] = []
+    seen: set[str] = set()
+    for raw in state.get("posted_keys") or []:
+        key = str(raw or "").strip()
+        if key and key not in seen:
+            seen.add(key)
+            posted_keys.append(key)
+    for entry in state.get("posted") or []:
+        if not isinstance(entry, dict):
+            continue
+        for key in item_keys(entry):
+            if key not in seen:
+                seen.add(key)
+                posted_keys.append(key)
+    state["posted_keys"] = posted_keys
     return state
 
 
 def save_state(state: dict) -> None:
-    for key in ("known", "queue", "posted", "failed"):
+    for key in ("known", "queue", "posted", "posted_keys", "failed"):
         if not isinstance(state.get(key), list):
             state[key] = []
-    if len(state["known"]) > 5000:
-        state["known"] = state["known"][-5000:]
-    if len(state["posted"]) > 500:
-        state["posted"] = state["posted"][-500:]
-    if len(state["failed"]) > 200:
-        state["failed"] = state["failed"][-200:]
+    # known은 오래된 키부터 버리되, observe_inventory가 현재 인벤토리 키를
+    # 항상 뒤쪽에 다시 쌓으므로 현재 항목의 키는 유지된다.
+    if len(state["known"]) > KNOWN_KEY_LIMIT:
+        state["known"] = state["known"][-KNOWN_KEY_LIMIT:]
+    if len(state["posted"]) > POSTED_HISTORY_LIMIT:
+        state["posted"] = state["posted"][-POSTED_HISTORY_LIMIT:]
+    if len(state["posted_keys"]) > POSTED_KEY_LIMIT:
+        state["posted_keys"] = state["posted_keys"][-POSTED_KEY_LIMIT:]
+    if len(state["failed"]) > FAILED_HISTORY_LIMIT:
+        state["failed"] = state["failed"][-FAILED_HISTORY_LIMIT:]
     _save_json(STATE_FILE, state)
 
 
@@ -349,17 +375,40 @@ def _norm_text_key(raw: str) -> str:
     return re.sub(r"\s+", " ", str(raw or "")).strip().lower()
 
 
+def _dedupe_title_key(item: dict) -> str:
+    """같은 기사인지 판별할 대표 제목 키(가능하면 AI 제목 우선)."""
+    for field in ("aiTitle", "blogTitle", "title"):
+        value = re.sub(r"\s+", " ", str(item.get(field) or "")).strip()
+        if not value:
+            continue
+        value = re.sub(r"^\[(?:쉬운기사|쉬운뉴스)\]\s*", "", value).strip()
+        key = _norm_text_key(value)[:90]
+        if len(key) >= 4 and key != "쉬운뉴스 새 이슈":
+            return key
+    return ""
+
+
 def item_keys(item: dict) -> list[str]:
+    """같은 기사 판별에 쓰는 정규화 키 목록(URL·키워드·대표 제목)."""
     keys: list[str] = []
+
+    def add(key: str) -> None:
+        if key and key not in keys:
+            keys.append(key)
+
     for field in ("originalUrl", "url"):
         url_key = _norm_url_key(str(item.get(field) or ""))
         if url_key:
-            key = f"url:{url_key}"
-            if key not in keys:
-                keys.append(key)
+            add(f"url:{url_key}")
     keyword = _norm_text_key(str(item.get("keyword") or ""))
     if keyword:
-        keys.append(f"kw:{keyword}")
+        add(f"kw:{keyword}")
+    title_key = _dedupe_title_key(item)
+    if title_key:
+        add(f"ttl:{title_key}")
+    article_id = str(item.get("articleId") or "").strip().lower()
+    if article_id:
+        add(f"aid:{article_id}")
     return keys
 
 
@@ -657,6 +706,50 @@ def _queue_snapshot(mode: str, item: dict) -> dict:
     }
 
 
+def _posted_key_set(state: dict) -> set[str]:
+    keys = {
+        str(key)
+        for key in state.get("posted_keys") or []
+        if str(key).strip()
+    }
+    for entry in state.get("posted") or []:
+        if isinstance(entry, dict):
+            keys.update(item_keys(entry))
+    return keys
+
+
+def _remember_posted_keys(state: dict, item: dict) -> set[str]:
+    keys = list(state.get("posted_keys") or [])
+    seen = {str(key) for key in keys if str(key).strip()}
+    for key in item_keys(item):
+        if key not in seen:
+            seen.add(key)
+            keys.append(key)
+    state["posted_keys"] = keys
+    return seen
+
+
+def _sanitize_queue(
+    queue: list,
+    posted_keys: set[str],
+) -> tuple[list[dict], list[dict]]:
+    """대기열에서 이미 게시된 기사와 중복 항목을 제거한다(먼저 들어온 항목 유지)."""
+    cleaned: list[dict] = []
+    dropped: list[dict] = []
+    seen_keys: set[str] = set()
+    for raw in queue or []:
+        if not isinstance(raw, dict):
+            dropped.append({"keyword": str(raw)})
+            continue
+        keys = set(item_keys(raw))
+        if not keys or (keys & posted_keys) or (keys & seen_keys):
+            dropped.append(raw)
+            continue
+        seen_keys.update(keys)
+        cleaned.append(raw)
+    return cleaned, dropped
+
+
 def observe_inventory(
     news: list[dict],
     search: list[dict],
@@ -669,33 +762,70 @@ def observe_inventory(
     - 최초 실행(initial=True)에는 현재 인벤토리를 '이미 본 이슈'로만 기록한다.
     - 키워드은 항상 known에 기록하되, include_search=True일 때만 게시 대기열에 넣는다.
       (나중에 키워드 옵션을 켜도 과거 키워드 18개가 한꺼번에 올라가지 않게 함)
+    - 이미 게시된 기사(posting keys)와 대기열에 이미 있는 기사는 다시 넣지 않는다.
     """
     state = load_state()
-    known = {str(key) for key in state.get("known", []) if str(key).strip()}
+    known_list = [
+        str(key) for key in state.get("known", []) if str(key).strip()
+    ]
+    known_set = set(known_list)
+    posted_keys = _posted_key_set(state)
+    queue, _ = _sanitize_queue(state.get("queue") or [], posted_keys)
+    queue_keys: set[str] = set()
+    for queued in queue:
+        queue_keys.update(item_keys(queued))
     first_run = bool(initial or not state.get("initialized"))
 
     entries: list[tuple[str, dict]] = [("news", item) for item in news if isinstance(item, dict)]
     entries += [("search", item) for item in search if isinstance(item, dict)]
     newly_queued: list[dict] = []
+    current_keys: list[str] = []
 
     for mode, item in entries:
         keys = item_keys(item)
         if not keys:
             continue
-        already_known = any(key in known for key in keys)
-        known.update(keys)
+        keys_set = set(keys)
+        current_keys.extend(keys)
+        already_known = bool(keys_set & known_set)
+        already_queued = bool(keys_set & queue_keys)
+        already_posted = bool(keys_set & posted_keys)
+        known_set.update(keys)
         if first_run or already_known:
             continue
         if mode == "search" and not include_search:
             continue
+        if already_queued or already_posted:
+            continue
         snapshot = _queue_snapshot(mode, item)
         if not snapshot["keyword"] and not snapshot["url"]:
             continue
-        state["queue"].append(snapshot)
+        snapshot_keys = set(item_keys(snapshot))
+        if (snapshot_keys & posted_keys) or (snapshot_keys & queue_keys):
+            continue
+        queue.append(snapshot)
         newly_queued.append(snapshot)
+        queue_keys.update(snapshot_keys)
+        known_set.update(snapshot_keys)
+
+    # 현재 인벤토리 항목의 키는 항상 known 뒤쪽에 최신으로 유지해
+    # 오래 실행해도 같은 현재 기사가 매 주기 새 이슈로 다시 대기열에 쌓이지 않게 한다.
+    current_unique = list(dict.fromkeys(current_keys))
+    current_set = set(current_unique)
+    historical = [key for key in known_list if key not in current_set]
+    historical_set = set(historical)
+    extra = [
+        key
+        for key in known_set
+        if key not in historical_set and key not in current_set
+    ]
+    known_ordered = list(dict.fromkeys([*historical, *extra, *current_unique]))
+    if len(known_ordered) > KNOWN_KEY_LIMIT:
+        known_ordered = known_ordered[-KNOWN_KEY_LIMIT:]
 
     state["initialized"] = True
-    state["known"] = list(known)
+    state["known"] = known_ordered
+    state["queue"] = queue
     save_state(state)
     return newly_queued
 
@@ -752,7 +882,7 @@ def prune_stale_queue(
     news: list[dict] | None = None,
     search: list[dict] | None = None,
 ) -> list[dict]:
-    """현재 인벤토리에 더 이상 없는 지난 대기열 항목을 제거한다."""
+    """현재 인벤토리에 더 이상 없거나 중복·이미 게시된 대기열 항목을 제거한다."""
     state = load_state()
     queue = state.get("queue") or []
     if not queue:
@@ -768,17 +898,19 @@ def prune_stale_queue(
                 copied = dict(item)
                 copied["mode"] = mode
                 current_items.append(copied)
-    if not current_items:
-        return []
-    kept: list[dict] = []
+    filtered = queue
     removed: list[dict] = []
-    for item in queue:
-        if isinstance(item, dict) and _queue_item_in_inventory(item, current_items):
-            kept.append(item)
-        else:
-            removed.append(item if isinstance(item, dict) else {"keyword": str(item)})
+    if current_items:
+        filtered = []
+        for item in queue:
+            if isinstance(item, dict) and _queue_item_in_inventory(item, current_items):
+                filtered.append(item)
+            else:
+                removed.append(item if isinstance(item, dict) else {"keyword": str(item)})
+    cleaned, dropped = _sanitize_queue(filtered, _posted_key_set(state))
+    removed.extend(dropped)
     if removed:
-        state["queue"] = kept
+        state["queue"] = cleaned
         save_state(state)
     return removed
 
@@ -2322,11 +2454,11 @@ def process_next_queued_item(
         }
     state = load_state()
     queue = state.get("queue") or []
+    removed_queue: list[dict] = []
     if queue:
         current_items = _current_inventory_items()
         if current_items:
             kept_queue: list[dict] = []
-            removed_queue: list[dict] = []
             for queued in queue:
                 if isinstance(queued, dict) and _queue_item_in_inventory(
                     queued, current_items
@@ -2336,20 +2468,24 @@ def process_next_queued_item(
                     removed_queue.append(
                         queued if isinstance(queued, dict) else {"keyword": str(queued)}
                     )
-            if removed_queue:
-                queue = kept_queue
-                state["queue"] = queue
-                save_state(state)
-                names = ", ".join(
-                    str(entry.get("keyword") or entry.get("blogTitle") or "")[:22]
-                    for entry in removed_queue[:3]
-                )
-                more = " 외" if len(removed_queue) > 3 else ""
-                _emit(
-                    emit,
-                    "info",
-                    f"사이트에 없는 지난 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
-                )
+            queue = kept_queue
+        queue, dropped_duplicates = _sanitize_queue(
+            queue, _posted_key_set(state)
+        )
+        removed_queue.extend(dropped_duplicates)
+        if removed_queue:
+            state["queue"] = queue
+            save_state(state)
+            names = ", ".join(
+                str(entry.get("keyword") or entry.get("blogTitle") or "")[:22]
+                for entry in removed_queue[:3]
+            )
+            more = " 외" if len(removed_queue) > 3 else ""
+            _emit(
+                emit,
+                "info",
+                f"사이트에 없거나 중복·이미 게시된 대기열 {len(removed_queue)}개를 건너뜀: {names}{more}",
+            )
     if not queue:
         _BROWSER_LOCK.release()
         return {"ok": True, "empty": True, "remaining": 0}
@@ -2433,20 +2569,28 @@ def process_next_queued_item(
 
         # 상태 갱신 (게시 성공)
         state = load_state()
-        state_queue = state.get("queue") or []
-        if state_queue:
-            state_queue.pop(0)
-        state["queue"] = state_queue
         now_iso = _now_iso()
-        state.setdefault("posted", []).append(
-            {
-                **item,
-                "blogUrl": result.get("blog_url") or "",
-                "blogId": result.get("blog_id") or "",
-                "screenshot": screenshot.name,
-                "postedAt": now_iso,
-            }
-        )
+        posted_entry = {
+            **item,
+            "blogUrl": result.get("blog_url") or "",
+            "blogId": result.get("blog_id") or "",
+            "screenshot": screenshot.name,
+            "postedAt": now_iso,
+        }
+        posted_entry_keys = set(item_keys(posted_entry))
+        state.setdefault("posted", []).append(posted_entry)
+        _remember_posted_keys(state, posted_entry)
+        # 같은 기사의 대기열 사본이 여러 개 남아 있어도 모두 제거한다.
+        state_queue = [
+            queued
+            for queued in (state.get("queue") or [])
+            if not (
+                isinstance(queued, dict)
+                and set(item_keys(queued)) & posted_entry_keys
+            )
+        ]
+        state_queue, _ = _sanitize_queue(state_queue, _posted_key_set(state))
+        state["queue"] = state_queue
         save_state(state)
         _emit(
             emit,
